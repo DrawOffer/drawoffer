@@ -85,11 +85,11 @@ private func slotSession(_ id: String, _ company: String, _ stage: String, _ sta
     #expect(lanes["1"]?.count == 2); #expect(lanes["2"]?.index == 1); #expect(lanes["3"]?.count == 1)
 }
 @Test func desktopSessionEditingHasNarrowMethodBoundary() {
-    #expect(CareerRequest.allowed(path: "/api/interview-sessions/12", method: "PUT"))
+    #expect(DesktopRoutes.allowed(path: "/api/interview-sessions/12", method: "PUT"))
     // Stage detail (04.C03) deletes a session; the backend keeps ownership checks.
-    #expect(CareerRequest.allowed(path: "/api/interview-sessions/12", method: "DELETE"))
-    #expect(!CareerRequest.allowed(path: "/api/interview-sessions/12", method: "POST"))
-    #expect(!CareerRequest.allowed(path: "/api/interview-sessions/12", method: "PATCH"))
+    #expect(DesktopRoutes.allowed(path: "/api/interview-sessions/12", method: "DELETE"))
+    #expect(!DesktopRoutes.allowed(path: "/api/interview-sessions/12", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/interview-sessions/12", method: "PATCH"))
 }
 
 @Test func openWindowPersonalPlanProjectsWithoutChangingOfficialDates() {
@@ -131,7 +131,7 @@ private func at(_ text: String) -> Date { CareerApplication.date(text)! }
 
 @Test func scheduleAddStageAllowsPendingAndAwaitingResultOnly() {
     func app(_ fields: [String: JSONValue]) -> JSONValue {
-        var base: [String: JSONValue] = ["id": .string("a"), "status": .string("active"), "archived_at": .null, "current_stage_type": .string("screening"), "stage_state": .string("awaiting_result"), "applied_at": .string("2026-09-01T00:00:00Z")]
+        var base: [String: JSONValue] = ["id": .string("a"), "status": .string("active"), "current_stage_type": .string("screening"), "stage_state": .string("awaiting_result"), "applied_at": .string("2026-09-01T00:00:00Z")]
         base.merge(fields) { $1 }
         return .object(base)
     }
@@ -139,10 +139,8 @@ private func at(_ text: String) -> Date { CareerApplication.date(text)! }
     #expect(SchedulePage.canAddStage(app(["applied_at": .null, "phase": .string("pending"), "stage_state": .string("awaiting_schedule")])))
     #expect(!SchedulePage.canAddStage(app(["stage_state": .string("scheduled")])))
     #expect(!SchedulePage.canAddStage(app(["current_stage_type": .string("offer")])))
-    #expect(!SchedulePage.canAddStage(app(["archived_at": .string("2026-09-02T00:00:00Z")])))
     #expect(!SchedulePage.canAddStage(app(["status": .string("rejected")])))
     #expect(SchedulePage.empty([]) == .noJobs)
-    #expect(SchedulePage.empty([app(["archived_at": .string("2026-09-02T00:00:00Z")])]) == .noJobs)
     #expect(SchedulePage.empty([app(["stage_state": .string("scheduled")])]) == .noneEligible)
     #expect(SchedulePage.empty([app([:])]) == nil)
 }

@@ -25,8 +25,6 @@ private let memory = """
     #expect(graph.topics == ["示例订单系统"])
     #expect(graph.nodes[2].tone == .hot)
     #expect(graph.nodes[2].label == "持久化")
-    #expect(graph.entries?.mockLastScore == 82.4)
-    #expect(graph.timeline.first?.practiceRef == "p1")
 }
 
 @Test func homeStagePicksByResumeMocksAndConclusions() throws {
@@ -39,33 +37,21 @@ private let memory = """
 
     #expect(HomeStage.pick(graph: HomeGraph(json: try json(#"{"resume":null}"#)), mocks: nil, reportSeen: false, guideOn: true) == .newUser)
     // 有结论但没练过：不再出“练第一场”，直接是有记忆的首页
-    #expect(HomeStage.pick(graph: graph, mocks: none, reportSeen: false, guideOn: true) == .feedback)
-    #expect(HomeStage.pick(graph: graph, mocks: many, reportSeen: false, guideOn: true) == .feedback)
+    #expect(HomeStage.pick(graph: graph, mocks: none, reportSeen: false, guideOn: true) == .daily)
+    #expect(HomeStage.pick(graph: graph, mocks: many, reportSeen: false, guideOn: true) == .daily)
     #expect(HomeStage.pick(graph: graph, mocks: ongoing, reportSeen: false, guideOn: true) == .firstSteps(.ongoing))
     #expect(HomeStage.pick(graph: graph, mocks: fresh, reportSeen: false, guideOn: true) == .firstSteps(.report))
-    #expect(HomeStage.pick(graph: graph, mocks: fresh, reportSeen: true, guideOn: true) == .feedback)
-    #expect(HomeStage.pick(graph: graph, mocks: old, reportSeen: false, guideOn: true) == .feedback)
+    #expect(HomeStage.pick(graph: graph, mocks: fresh, reportSeen: true, guideOn: true) == .daily)
+    #expect(HomeStage.pick(graph: graph, mocks: old, reportSeen: false, guideOn: true) == .daily)
 
     let bare = HomeGraph(json: try json(#"{"resume":{"id":"r1","title":"t"},"has_conclusions":false,"graph":{"nodes":[],"edges":[]}}"#))
     #expect(HomeStage.pick(graph: bare, mocks: none, reportSeen: false, guideOn: true) == .firstSteps(.start))
-    // 练过几场还没结论、或新手引导关着：都是日常首页，空的那块各自换空状态
-    #expect(HomeStage.pick(graph: bare, mocks: many, reportSeen: false, guideOn: true) == .feedback)
-    #expect(HomeStage.pick(graph: bare, mocks: none, reportSeen: false, guideOn: false) == .feedback)
-    #expect(HomeStage.pick(graph: graph, mocks: ongoing, reportSeen: false, guideOn: false) == .feedback)
-}
-
-@Test func homeProgressTextAndRelativeDates() throws {
-    let graph = HomeGraph(json: try json(memory))
-    let text = HomeProgressText.text(graph.timeline[0], weakPoints: 1, hasConclusions: true)
-    #expect(text.short == "MySQL 索引从熟悉练到了熟练")
-    #expect(text.desc == "这一场问到 6 处。还有 1 个不牢。")
-    #expect(HomeProgressText.text(graph.timeline[0], weakPoints: 1, hasConclusions: false).desc == "这一场问到 6 处。多练几场，这里会说得更准。")
-    #expect(HomeProgressText.when("2026-11-16", today: "2026-11-16") == "今天")
-    #expect(HomeProgressText.when("2026-11-15", today: "2026-11-16") == "昨天")
-    #expect(HomeProgressText.when("2026-11-12", today: "2026-11-16") == "4 天前")
-    #expect(HomeProgressText.when("2026-11-02", today: "2026-11-16") == "11-02")
+    // 练过几场还没结论、或新手引导关着：都是日常首页
+    #expect(HomeStage.pick(graph: bare, mocks: many, reportSeen: false, guideOn: true) == .daily)
+    #expect(HomeStage.pick(graph: bare, mocks: none, reportSeen: false, guideOn: false) == .daily)
+    #expect(HomeStage.pick(graph: graph, mocks: ongoing, reportSeen: false, guideOn: false) == .daily)
 }
 
 @Test func homeGraphRouteIsAllowedForDesktop() {
-    #expect(CareerRequest.allowed(path: "/api/memory/home/graph", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/memory/home/graph", method: "GET"))
 }

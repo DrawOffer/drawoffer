@@ -1,3 +1,4 @@
+import DrawOfferCore
 import SwiftUI
 
 /// Figma 第 17 页（macOS 外壳）侧栏的线性图标，路径照抄设计稿导出的 SVG（描边 1.6、圆头圆角）。
@@ -68,7 +69,11 @@ struct SideIconShape: Shape {
 
 /// 只解析 Figma 导出用到的绝对命令：M L H V C Z。
 enum SVGPath {
-    static func parse(_ d: String) -> Path {
+    private static let parsed = Memo<Path>(limit: 400)
+    /// 路径字符串都是写死的图标，每个只解析一次。
+    static func parse(_ d: String) -> Path { parsed(d) { read(d) } }
+
+    private static func read(_ d: String) -> Path {
         var path = Path()
         var numbers: [CGFloat] = []
         var command: Character = "M"

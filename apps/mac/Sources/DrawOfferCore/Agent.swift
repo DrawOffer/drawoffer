@@ -1,66 +1,10 @@
 import Foundation
 
-/// 桌面 AI 助手白名单（与后端 `get_current_agent_user` 对齐）：用户侧 `/api/agent/*`。
+/// AI 助手（用户侧 `/api/agent/*`）的流式接口判断与错误文案。
 public enum AgentRequest {
-    public static func allowed(path: String, method: String) -> Bool {
-        guard path.hasPrefix("/api/agent/"), !path.contains("//"), !path.hasSuffix("/"), !path.contains("?"), !path.contains("#"), !path.contains("..") else { return false }
-        let parts = Array(path.split(separator: "/").map(String.init).dropFirst(2))
-        let id = { (value: String) in !value.isEmpty && value.count <= 64 && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") } }
-        switch parts.count {
-        case 1: return ["readiness", "model", "models", "contexts", "proposals"].contains(parts[0]) && method == "GET"
-            || parts[0] == "sessions" && ["GET", "POST"].contains(method)
-        case 2:
-            if parts[0] == "sessions" { return id(parts[1]) && ["GET", "PATCH", "DELETE"].contains(method) }
-            // 对话里的额度卡与套餐卡、卡片按钮动作、支付票据（Web `ChatCard`）
-            if parts[0] == "cards" { return ["credit", "plans"].contains(parts[1]) && method == "GET" }
-            if parts[0] == "actions" { return id(parts[1]) && method == "POST" }
-            if parts[0] == "tickets" { return id(parts[1]) && method == "GET" }
-            return false
-        case 3:
-            if parts[0] == "sessions", id(parts[1]) {
-                return parts[2] == "active-run" && method == "GET" || parts[2] == "messages" && method == "POST"
-                    || parts[2] == "attachments" && ["GET", "POST"].contains(method)
-                    || parts[2] == "compact" && method == "POST"
-                    || parts[2] == "memory" && method == "GET"
-            }
-            if parts[0] == "runs", id(parts[1]) { return parts[2] == "events" && method == "GET" || ["cancel", "steer"].contains(parts[2]) && method == "POST" }
-            if parts[0] == "proposals", id(parts[1]) { return ["confirm", "reject"].contains(parts[2]) && method == "POST" }
-            return false
-        case 4:
-            if parts[0] == "sessions", id(parts[1]), parts[2] == "submissions" { return id(parts[3]) && method == "GET" }
-            // 改任意一条提问（新版本，流式）：`messages/{seq}:edit`；切到提问的另一个版本：`messages/{seq}:switch`
-            if parts[0] == "sessions", id(parts[1]), parts[2] == "messages" { return (seqAction(parts[3], "edit") || seqAction(parts[3], "switch")) && method == "POST" }
-            if parts[0] == "sessions", id(parts[1]), parts[2] == "attachments" { return id(parts[3]) && method == "DELETE" }
-            if parts[0] == "sessions", id(parts[1]), parts[2] == "memory" { return parts[3] == "recorded" && method == "GET" }
-            if parts[0] == "runs", id(parts[1]), parts[2] == "steer" { return id(parts[3]) && method == "GET" }
-            return false
-        case 5:
-            if parts[0] == "sessions", id(parts[1]), parts[2] == "attachments", id(parts[3]) {
-                return parts[4] == "retry" && method == "POST" || parts[4] == "file" && method == "GET"
-            }
-            // 回复的有用 / 没用：`messages/{seq}/rating`
-            if parts[0] == "sessions", id(parts[1]), parts[2] == "messages", seq(parts[3]) { return parts[4] == "rating" && method == "PUT" }
-            return false
-        case 6:
-            // 确认卡处理结果（02B·08 B）：`messages/{seq}/cards/{card}:resolve`
-            if parts[0] == "sessions", id(parts[1]), parts[2] == "messages", seq(parts[3]), parts[4] == "cards" {
-                let pieces = parts[5].split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-                return pieces.count == 2 && id(pieces[0]) && pieces[1] == "resolve" && method == "POST"
-            }
-            return false
-        default: return false
-        }
-    }
-
-    private static func seq(_ value: String) -> Bool { !value.isEmpty && value.count <= 12 && value.allSatisfy { $0 >= "0" && $0 <= "9" } }
-    private static func seqAction(_ value: String, _ action: String) -> Bool {
-        let pieces = value.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-        return pieces.count == 2 && seq(pieces[0]) && pieces[1] == action
-    }
-
     /// 流式接口：发送消息与重新接入进行中的运行。
     public static func streams(path: String, method: String) -> Bool {
-        allowed(path: path, method: method) && (method == "POST" && (path.hasSuffix("/messages") || path.hasSuffix("/compact") || path.hasSuffix(":edit")) || method == "GET" && path.hasSuffix("/events"))
+        path.hasPrefix("/api/agent/") && DesktopRoutes.streams(path: path, method: method)
     }
 
     public static func errorMessage(_ error: Error) -> String {
@@ -102,7 +46,7 @@ public struct AgentEvent: Sendable {
             else if line.hasPrefix("data: ") { payload = String(line.dropFirst(6)) }
         }
         guard let name, known.contains(name), let payload, let data = payload.data(using: .utf8),
-              let value = try? JSONDecoder().decode(JSONValue.self, from: data) else { return nil }
+              let value = try? JSONValue(data: data) else { return nil }
         return AgentEvent(type: name, data: value)
     }
 }

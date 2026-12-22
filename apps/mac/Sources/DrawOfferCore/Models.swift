@@ -90,7 +90,7 @@ public struct ResumeTemplate: Decodable, Identifiable, Sendable {
 
 /// 纸面渲染协议 v1，字段与 apps/web/src/features/preview/print/resumePrintDocument.ts 的
 /// `ResumeRenderRequestV1` 一一对应。
-public struct ResumeRenderRequest: Encodable, Sendable {
+public struct ResumeRenderRequest: Encodable, Equatable, Sendable {
     public let protocolVersion = 1
     public let title: String
     public let data: JSONValue
@@ -156,6 +156,28 @@ public struct ResumeSummary: Decodable, Identifiable, Equatable, Sendable {
         self.createdAt = createdAt; self.updatedAt = updatedAt; self.preview = preview
     }
 
+    /// 从已经解析好的响应直接取，不再编码成文字重新解码一遍；缺必填字段时抛错，与 `Decodable` 一致。
+    public init(json: JSONValue) throws {
+        func text(_ key: String) throws -> String {
+            guard let value = json[key]?.stringValue else { throw APIError.invalidResponse }
+            return value
+        }
+        guard let lockVersion = json["lock_version"]?.numberValue.flatMap(Int.init(exactly:)) else { throw APIError.invalidResponse }
+        var preview: Preview?
+        if let value = json["preview"], value != .null {
+            guard let data = value["data"], let style = value["style"] else { throw APIError.invalidResponse }
+            preview = Preview(data: data, style: style, layoutPlan: value["layout_plan"].flatMap { $0 == .null ? nil : $0 })
+        }
+        self.init(id: try text("id"), title: try text("title"), sourceType: try text("source_type"), lockVersion: lockVersion,
+                  createdAt: try text("created_at"), updatedAt: try text("updated_at"), preview: preview)
+    }
+
+    /// 响应里的简历数组；不是数组时抛错。
+    public static func list(_ json: JSONValue?) throws -> [ResumeSummary] {
+        guard case .array(let items) = json else { throw APIError.invalidResponse }
+        return try items.map(ResumeSummary.init(json:))
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, title, preview
         case sourceType = "source_type"
@@ -184,12 +206,7 @@ public struct ResumeSummary: Decodable, Identifiable, Equatable, Sendable {
     }
 
     public static func parseTimestamp(_ value: String) -> Date? {
-        let hasZone = value.hasSuffix("Z") || value.range(of: #"[+-]\d{2}:\d{2}$"#, options: .regularExpression) != nil
-        let text = hasZone ? value : value + "Z"
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: text) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: text)
+        // 不带时区的按 UTC 读
+        ISOTime.parse(value, zoneless: .gmt)
     }
 }

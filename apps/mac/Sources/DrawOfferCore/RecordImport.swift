@@ -192,7 +192,7 @@ public enum RecordImportFlow {
         switch code {
         case "INTERVIEW_REVIEW_TEXT_TOO_LONG": return .fail("转写的文字太长，到这场面试里删减后再复盘。", retryable: false)
         case "INTERVIEW_TRANSCRIPTION_DISABLED": return .fail("录音已经传好，现在不能转写，可以改成粘贴文字导入。", retryable: false)
-        case "INTERVIEW_INVALID_TRANSITION": return .fail("这条投递已归档，或这场面试还没结束，没有复盘。", retryable: true)
+        case "INTERVIEW_INVALID_TRANSITION": return .fail("这场面试还没结束，没有复盘。", retryable: true)
         default: break
         }
         if [400, 402, 403, 422].contains(status) {

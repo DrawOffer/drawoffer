@@ -7,7 +7,7 @@ private var shanghai: Calendar { var calendar = Calendar(identifier: .gregorian)
 private let now = ISO8601DateFormatter().date(from: "2030-10-06T02:00:00Z")!
 
 private let scheduledApplication = #"""
-{"id":"7","status":"active","lifecycle_status":"active","phase":"applied","archived_at":null,"stage_state":"scheduled",
+{"id":"7","status":"active","lifecycle_status":"active","phase":"applied","stage_state":"scheduled",
  "current_stage_type":"interview","current_stage_label":"一面 · 技术基础","current_round_no":1,"offer_status":"none",
  "applied_at":"2030-09-28T02:00:00Z","applied_channel":"同事内推","resume_title_snapshot":"Backend_v3.pdf","created_at":"2030-09-27T02:00:00Z","updated_at":"2030-10-05T02:00:00Z",
  "current_stage":{"id":"13","stage_type":"interview","stage_label":"一面 · 技术基础"},
@@ -56,17 +56,17 @@ private let sessions = #"""
 }
 
 @Test func pendingVerbalAndReceivedOfferStates() throws {
-    let pending = CareerDetailModel(application: try json(#"{"id":"1","status":"active","lifecycle_status":"active","phase":"pending","archived_at":null,"current_stage_type":"screening","current_stage_label":"待投递","offer_status":"none","created_at":"2030-10-01T02:00:00Z","stages":[]}"#), sessions: [], now: now, calendar: shanghai)
+    let pending = CareerDetailModel(application: try json(#"{"id":"1","status":"active","lifecycle_status":"active","phase":"pending","current_stage_type":"screening","current_stage_label":"待投递","offer_status":"none","created_at":"2030-10-01T02:00:00Z","stages":[]}"#), sessions: [], now: now, calendar: shanghai)
     #expect(pending.pending && pending.steps.count == 5 && pending.next.primary?.action == .recordApplied)
     #expect(pending.deliveryRows[0].value == "未投递")
 
-    let oc = try json(#"{"id":"2","status":"active","lifecycle_status":"active","phase":"applied","archived_at":null,"current_stage_type":"offer","current_stage_label":"OC","offer_status":"none","applied_at":"2030-09-01T02:00:00Z","oc_communicated_at":"2030-10-02T02:00:00Z","oc_salary_text":"30K × 15","current_stage":{"id":"5","stage_type":"oc","stage_label":"OC"},"stages":[{"id":"5","sequence_no":1,"stage_type":"oc","stage_label":"OC","current_marker":1,"entered_at":"2030-10-02T02:00:00Z"}]}"#)
+    let oc = try json(#"{"id":"2","status":"active","lifecycle_status":"active","phase":"applied","current_stage_type":"offer","current_stage_label":"OC","offer_status":"none","applied_at":"2030-09-01T02:00:00Z","oc_communicated_at":"2030-10-02T02:00:00Z","oc_salary_text":"30K × 15","current_stage":{"id":"5","stage_type":"oc","stage_label":"OC"},"stages":[{"id":"5","sequence_no":1,"stage_type":"oc","stage_label":"OC","current_marker":1,"entered_at":"2030-10-02T02:00:00Z"}]}"#)
     let verbal = CareerDetailModel(application: oc, sessions: [], now: now, calendar: shanghai)
     #expect(verbal.verbalOffer && verbal.next.primary?.action == .recordOffer)
     #expect(verbal.offerCard?.title == "口头意向")
     #expect(verbal.history[0].title == "OC · 口头意向" && verbal.history[0].detail == "口头薪酬 30K × 15")
 
-    let received = try json(#"{"id":"3","status":"active","lifecycle_status":"active","phase":"applied","archived_at":null,"current_stage_type":"offer","current_stage_label":"Offer","offer_status":"received","offer_reply_due_on":"2030-10-09","offer_received_on":"2030-10-03","offer_salary":"35000","offer_salary_period":"month","offer_base_location":"北京","applied_at":"2030-09-01T02:00:00Z","current_stage":{"id":"6","stage_type":"offer","stage_label":"Offer"},"stages":[{"id":"6","sequence_no":1,"stage_type":"offer","stage_label":"Offer","current_marker":1,"entered_at":"2030-10-03T02:00:00Z"}]}"#)
+    let received = try json(#"{"id":"3","status":"active","lifecycle_status":"active","phase":"applied","current_stage_type":"offer","current_stage_label":"Offer","offer_status":"received","offer_reply_due_on":"2030-10-09","offer_received_on":"2030-10-03","offer_salary":"35000","offer_salary_period":"month","offer_base_location":"北京","applied_at":"2030-09-01T02:00:00Z","current_stage":{"id":"6","stage_type":"offer","stage_label":"Offer"},"stages":[{"id":"6","sequence_no":1,"stage_type":"offer","stage_label":"Offer","current_marker":1,"entered_at":"2030-10-03T02:00:00Z"}]}"#)
     let decision = CareerDetailModel(application: received, sessions: [], now: now, calendar: shanghai)
     #expect(decision.next.chips.last == CareerChip("还有 3 天回复", .orange))
     #expect(decision.next.detail == "北京 · 35000 / 月 · 回复截止 10.09")
@@ -75,7 +75,7 @@ private let sessions = #"""
 }
 
 @Test func rejectedApplicationEndsWithFailedStep() throws {
-    let source = #"{"id":"4","status":"active","lifecycle_status":"terminated","termination_reason":"company_rejected","terminated_at":"2030-10-05T02:00:00Z","archived_at":null,"current_stage_type":"interview","current_stage_label":"二面","offer_status":"none","applied_at":"2030-09-01T02:00:00Z","stages":[{"id":"8","sequence_no":1,"stage_type":"interview","stage_label":"二面","entered_at":"2030-09-20T02:00:00Z"}]}"#
+    let source = #"{"id":"4","status":"active","lifecycle_status":"terminated","termination_reason":"company_rejected","terminated_at":"2030-10-05T02:00:00Z","current_stage_type":"interview","current_stage_label":"二面","offer_status":"none","applied_at":"2030-09-01T02:00:00Z","stages":[{"id":"8","sequence_no":1,"stage_type":"interview","stage_label":"二面","entered_at":"2030-09-20T02:00:00Z"}]}"#
     let model = CareerDetailModel(application: try json(source), sessions: [], now: now, calendar: shanghai)
     #expect(model.ended && model.steps.last?.state == .failed)
     #expect(model.next.title == "流程已结束：二面未通过" && model.next.accent == .red)
@@ -114,11 +114,11 @@ private let sessions = #"""
                            ("/api/interview-sessions/3/transcriptions/4:apply", "POST"), ("/api/interview-sessions/3/written-questions:extract", "POST"),
                            ("/api/interview-sessions/3/assets", "GET"), ("/api/interview-sessions/3", "DELETE"), ("/api/interview-assets/4/content", "GET"),
                            ("/api/interview-sessions/3/prep-items:generate", "POST")] {
-        #expect(CareerRequest.allowed(path: path, method: method), "\(method) \(path)")
+        #expect(DesktopRoutes.allowed(path: path, method: method), "\(method) \(path)")
     }
     for (path, method) in [("/api/interview-sessions/3/prep-items:generate", "GET"), ("/api/interview-sessions/3/transcriptions/4:drop", "POST"),
-                           ("/api/interview-sessions/3/review-notes/x", "DELETE"), ("/api/interview-assets/4", "DELETE"), ("/api/interview-sessions/3/review:generate", "GET")] {
-        #expect(!CareerRequest.allowed(path: path, method: method), "\(method) \(path)")
+                           ("/api/interview-sessions/3/review-notes/x", "DELETE"), ("/api/interview-assets/4", "PUT"), ("/api/interview-sessions/3/review:generate", "GET")] {
+        #expect(!DesktopRoutes.allowed(path: path, method: method), "\(method) \(path)")
     }
 }
 

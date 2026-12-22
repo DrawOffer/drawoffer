@@ -229,8 +229,8 @@ extension CareerDetailModel {
 
     /// Product-facing projection of the application's state machine (`projectApplicationProgress`).
     public static func column(_ app: JSONValue) -> String {
-        let active = app.text("lifecycle_status") != "terminated" && app.text("status") == "active" && app.text("archived_at").isEmpty
-        if app.text("archived_at").isEmpty && app.text("status") == "closed" && app.text("offer_status") == "accepted" { return "offer" }
+        let active = app.text("lifecycle_status") != "terminated" && app.text("status") == "active"
+        if app.text("status") == "closed" && app.text("offer_status") == "accepted" { return "offer" }
         if !active { return "ended" }
         let current = app["current_stage"]?.text("stage_type") ?? ""
         let hasCurrent = !(app["current_stage"]?.text("id") ?? "").isEmpty

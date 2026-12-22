@@ -56,9 +56,9 @@ private func json(_ source: String) throws -> JSONValue { try JSONDecoder().deco
 }
 
 @Test func feedbackRoutesAndCache() {
-    #expect(CareerRequest.allowed(path: "/api/feedback", method: "POST"))
-    #expect(!CareerRequest.allowed(path: "/api/feedback", method: "GET"))
-    #expect(CareerRequest.allowed(path: "/api/community-groups", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/feedback", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/feedback", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/community-groups", method: "GET"))
     #expect(!ReadCache.affected(byWriteTo: "/api/feedback", key: "/api/job-applications"))
     #expect(ReadCache.lifetime(path: "/api/community-groups", query: [:]) == nil)
 }

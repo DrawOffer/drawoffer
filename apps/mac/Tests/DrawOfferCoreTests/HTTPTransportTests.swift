@@ -142,7 +142,7 @@ private final class HTTPFixture: @unchecked Sendable {
     defer { HTTPCookieStorage.shared.deleteCookie(cookie) }
     let transport = try DesktopTransport(origin: fixture.origin, allowLocalHTTP: true)
     struct Result: Decodable, Sendable { let ok: Bool }
-    #expect(try await transport.career(path: "/api/job-applications", method: "GET", query: ["cursor": "a&b=岗位"], body: nil, access: "fixture-access")["ok"] == .bool(true))
+    #expect(try await transport.career(path: "/api/job-applications", method: "GET", query: ["cursor": "a&b=岗位", "q": "C++ 开发"], body: nil, access: "fixture-access")["ok"] == .bool(true))
     #expect(try await transport.career(path: "/api/job-applications/1/stages", method: "POST", query: [:], body: .object(["base_lock_version": .number(2)]), access: "fixture-access")["ok"] == .bool(true))
     await #expect(throws: APIError.server(status: 302, code: "HTTP_302")) {
         try await transport.career(path: "/api/job-applications/1", method: "GET", query: [:], body: nil, access: "fixture-access")
@@ -152,17 +152,11 @@ private final class HTTPFixture: @unchecked Sendable {
     #expect(fixture.requests[0].contains("Bearer fixture-access"))
     #expect(fixture.requests[1].contains("POST /api/job-applications/1/stages"))
     #expect(fixture.requests[0].contains("cursor=a%26b"))
+    #expect(fixture.requests[0].contains("q=C%2B%2B%20"), "加号要转义，否则后端读成空格")
     #expect(HTTPCookieStorage.shared.cookies?.contains { $0.name == "transport-fixture" } != true)
-    // kind / id 只给复盘上下文用：别的路径带上会在本地拒绝，不发请求
-    await #expect(throws: APIError.invalidResponse) {
-        try await transport.career(path: "/api/job-applications", method: "GET", query: ["id": "1"], body: nil, access: "fixture-access")
-    }
-    #expect(fixture.requests.count == 3)
-    // 记忆反馈与复盘对比按模拟面试取：只有这两条路径放行 mock_interview_id / kinds
-    #expect(DesktopTransport.scopedQueryKey(path: "/api/memory/feedback", key: "kinds"))
-    #expect(DesktopTransport.scopedQueryKey(path: "/api/memory/review-comparison", key: "mock_interview_id"))
-    #expect(!DesktopTransport.scopedQueryKey(path: "/api/memory/review-comparison", key: "kinds"))
-    #expect(!DesktopTransport.scopedQueryKey(path: "/api/job-applications", key: "mock_interview_id"))
+    // 路由表里没有的查询键只记日志，不在本机拒绝：后端新增筛选项时旧客户端照样能用
+    #expect(DesktopRoutes.unknownQuery(path: "/api/memory/feedback", method: "GET", query: ["mock_interview_id", "kinds"]).isEmpty)
+    #expect(DesktopRoutes.unknownQuery(path: "/api/job-applications", method: "GET", query: ["scope", "limit"]) == ["scope"])
 }
 
 

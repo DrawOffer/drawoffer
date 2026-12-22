@@ -60,13 +60,11 @@ private let fixture = #"""
     #expect(MemorySummary.percent(0.005) == "1%")
 }
 
-@Test func memorySummaryRoutesAreOpenAndInterviewAssetDeleteStaysClosed() {
-    #expect(CareerRequest.allowed(path: "/api/memory/summary", method: "GET"))
-    #expect(CareerRequest.allowed(path: "/api/memory/disclosures", method: "POST"))
-    #expect(!CareerRequest.allowed(path: "/api/memory/summary", method: "POST"))
-    #expect(!CareerRequest.allowed(path: "/api/memory/disclosures", method: "GET"))
-    // Web 现在不调用删除面试素材（资料改由资料库删除、场次里只解除关联）
-    #expect(!CareerRequest.allowed(path: "/api/interview-assets/4", method: "DELETE"))
+@Test func memorySummaryRoutesAreOpen() {
+    #expect(DesktopRoutes.allowed(path: "/api/memory/summary", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/memory/disclosures", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/memory/summary", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/memory/disclosures", method: "GET"))
     // 摘要每次现读；登记已告知不作废别的读
     #expect(ReadCache.lifetime(path: "/api/memory/summary", query: ["application_id": "7", "limit": "20"]) == nil)
     #expect(!ReadCache.affected(byWriteTo: "/api/memory/disclosures", key: "/api/job-applications?scope=all"))

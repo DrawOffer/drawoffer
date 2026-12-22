@@ -67,20 +67,18 @@ private final class Log: @unchecked Sendable {
 }
 
 @Test func uploadRoutesAreWhitelistedExactly() {
-    #expect(UploadRequest.allowed(path: "/api/uploads", method: "POST"))
-    #expect(!UploadRequest.allowed(path: "/api/uploads", method: "GET"))
-    #expect(UploadRequest.allowed(path: "/api/uploads/\(uploadID)", method: "GET"))
-    #expect(UploadRequest.allowed(path: "/api/uploads/\(uploadID)", method: "DELETE"))
-    #expect(UploadRequest.allowed(path: "/api/uploads/\(uploadID)/complete", method: "POST"))
-    #expect(UploadRequest.allowed(path: "/api/uploads/\(uploadID)/chunks/0", method: "PUT"))
-    #expect(UploadRequest.allowed(path: "/api/uploads/\(uploadID)/chunks/127", method: "PUT"))
-    #expect(!UploadRequest.allowed(path: "/api/uploads/\(uploadID)/chunks/007", method: "PUT"))
-    #expect(!UploadRequest.allowed(path: "/api/uploads/\(uploadID)/chunks/-1", method: "PUT"))
-    #expect(!UploadRequest.allowed(path: "/api/uploads/\(uploadID.uppercased())", method: "GET"))
-    #expect(!UploadRequest.allowed(path: "/api/uploads/../datasets", method: "GET"))
-    #expect(!UploadRequest.allowed(path: "/api/uploads/\(uploadID)/complete", method: "GET"))
-    // 通用 careerRequest 不放行这组路径（只能经专门的分片方法）
-    #expect(!CareerRequest.allowed(path: "/api/uploads", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/uploads", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/uploads", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)", method: "DELETE"))
+    #expect(DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)/complete", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)/chunks/0", method: "PUT"))
+    #expect(DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)/chunks/127", method: "PUT"))
+    #expect(!DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)/chunks/007", method: "PUT"))
+    #expect(!DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)/chunks/-1", method: "PUT"))
+    #expect(!DesktopRoutes.allowed(path: "/api/uploads/\(uploadID.uppercased())", method: "GET"))
+    #expect(!DesktopRoutes.allowed(path: "/api/uploads/../datasets", method: "GET"))
+    #expect(!DesktopRoutes.allowed(path: "/api/uploads/\(uploadID)/complete", method: "GET"))
 }
 
 @Test func uploadStateValidatesShapeAndMissingPieces() throws {

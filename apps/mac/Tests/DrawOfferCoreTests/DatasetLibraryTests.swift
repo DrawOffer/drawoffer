@@ -3,9 +3,9 @@ import Testing
 @testable import DrawOfferCore
 
 @Test func librarySurfaceKeepsOwnershipRoutesAndRejectsArbitraryPaths() {
-    for (path,method) in [("/api/datasets","POST"),("/api/datasets/folders","GET"),("/api/datasets/folders/1","DELETE"),("/api/datasets/1/source","GET"),("/api/datasets/1/content","GET"),("/api/datasets/1/file","PUT"),("/api/datasets/move-batch","POST"),("/api/interview-sessions/2/assets/attach","POST"),("/api/interview-sessions/2/assets/1","DELETE")] { #expect(CareerRequest.allowed(path:path,method:method)) }
-    for path in ["/api/datasets/01/source","/api/datasets/1/../source","/api/datasets/1/source?token=x","/api/datasets/1/source/","/api/datasets/1/signed-url","/api/interview-sessions/2/assets/upload","/api/datasets/١/content","https://evil.invalid/api/datasets","/api/datasets/1/source"] { #expect(!DatasetRequest.allowed(path:path,method:"POST")) }
-    #expect(!DatasetRequest.allowed(path:"/api/datasets/01/source",method:"GET"))
+    for (path,method) in [("/api/datasets","POST"),("/api/datasets/folders","GET"),("/api/datasets/folders/1","DELETE"),("/api/datasets/1/source","GET"),("/api/datasets/1/content","GET"),("/api/datasets/1/file","PUT"),("/api/datasets/move-batch","POST"),("/api/interview-sessions/2/assets/attach","POST"),("/api/interview-sessions/2/assets/1","DELETE")] { #expect(DesktopRoutes.allowed(path:path,method:method)) }
+    for path in ["/api/datasets/01/source","/api/datasets/1/../source","/api/datasets/1/source?token=x","/api/datasets/1/source/","/api/datasets/1/signed-url","/api/interview-sessions/2/assets/upload","/api/datasets/١/content","https://evil.invalid/api/datasets","/api/datasets/1/source"] { #expect(!DesktopRoutes.allowed(path:path,method:"POST")) }
+    #expect(!DesktopRoutes.allowed(path:"/api/datasets/01/source",method:"GET"))
 }
 @Test func libraryRetrySnapshotPreservesContentAndIsPrivate() throws {
     let directory = try DatasetUpload.privateDirectory(); defer { try? FileManager.default.removeItem(at:directory) }

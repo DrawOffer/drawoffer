@@ -65,7 +65,7 @@ private actor CountingTransport: DesktopRequesting {
 
 @Test func readCacheRulesKeepLiveStatusUncached() {
     #expect(ReadCache.lifetime(path: "/api/billing/feature-prices", query: [:]) == 600)
-    #expect(ReadCache.lifetime(path: "/api/job-applications", query: ["scope": "all"]) == 60)
+    #expect(ReadCache.lifetime(path: "/api/job-applications", query: ["lifecycle_status": "active"]) == 60)
     #expect(ReadCache.lifetime(path: "/api/job-descriptions/7/logo", query: ["v": String(repeating: "a", count: 64)]) == ReadCache.forever)
     #expect(ReadCache.lifetime(path: "/api/job-descriptions/7/logo", query: ["v": "short"]) == nil)
     for pool in ["/api/job-pool", "/api/job-pool/count", "/api/job-pool/by-company", "/api/job-pool/filters", "/api/job-pool/companies/page"] {
@@ -84,22 +84,22 @@ private actor CountingTransport: DesktopRequesting {
 @Test func cachedReadsAreReusedUntilAWrite() async throws {
     let transport = CountingTransport()
     let coordinator = SessionCoordinator(transport: transport, tokens: FixedTokens())
-    let first = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["scope": "all"], body: nil)
-    let second = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["scope": "all"], body: nil)
+    let first = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["lifecycle_status": "active"], body: nil)
+    let second = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["lifecycle_status": "active"], body: nil)
     #expect(first == second)
     #expect(await transport.careerCalls.count == 1)
     // 不同参数分开缓存；不在规则里的接口每次都请求
-    _ = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["scope": "active"], body: nil)
+    _ = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["lifecycle_status": "terminated"], body: nil)
     _ = try await coordinator.careerRequest(path: "/api/interview-sessions/4", method: "GET", query: [:], body: nil)
     _ = try await coordinator.careerRequest(path: "/api/interview-sessions/4", method: "GET", query: [:], body: nil)
     #expect(await transport.careerCalls.count == 4)
     // 写请求之后重新读
     _ = try await coordinator.careerRequest(path: "/api/job-applications/9", method: "PUT", query: [:], body: .object([:]))
-    let third = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["scope": "all"], body: nil)
+    let third = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["lifecycle_status": "active"], body: nil)
     #expect(third != first)
     // 主动作废（回到前台、轮询）同样重新读
     await coordinator.purgeCache()
-    _ = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["scope": "all"], body: nil)
+    _ = try await coordinator.careerRequest(path: "/api/job-applications", method: "GET", query: ["lifecycle_status": "active"], body: nil)
     #expect(await transport.careerCalls.filter { $0 == "GET /api/job-applications" }.count == 4)
 }
 

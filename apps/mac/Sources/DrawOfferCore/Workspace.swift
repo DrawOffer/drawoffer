@@ -1,34 +1,5 @@
 import Foundation
 
-/// 与后端 `DESKTOP_WORKSPACE_ROUTES` 对齐的桌面白名单：Web 工作区里客户端也要调用的接口。
-/// 每项是方法加完整路径正则；不在表内的路径在客户端就被拒绝，不会发出请求。
-public enum ParityRequest {
-    private static let routes: [(Set<String>, NSRegularExpression)] = [
-        (["GET"], #"/api/announcements"#),
-        (["GET"], #"/api/announcements/unread-count"#),
-        (["POST"], #"/api/announcements/read-all"#),
-        (["DELETE"], #"/api/announcements/[A-Za-z0-9_-]{1,64}"#),
-        (["GET"], #"/api/notifications(/unread-count|/preferences)?"#),
-        (["PUT"], #"/api/notifications/preferences"#),
-        (["POST"], #"/api/notifications/(read-all|[A-Za-z0-9_-]{1,64}/(read|open))"#),
-        (["DELETE"], #"/api/notifications/[A-Za-z0-9_-]{1,64}"#),
-        (["GET", "POST"], #"/api/account/api-keys"#),
-        (["DELETE"], #"/api/account/api-keys/[1-9][0-9]{0,19}"#),
-        (["GET"], #"/api/billing/(summary|ledger|feature-prices|invite-code|invite-rewards)"#),
-        (["POST"], #"/api/billing/invite-codes/check"#),
-        (["GET"], #"/api/memory/(home|home/graph|atlas|outline|overview|brief|match-evidence|checkins|constraints|review-links|review-repeats|review-comparison|feedback|summary)"#),
-        (["POST"], #"/api/memory/(home/disclosures|disclosures|checkins|constraints)"#),
-        (["DELETE"], #"/api/memory/constraints/[A-Za-z0-9_-]{1,64}"#),
-        (["GET"], #"/api/job-pool(/count|/by-company|/filters|/companies|/companies/page|/companies/[1-9][0-9]{0,19}|/[1-9][0-9]{0,19})?"#),
-        (["POST"], #"/api/job-pool/[1-9][0-9]{0,19}/join"#),
-    ].map { ($0.0, try! NSRegularExpression(pattern: "^" + $0.1 + "$")) }
-
-    public static func allowed(path: String, method: String) -> Bool {
-        let range = NSRange(path.startIndex..., in: path)
-        return routes.contains { $0.0.contains(method) && $0.1.firstMatch(in: path, range: range) != nil }
-    }
-}
-
 /// 公告（Web `features/announcements`）：列表、未读数与“全部已读”。
 public struct Announcement: Identifiable, Equatable, Sendable {
     public let id: String
@@ -45,7 +16,7 @@ public struct Announcement: Identifiable, Equatable, Sendable {
         category = json.text("category")
         title = json.text("title")
         body = json.text("body")
-        publishedAt = ISO8601DateFormatter.flexible(json.text("publishedAt"))
+        publishedAt = ISOTime.parse(json.text("publishedAt"))
         read = json["read"]?.bool ?? false
     }
 
@@ -118,16 +89,5 @@ public struct BillingSummary: Equatable, Sendable {
         formatter.locale = Locale(identifier: "en_US")
         let text = formatter.string(from: NSNumber(value: abs(number))) ?? "—"
         return number < 0 ? "-" + text : text
-    }
-}
-
-extension ISO8601DateFormatter {
-    static func flexible(_ value: String) -> Date? {
-        guard !value.isEmpty else { return nil }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
     }
 }
