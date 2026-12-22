@@ -6,7 +6,7 @@ private func json(_ source: String) throws -> JSONValue { try JSONDecoder().deco
 private func at(_ value: String) -> Date { ISO8601DateFormatter().date(from: value)! }
 
 private let application = #"""
-{"id":"7","status":"active","lifecycle_status":"active","phase":"applied","archived_at":null,"stage_state":"scheduled",
+{"id":"7","status":"active","lifecycle_status":"active","phase":"applied","stage_state":"scheduled",
  "offer_status":"none","company_name_snapshot":"示例科技","job_title_snapshot":"后端工程师",
  "applied_at":"2030-09-28T02:00:00Z","applied_channel":"官网","resume_title_snapshot":"后端简历","created_at":"2030-09-27T02:00:00Z","updated_at":"2030-10-05T02:00:00Z",
  "current_stage":{"id":"13","stage_type":"interview","stage_label":"一面"},
@@ -120,7 +120,7 @@ private func step(_ now: Date) throws -> (CareerJourneyStep, CareerJourney.Timel
 /// 一面已通过、现在在等二面结果；一面这场的记录、复盘按用例填。
 private func pastInterview(_ extra: String) throws -> (JSONValue, CareerDeck, CareerStation, Date) {
     let raw = #"""
-    {"id":"8","status":"active","lifecycle_status":"active","phase":"applied","archived_at":null,"stage_state":"awaiting_result",
+    {"id":"8","status":"active","lifecycle_status":"active","phase":"applied","stage_state":"awaiting_result",
      "offer_status":"none","company_name_snapshot":"示例科技","job_title_snapshot":"后端工程师","resume_id":"r1",
      "applied_at":"2030-09-20T02:00:00Z","applied_channel":"官网","resume_title_snapshot":"后端简历","created_at":"2030-09-19T02:00:00Z","updated_at":"2030-10-20T02:00:00Z",
      "current_stage":{"id":"23","stage_type":"interview","stage_label":"二面"},

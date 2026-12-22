@@ -3,48 +3,6 @@ import Foundation
 /// 桌面简历白名单（与后端 `get_current_resume_user` 对齐）：从模板新建、导入、编辑正文与版式、切换模板、
 /// 上传与删除简历图片、重命名、复制、删除与分享。语义分类工具仍只在 Web 提供。
 public enum ResumeRequest {
-    public static func allowed(path: String, method: String) -> Bool {
-        guard path.hasPrefix("/api/"), !path.contains("//"), !path.hasSuffix("/"), !path.contains("?"), !path.contains("#"), !path.contains("..") else { return false }
-        if path == "/api/resumes" { return method == "GET" || method == "POST" }
-        if path == "/api/resumes/capacity" { return method == "GET" }
-        if path == "/api/resume-overview" { return method == "GET" }
-        // 单个模板（引导按模板示例的写法写新条目）
-        if path.hasPrefix("/api/resume-templates/") {
-            let id = path.dropFirst("/api/resume-templates/".count)
-            return method == "GET" && !id.isEmpty && id.count <= 20 && id.allSatisfy { $0.isASCII && $0.isNumber }
-        }
-        if path.hasPrefix("/api/resume-imports/") {
-            let id = path.dropFirst("/api/resume-imports/".count)
-            return !id.isEmpty && id.count <= 20 && id.allSatisfy { $0.isASCII && $0.isNumber } && ["GET", "DELETE"].contains(method)
-        }
-        let parts = path.split(separator: "/").map(String.init)
-        guard parts.count >= 3, parts[0] == "api", parts[1] == "resumes", !parts[2].isEmpty, parts[2].count <= 20,
-              parts[2].allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
-        if parts.count == 3 { return ["GET", "PUT", "DELETE"].contains(method) }
-        if parts.count == 5, parts[3] == "assets" { return method == "DELETE" && !parts[4].isEmpty && parts[4].count <= 255 }
-        if parts.count == 5, parts[3] == "guide" { return method == "POST" && ["writes", "skills:compose", "experience:compose", "profile:compose", "materials:compose", "portrait:fill", "answer:extract"].contains(parts[4]) }
-        let id = { (value: String) in !value.isEmpty && value.count <= 64 && value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") } }
-        if parts.count == 7, parts[3] == "section-reviews", parts[5] == "items" {
-            return method == "PATCH" && id(parts[4]) && id(parts[6])
-        }
-        // 小绘段旁对话从头来（Web `restartEditorChat`；后端尚未对桌面开放，403 按普通失败显示）
-        if parts.count == 5, parts[3] == "editor-chat" { return parts[4] == "restart" && method == "POST" }
-        // 换上以后记标记、同步经历复习稿（Web `experienceApplied`；后端尚未对桌面开放）
-        if parts.count == 6, parts[3] == "experience" { return id(parts[4]) && parts[5] == "applied" && method == "POST" }
-        guard parts.count == 4 else { return false }
-        if parts[3] == "copy" || parts[3] == "apply-template" || parts[3] == "assets" { return method == "POST" }
-        if parts[3] == "share" { return ["GET", "POST", "PATCH", "DELETE"].contains(method) }
-        if parts[3] == "default" { return method == "PUT" }
-        // 写作引导、段落聚焦与检查简历（与后端 get_current_resume_user 白名单一致）
-        if parts[3] == "guide" { return ["GET", "PUT", "PATCH"].contains(method) }
-        // 智能排版（review:layout，后端已对桌面开放）
-        if ["section-review:analyze", "section-review:rewrite", "review:layout"].contains(parts[3]) { return method == "POST" }
-        if parts[3] == "section-reviews" { return method == "GET" }
-        // 小绘段旁对话（Web `getEditorChat`，`?entry_id=` 走 query；后端尚未对桌面开放）
-        if parts[3] == "editor-chat" { return method == "GET" }
-        return false
-    }
-
     /// 与 Web `defaultResumeOf` 相同：服务端指定的默认简历；没有时取 id 最小（最早创建）的一份。
     public static func defaultResume(_ resumes: [ResumeSummary], _ defaultID: String?) -> ResumeSummary? {
         if let defaultID, let chosen = resumes.first(where: { $0.id == defaultID }) { return chosen }
@@ -156,8 +114,7 @@ public struct ResumeShare: Equatable, Sendable {
     /// Web `formatShareExpiry`：「永久有效」「有效至 2026-10-27 18:00」「已于 … 过期」（北京时间）。
     public func expiryLabel(now: Date = Date()) -> String {
         guard let expiresAt else { return "永久有效" }
-        let formatter = Beijing.formatter(); formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        let label = formatter.string(from: expiresAt)
+        let label = Beijing.text(expiresAt, "yyyy-MM-dd HH:mm")
         return isExpired(now: now) ? "已于 \(label) 过期" : "有效至 \(label)"
     }
 

@@ -19,15 +19,14 @@ public enum JobProjects {
         public let name: String
         public let monogram: String
         public let statusLabel: String
-        public let archived: Bool
         public let nodes: [Node]
         public let datasetCount: Int
         public let recordCount: Int
         public let lastActivity: Double
 
         public var offer: Bool { ["received", "accepted"].contains(application.text("offer_status")) }
-        /// 下一场：没归档时第一个 current 节点。
-        public var next: Node? { archived ? nil : nodes.first { $0.state == .current } }
+        /// 下一场：第一个 current 节点。
+        public var next: Node? { nodes.first { $0.state == .current } }
         /// 强调「下一场」，没有下一场时强调最后走到的阶段。
         public var focusKey: String? { (next ?? nodes.last { $0.state != .upcoming })?.key }
         /// 阶段链最多 5 个阶段：保留投递和最近 3 个，中间用省略号（nil）。
@@ -47,7 +46,6 @@ public enum JobProjects {
     }
 
     public static func statusLabel(_ application: JSONValue, now: Date = Date()) -> String {
-        if !application.text("archived_at").isEmpty { return "已归档" }
         if ["received", "accepted"].contains(application.text("offer_status")) { return "已获 Offer" }
         return CareerBoard.progressLabel(application, completed: false, now: now)
     }
@@ -84,11 +82,9 @@ public enum JobProjects {
             let name = name(application)
             let company = application.text("company_name_snapshot").trimmingCharacters(in: .whitespacesAndNewlines)
             return Project(id: id, application: application, name: name, monogram: (company.isEmpty ? name : company).first.map(String.init) ?? "·",
-                           statusLabel: statusLabel(application, now: now), archived: !application.text("archived_at").isEmpty,
-                           nodes: nodes, datasetCount: all.count, recordCount: records, lastActivity: last)
+                           statusLabel: statusLabel(application, now: now), nodes: nodes, datasetCount: all.count, recordCount: records, lastActivity: last)
         }
         return projects.enumerated().sorted { a, b in
-            if a.element.archived != b.element.archived { return !a.element.archived }
             if a.element.lastActivity != b.element.lastActivity { return a.element.lastActivity > b.element.lastActivity }
             return a.offset < b.offset
         }.map(\.element)

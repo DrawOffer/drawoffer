@@ -223,7 +223,7 @@ private func session(review: String = "idle", started: String? = nil, lock: Int 
     #expect(RecordImportFlow.recordingError(APIError.server(status: 404, code: "INTERVIEW_SESSION_NOT_FOUND")) == .dismiss)
     #expect(RecordImportFlow.recordingError(APIError.server(status: 422, code: "INTERVIEW_REVIEW_TEXT_TOO_LONG")) == .fail("转写的文字太长，到这场面试里删减后再复盘。", retryable: false))
     #expect(RecordImportFlow.recordingError(APIError.server(status: 409, code: "INTERVIEW_TRANSCRIPTION_DISABLED")) == .fail("录音已经传好，现在不能转写，可以改成粘贴文字导入。", retryable: false))
-    #expect(RecordImportFlow.recordingError(APIError.server(status: 409, code: "INTERVIEW_INVALID_TRANSITION")) == .fail("这条投递已归档，或这场面试还没结束，没有复盘。", retryable: true))
+    #expect(RecordImportFlow.recordingError(APIError.server(status: 409, code: "INTERVIEW_INVALID_TRANSITION")) == .fail("这场面试还没结束，没有复盘。", retryable: true))
     #expect(RecordImportFlow.recordingError(APIError.server(status: 402, code: "CREDIT_INSUFFICIENT")) == .fail("积分已用完，本次 AI 请求没有发出。", retryable: true))
     #expect(RecordImportFlow.recordingError(APIError.server(status: 403, code: "CLIENT_NOT_ALLOWED")) == .fail("网络或服务暂时不稳，稍后点重试。", retryable: true))
     // 另一场正在复盘、刚被改过、5xx、断网：下次再看

@@ -73,8 +73,8 @@ private func record(_ fields: [String: JSONValue]) -> DatasetRecord { DatasetRec
     #expect(DatasetViewer.textSave(path: "/api/datasets/42/text", body: DatasetViewer.textBody(text: "x", revision: "3\"x")) == nil)
     #expect(DatasetViewer.textSave(path: "/api/datasets/042/text", body: body) == nil)
     #expect(DatasetViewer.textSave(path: "/api/datasets/42/text", body: .object(["text": .string("x")])) == nil)
-    #expect(CareerRequest.allowed(path: "/api/datasets/42/text", method: "PUT") && CareerRequest.allowed(path: "/api/datasets/42/transcribe", method: "POST"))
-    #expect(!CareerRequest.allowed(path: "/api/datasets/42/text", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/datasets/42/text", method: "PUT") && DesktopRoutes.allowed(path: "/api/datasets/42/transcribe", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/datasets/42/text", method: "POST"))
 }
 
 @Test func viewerErrorsFollowWebLabels() {

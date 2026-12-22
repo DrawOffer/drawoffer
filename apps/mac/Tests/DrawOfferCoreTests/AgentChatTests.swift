@@ -5,13 +5,13 @@ import Testing
 private func json(_ source: String) throws -> JSONValue { try JSONDecoder().decode(JSONValue.self, from: Data(source.utf8)) }
 
 @Test func agentRatingAndBranchRoutesAreNarrow() {
-    #expect(AgentRequest.allowed(path: "/api/agent/sessions/s1/messages/12/rating", method: "PUT"))
-    #expect(AgentRequest.allowed(path: "/api/agent/sessions/s1/messages/12:switch", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/agent/sessions/s1/messages/12/rating", method: "PUT"))
+    #expect(DesktopRoutes.allowed(path: "/api/agent/sessions/s1/messages/12:switch", method: "POST"))
     #expect(!AgentRequest.streams(path: "/api/agent/sessions/s1/messages/12:switch", method: "POST"))
     #expect(AgentRequest.streams(path: "/api/agent/sessions/s1/messages/12:edit", method: "POST"))
     for (path, method) in [("/api/agent/sessions/s1/messages/12/rating", "POST"), ("/api/agent/sessions/s1/messages/x/rating", "PUT"),
                            ("/api/agent/sessions/s1/messages/12:delete", "POST"), ("/api/agent/sessions/s1/messages/12:switch", "GET")] {
-        #expect(!AgentRequest.allowed(path: path, method: method), "\(method) \(path)")
+        #expect(!DesktopRoutes.allowed(path: path, method: method), "\(method) \(path)")
     }
     #expect(!ReadCache.affected(byWriteTo: "/api/agent/sessions/s1/messages/12/rating", key: "/api/resumes"))
     #expect(ReadCache.affected(byWriteTo: "/api/agent/proposals/p1/confirm", key: "/api/resumes"))

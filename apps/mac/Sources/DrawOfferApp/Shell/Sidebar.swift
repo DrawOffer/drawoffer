@@ -96,7 +96,7 @@ struct WorkspaceSidebar: View {
                     case .ready:
                         if items.isEmpty { muted(key == "pin" ? "还没有置顶对话" : "还没有对话") }
                         let limit = key == "pin" || showAll ? 30 : 5
-                        ForEach(Array(items.prefix(limit)), id: \.self) { item in
+                        ForEach(Array(items.prefix(limit)), id: \.["id"]) { item in
                             SessionRow(item: item, active: selection == .assistant && activeChatID == item.text("id"),
                                        sessions: sessions, open: { openChat(item.text("id")) },
                                        deleted: { chatDeleted(item.text("id")) })
@@ -387,7 +387,7 @@ struct UserAvatar: View {
     private func load() async {
         guard let path = user.avatarURL, !path.isEmpty else { image = nil; return }
         if User.isDefaultAvatar(path) {
-            image = Bundle.module.url(forResource: "AppIcon", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+            image = BundledImage.named("AppIcon")
             return
         }
         image = (try? await session.api.accountAvatar(path: path)).flatMap(NSImage.init(data:))

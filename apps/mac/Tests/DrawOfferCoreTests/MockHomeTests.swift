@@ -22,8 +22,8 @@ private let overview = json(#"""
 """#)
 
 private let now = CareerApplication.date("2026-11-23T09:00:00+08:00")!
-private let applications = [json(#"{"id": "a1", "status": "active", "archived_at": null, "lifecycle_status": "active", "offer_status": "none", "current_stage_type": "interview", "resume_id": "r1"}"#),
-                            json(#"{"id": "a2", "status": "active", "archived_at": null, "offer_status": "verbal", "current_stage_type": "offer"}"#)]
+private let applications = [json(#"{"id": "a1", "status": "active", "lifecycle_status": "active", "offer_status": "none", "current_stage_type": "interview", "resume_id": "r1"}"#),
+                            json(#"{"id": "a2", "status": "active", "offer_status": "verbal", "current_stage_type": "offer"}"#)]
 private let sessions = [json(#"{"id": "n2", "application_id": "a1", "status": "scheduled", "stage_type": "interview", "company_name": "示例科技", "stage_label": "二面", "job_title": "后端工程师", "start_at": "2026-11-26T14:00:00+08:00", "end_at": "2026-11-26T15:00:00+08:00"}"#),
                         json(#"{"id": "x", "application_id": "a2", "status": "scheduled", "stage_type": "interview", "company_name": "别家", "stage_label": "三面", "start_at": "2026-11-24T14:00:00+08:00", "end_at": "2026-11-24T15:00:00+08:00"}"#)]
 

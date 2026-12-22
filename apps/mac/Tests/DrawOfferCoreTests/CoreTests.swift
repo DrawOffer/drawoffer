@@ -100,20 +100,20 @@ private actor DelayedIdentityAPI: APIClient {
 }
 
 @Test func parityAllowlistMatchesBackendDesktopRoutes() {
-    #expect(CareerRequest.allowed(path: "/api/memory/home", method: "GET"))
-    #expect(CareerRequest.allowed(path: "/api/memory/home/disclosures", method: "POST"))
-    #expect(CareerRequest.allowed(path: "/api/announcements/read-all", method: "POST"))
-    #expect(CareerRequest.allowed(path: "/api/billing/summary", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/memory/home", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/memory/home/disclosures", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/announcements/read-all", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/billing/summary", method: "GET"))
     // Clearing memory and sharing grants stay Web-only.
-    #expect(!CareerRequest.allowed(path: "/api/memory/clear", method: "POST"))
-    #expect(!CareerRequest.allowed(path: "/api/memory/grants", method: "GET"))
-    #expect(!CareerRequest.allowed(path: "/api/billing/summary", method: "POST"))
-    #expect(CareerRequest.allowed(path: "/api/job-pool/companies/12", method: "GET"))
-    #expect(CareerRequest.allowed(path: "/api/job-pool/34/join", method: "POST"))
-    #expect(!CareerRequest.allowed(path: "/api/admin/job-pool/sources", method: "GET"))
-    #expect(!CareerRequest.allowed(path: "/api/job-pool/abc", method: "GET"))
-    #expect(CareerRequest.allowed(path: "/api/job-pool/count", method: "GET"))
-    #expect(CareerRequest.allowed(path: "/api/job-pool/by-company", method: "GET"))
+    #expect(!DesktopRoutes.allowed(path: "/api/memory/clear", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/memory/grants", method: "GET"))
+    #expect(!DesktopRoutes.allowed(path: "/api/billing/summary", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/job-pool/companies/12", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/job-pool/34/join", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: "/api/admin/job-pool/sources", method: "GET"))
+    #expect(!DesktopRoutes.allowed(path: "/api/job-pool/abc", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/job-pool/count", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/job-pool/by-company", method: "GET"))
 }
 
 /// 模板卡片与预览：没有头像、显示系统默认头像的模板换成示例证件照，散列与 Web `templateSamplePhoto` 一致；隐藏头像的模板不动。

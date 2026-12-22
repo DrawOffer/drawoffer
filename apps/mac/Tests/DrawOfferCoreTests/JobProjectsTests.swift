@@ -32,11 +32,10 @@ private func dataset(_ id: String, _ extra: String = "") -> DatasetRecord {
 
     let sorted = JobProjects.build([
         json(#"{"id":"pending","phase":"pending","company_name_snapshot":"","job_title_snapshot":""}"#),
-        application(#","archived_at":"2026-10-01T00:00:00Z","offer_materials":[]"#, id: "archived", updated: "2026-10-09T00:00:00Z"),
-        application(id: "active", updated: "2026-09-01T00:00:00Z"),
+        application(id: "older", updated: "2026-09-01T00:00:00Z"),
+        application(#","offer_materials":[]"#, id: "recent", updated: "2026-10-09T00:00:00Z"),
     ], [], [])
-    #expect(sorted.map(\.id) == ["active", "archived"])
-    #expect(sorted[1].statusLabel == "已归档")
+    #expect(sorted.map(\.id) == ["recent", "older"])
 
     let labelled = JobProjects.build([application()], [session("s1")], [dataset("d1", #","interview_session_id":"s1""#)])
     #expect(JobProjects.labels(labelled)["d1"] == "虚构甲公司 · 后端开发")

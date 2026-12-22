@@ -87,7 +87,7 @@ public enum MockMap {
     public static func pickTarget(applications: [JSONValue], sessions: [JSONValue], now: Date, chosen: String?) -> Target {
         if chosen == "general" { return Target(kind: .general, application: nil, session: nil) }
         let date = { (value: String) in CareerApplication.date(value) ?? .distantPast }
-        let active = applications.filter { $0.text("status") == "active" && ($0["archived_at"] ?? .null) == .null && $0.text("lifecycle_status") != "terminated" }
+        let active = applications.filter { $0.text("status") == "active" && $0.text("lifecycle_status") != "terminated" }
         let upcoming = sessions.filter { $0.text("status") == "scheduled" && date($0.text("end_at")) >= now }.sorted { date($0.text("start_at")) < date($1.text("start_at")) }
         if let chosen, let application = active.first(where: { $0.display("id") == chosen }) ?? applications.first(where: { $0.display("id") == chosen }) {
             let session = upcoming.first { $0.display("application_id") == application.display("id") }

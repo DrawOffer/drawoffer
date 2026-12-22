@@ -53,7 +53,7 @@ struct DrawOfferApp: App {
             #else
             let tokens: any TokenStore = KeychainTokenStore()
             #endif
-            let api = try HTTPAPIClient(baseURL: origin, tokens: tokens, allowLocalHTTP: allowLocalHTTP)
+            let api = try SessionCoordinator(baseURL: origin, tokens: tokens, allowLocalHTTP: allowLocalHTTP)
             defaults.set(value, forKey: "DrawOfferAPIOrigin")
             defaults.set(allowLocalHTTP, forKey: "DrawOfferAllowLocalHTTP")
             _session = State(initialValue: SessionStore(api: api))

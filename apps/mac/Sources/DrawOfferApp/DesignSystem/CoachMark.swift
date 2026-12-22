@@ -228,13 +228,13 @@ final class CoachGuide {
     func refresh(api: any APIClient) async {
         if enabled, let checkedAt, Date().timeIntervalSince(checkedAt) < Self.recheck { return }
         guard !fetching else { return }
-        guard let client = api as? HTTPAPIClient else { enabled = true; ready = true; checkedAt = Date(); return }
+        guard api.origin != nil else { enabled = true; ready = true; checkedAt = Date(); return }
         fetching = true
         defer { fetching = false; ready = true }
         do {
             // 走客户端自己的连接池（以前用 URLSession.shared，首屏要多一次 TLS 握手）；仍是 8 秒读不到就当关闭
             let value = try await withThrowingTaskGroup(of: JSONValue?.self) { group in
-                group.addTask { try await client.authCapabilities() }
+                group.addTask { try await api.authCapabilities() }
                 group.addTask { try await Task.sleep(for: .seconds(8)); return nil }
                 defer { group.cancelAll() }
                 return try await group.next() ?? nil

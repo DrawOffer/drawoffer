@@ -11,22 +11,17 @@ public struct ResumePaperView: NSViewRepresentable {
     private let highlights: [String]
     private let onError: (String) -> Void
     private let onRendered: (CGFloat) -> Void
-    private let onSnapshot: ((NSImage) -> Void)?
 
     /// `highlights`：纸面上包含这些文字的段落与列表项加底色标出（AI 待确认修改的原文）。
-    public init(request: ResumeRenderRequest, highlights: [String] = [], onRendered: @escaping (CGFloat) -> Void = { _ in }, onError: @escaping (String) -> Void = { _ in },
-                onSnapshot: ((NSImage) -> Void)? = nil) {
+    public init(request: ResumeRenderRequest, highlights: [String] = [], onRendered: @escaping (CGFloat) -> Void = { _ in }, onError: @escaping (String) -> Void = { _ in }) {
         self.onError = onError
-        self.onSnapshot = onSnapshot
         self.request = request
         self.highlights = highlights
         self.onRendered = onRendered
     }
 
     public func makeCoordinator() -> PaperBridge {
-        let bridge = PaperBridge(onRendered: onRendered, onError: onError)
-        bridge.onSnapshot = onSnapshot
-        return bridge
+        PaperBridge(onRendered: onRendered, onError: onError)
     }
 
     public func makeNSView(context: Context) -> WKWebView {
@@ -37,7 +32,7 @@ public struct ResumePaperView: NSViewRepresentable {
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.setValue(false, forKey: "drawsBackground")
         context.coordinator.attach(webView)
-        if let url = Bundle.module.url(forResource: "paper", withExtension: "html") {
+        if let url = PaperBridge.page {
             webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
         context.coordinator.highlights = highlights
@@ -48,7 +43,6 @@ public struct ResumePaperView: NSViewRepresentable {
     public func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.onError = onError
         context.coordinator.onRendered = onRendered
-        context.coordinator.onSnapshot = onSnapshot
         context.coordinator.setHighlights(highlights)
         context.coordinator.render(request)
     }
@@ -66,12 +60,11 @@ public struct ResumePaperView: NSViewRepresentable {
 public final class PaperBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var onError: (String) -> Void
     var onRendered: (CGFloat) -> Void
-    /// 渲染完成后把第一页（视图大小）按 2 倍截成图片交回；用于压在其他内容下面、只展示的纸（网页视图不受 SwiftUI 裁剪与层级约束）。
-    var onSnapshot: ((NSImage) -> Void)?
     private weak var webView: WKWebView?
     private var isReady = false
     private var pending: Data?
-    private var lastSent: Data?
+    /// 上一次交给页面的内容；SwiftUI 每次刷新都会再给一遍，没变就不重画。
+    private var last: ResumeRenderRequest?
 
     init(onRendered: @escaping (CGFloat) -> Void, onError: @escaping (String) -> Void) {
         self.onError = onError
@@ -81,7 +74,9 @@ public final class PaperBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
     var highlights: [String] = []
     private var rendered = false
 
-    func detach() { pending = nil; lastSent = nil; isReady = false; rendered = false; webView = nil }
+    static let page = Bundle.module.url(forResource: "paper", withExtension: "html")
+
+    func detach() { pending = nil; last = nil; isReady = false; rendered = false; webView = nil }
 
     func setHighlights(_ next: [String]) {
         guard next != highlights else { return }
@@ -111,30 +106,17 @@ public final class PaperBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
         """)
     }
 
-    private func snapshot() {
-        guard onSnapshot != nil, let webView, webView.bounds.width > 0 else { return }
-        let configuration = WKSnapshotConfiguration()
-        configuration.rect = webView.bounds
-        configuration.snapshotWidth = NSNumber(value: Double(webView.bounds.width) * 2)
-        // 图片与头像在 rendered 之后才解码完，稍等再截
-        Task { @MainActor [weak self, weak webView] in
-            try? await Task.sleep(for: .milliseconds(300))
-            guard let webView, let image = try? await webView.takeSnapshot(configuration: configuration) else { return }
-            self?.onSnapshot?(image)
-        }
-    }
-
     func attach(_ webView: WKWebView) { self.webView = webView; webView.navigationDelegate = self }
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url
-        let paper = Bundle.module.url(forResource: "paper", withExtension: "html")
-        decisionHandler(url == paper || url?.absoluteString == "about:blank" ? .allow : .cancel)
+        decisionHandler(url == Self.page || url?.absoluteString == "about:blank" ? .allow : .cancel)
     }
 
-    func render(_ request: ResumeRenderRequest) {
-        guard let payload = try? JSONEncoder().encode(request), payload != lastSent else { return }
+    func render(_ request: ResumeRenderRequest, force: Bool = false) {
+        guard force || request != last, let payload = try? JSONEncoder().encode(request) else { return }
+        last = request
         pending = payload
         flush()
     }
@@ -142,7 +124,6 @@ public final class PaperBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
     private func flush() {
         guard isReady, let payload = pending, let json = String(data: payload, encoding: .utf8) else { return }
         pending = nil
-        lastSent = payload
         // payload 是 JSONEncoder 的输出，本身就是合法的 JS 字面量，不经过字符串拼接用户输入
         webView?.evaluateJavaScript("window.drawoffer.render(\(json))")
     }
@@ -160,7 +141,6 @@ public final class PaperBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
                 rendered = true
                 if !highlights.isEmpty { applyHighlights() }
                 onRendered(CGFloat(body["heightPx"] as? Double ?? 0))
-                snapshot()
             case "error":
                 onError(body["message"] as? String ?? "纸面预览失败，请重试。")
             default:

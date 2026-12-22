@@ -2,35 +2,33 @@ import Foundation
 import Testing
 @testable import DrawOfferCore
 
-@Test func textInterviewSurfaceRejectsSpeechTraversalAndDatasetWrites() {
+@Test func interviewSurfaceRejectsSpeechAndTraversal() {
     let base = "/api/mock-interviews/01234567-89ab-4cde-8fab-0123456789ab"
     for command in ["answers", "skip", "reply:retry", "finish", "abandon", "retry", "repeat"] {
-        #expect(CareerRequest.allowed(path: base + "/" + command, method: "POST"))
+        #expect(DesktopRoutes.allowed(path: base + "/" + command, method: "POST"))
     }
-    #expect(CareerRequest.allowed(path: base, method: "DELETE"))
+    #expect(DesktopRoutes.allowed(path: base, method: "DELETE"))
     for path in [base + "/speech", base + "/transcripts", base + "/../repeat", base + "/", base.uppercased(), "/api/mock-interviews/speech-capability"] {
-        #expect(!CareerRequest.allowed(path: path, method: "POST"))
+        #expect(!DesktopRoutes.allowed(path: path, method: "POST"))
     }
-    #expect(CareerRequest.allowed(path: "/api/datasets", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/datasets", method: "GET"))
     // Voice interview surface.
-    #expect(MockInterviewRequest.allowed(path: "/api/mock-interviews/speech-capability", method: "GET"))
-    #expect(MockInterviewRequest.allowed(path: "/api/mock-interviews/import-targets", method: "GET"))
-    #expect(!MockInterviewRequest.allowed(path: "/api/mock-interviews/import-targets", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: "/api/mock-interviews/speech-capability", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/mock-interviews/import-targets", method: "GET"))
+    #expect(!DesktopRoutes.allowed(path: "/api/mock-interviews/import-targets", method: "POST"))
     #expect(MockInterviewRequest.audio(path: base + "/speech/playback", method: "POST"))
     #expect(MockInterviewRequest.audio(path: base + "/questions/12/recording", method: "GET"))
-    #expect(MockInterviewRequest.allowed(path: base + "/questions/12/transcript", method: "PUT"))
-    #expect(MockInterviewRequest.allowed(path: base + "/recordings", method: "DELETE"))
-    #expect(!MockInterviewRequest.allowed(path: base + "/questions/x/recording", method: "GET"))
-    #expect(!MockInterviewRequest.allowed(path: base + "/questions/12/recording", method: "DELETE"))
+    #expect(DesktopRoutes.allowed(path: base + "/questions/12/transcript", method: "PUT"))
+    #expect(DesktopRoutes.allowed(path: base + "/recordings", method: "DELETE"))
+    #expect(!DesktopRoutes.allowed(path: base + "/questions/x/recording", method: "GET"))
+    #expect(!DesktopRoutes.allowed(path: base + "/questions/12/recording", method: "DELETE"))
     // 语音场次改文字作答与报告下一步勾选（后端 get_current_mock_interview_user）。
-    #expect(MockInterviewRequest.allowed(path: base + "/answer-mode", method: "POST"))
-    #expect(MockInterviewRequest.allowed(path: base + "/actions/0", method: "PUT"))
-    #expect(MockInterviewRequest.allowed(path: base + "/actions/12", method: "PUT"))
-    #expect(!MockInterviewRequest.allowed(path: base + "/actions/0", method: "POST"))
-    #expect(!MockInterviewRequest.allowed(path: base + "/actions/x", method: "PUT"))
-    #expect(!MockInterviewRequest.allowed(path: base + "/actions/1234", method: "PUT"))
-    #expect(!MockInterviewRequest.allowed(path: "/api/datasets", method: "POST"))
-    #expect(!MockInterviewRequest.allowed(path: "/api/datasets/1", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: base + "/answer-mode", method: "POST"))
+    #expect(DesktopRoutes.allowed(path: base + "/actions/0", method: "PUT"))
+    #expect(DesktopRoutes.allowed(path: base + "/actions/12", method: "PUT"))
+    #expect(!DesktopRoutes.allowed(path: base + "/actions/0", method: "POST"))
+    #expect(!DesktopRoutes.allowed(path: base + "/actions/x", method: "PUT"))
+    #expect(!DesktopRoutes.allowed(path: base + "/actions/0123", method: "PUT"))
 }
 @Test func interviewEventsHandleReplayMultilineAndFailure() throws {
     let replay = Data("event: answer.accepted\r\ndata: {\r\ndata: \"question_id\":\"1\"}\r\n\r\n".utf8)

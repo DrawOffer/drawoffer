@@ -25,12 +25,11 @@ public enum MockHome {
         public var id: String { session?.display("id") ?? "general" }
     }
 
-    /// 还值得按它准备下一场面试的投递（Web `preparableApplication`）：进行中、没归档、没结束，也还没走到 Offer。
+    /// 还值得按它准备下一场面试的投递（Web `preparableApplication`）：进行中、没结束，也还没走到 Offer。
     public static func preparable(_ application: JSONValue) -> Bool {
         let stage = application["current_stage"]?.text("stage_type").nonEmptyValue ?? application.text("current_stage_type")
         let offer = application.text("offer_status")
-        return application.text("status") == "active" && (application["archived_at"] ?? .null) == .null
-            && application.text("lifecycle_status") != "terminated" && (offer.isEmpty || offer == "none") && stage != "offer"
+        return application.text("status") == "active" && application.text("lifecycle_status") != "terminated" && (offer.isEmpty || offer == "none") && stage != "offer"
     }
 
     static func date(_ text: String) -> Date { CareerApplication.date(text) ?? .distantPast }

@@ -1,63 +1,5 @@
 import Foundation
 
-public enum CareerRequest {
-    public static func allowed(path: String, method: String) -> Bool {
-        if DatasetRequest.allowed(path: path, method: method) { return true }
-        if MockInterviewRequest.allowed(path: path, method: method) { return true }
-        if ResumeRequest.allowed(path: path, method: method) { return true }
-        if AccountRequest.allowed(path: path, method: method) { return true }
-        if ParityRequest.allowed(path: path, method: method) { return true }
-        if FeedbackRequest.allowed(path: path, method: method) { return true }
-        if AgentRequest.allowed(path: path, method: method), !AgentRequest.streams(path: path, method: method) { return true }
-        guard path.hasPrefix("/api/"), !path.contains("//"), !path.hasSuffix("/"), !path.contains("?"), !path.contains("#"), !path.contains("..") else { return false }
-        let reads = ["/api/resumes", "/api/job-applications", "/api/interview-overview", "/api/interview-sessions", "/api/job-descriptions"]
-        if method == "GET", reads.contains(path) { return true }
-        if method == "POST", ["/api/job-descriptions", "/api/job-descriptions/parse-draft", "/api/job-applications"].contains(path) { return true }
-        if path == "/api/plugin-releases/current" { return method == "GET" }
-        if path == "/api/job-matches/recommendations" { return method == "GET" }
-        if path == "/api/job-matches/recommendations:ensure" { return method == "POST" }
-        let parts = path.split(separator: "/").map(String.init)
-        guard parts.count >= 3, parts[0] == "api", parts[2].allSatisfy({ $0 >= "0" && $0 <= "9" }), !parts[2].isEmpty else { return false }
-        if parts.count == 3 {
-            if ["job-applications", "job-descriptions"].contains(parts[1]) { return ["GET", "PUT", "DELETE"].contains(method) }
-            return parts[1] == "interview-sessions" && ["GET", "PUT", "DELETE"].contains(method)
-        }
-        if parts.count == 4, parts[1] == "job-descriptions", parts[3] == "logo" { return method == "GET" }
-        if parts.count == 4, parts[1] == "job-descriptions", parts[3] == "match" { return method == "GET" }
-        if parts.count == 4, parts[1] == "job-descriptions", parts[3] == "match:analyze" { return method == "POST" }
-        if parts.count == 4, parts[1] == "interview-sessions", parts[3] == "answer-plan" { return method == "PUT" }
-        if parts[1] == "interview-sessions", let stage = stageDetail(parts, method: method) { return stage }
-        if parts.count == 4, parts[1] == "interview-assets", parts[3] == "content" { return method == "GET" }
-        guard parts.count == 4, method == "POST" else { return false }
-        if parts[1] == "job-applications" { return ["stages", "terminate", "offer", "close", "archive", "restore", "reopen", "interview-sessions"].contains(parts[3]) }
-        return parts[1] == "interview-sessions" && ["complete", "cancel", "reschedule"].contains(parts[3])
-    }
-
-    /// Stage detail (04.C03): recordings, transcription, review notes, written import and AI review.
-    /// `nil` leaves the decision to the general career rules.
-    private static func stageDetail(_ parts: [String], method: String) -> Bool? {
-        let numeric = { (value: String) in !value.isEmpty && value.allSatisfy { $0 >= "0" && $0 <= "9" } }
-        if parts.count == 4 {
-            switch parts[3] {
-            case "assets": return ["GET", "POST"].contains(method)
-            // 笔试题：确认导入（整体替换，带识别出的作答与判分）
-            case "written-questions": return method == "PUT"
-            case "review-notes": return method == "PUT"
-            case "written-questions:extract", "review:generate", "prep-items:generate", "record:structure", "record-topics": return method == "POST"
-            default: return nil
-            }
-        }
-        if parts.count == 5, parts[3] == "review-notes" { return numeric(parts[4]) && method == "DELETE" }
-        // 笔试题逐题标对错
-        if parts.count == 5, parts[3] == "written-questions" { return numeric(parts[4]) && method == "PATCH" }
-        if parts.count == 5, parts[3] == "transcriptions" {
-            let segment = parts[4].split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-            return segment.count == 2 && numeric(segment[0]) && ["retry", "apply"].contains(segment[1]) && method == "POST"
-        }
-        return nil
-    }
-}
-
 extension JSONValue {
     public var items: [JSONValue] { if case .array(let items) = self { return items }; return [] }
     public var integer: Int { if case .number(let value) = self { return Int(value) }; return 0 }
@@ -79,10 +21,10 @@ public struct CareerApplication: Identifiable, Sendable {
     public var company: String { raw.text("company_name_snapshot") }
     public var title: String { raw.text("job_title_snapshot") }
     public var lockVersion: Int { raw["lock_version"]?.integer ?? 0 }
-    public var ended: Bool { raw.text("lifecycle_status") == "terminated" || !["", "active"].contains(raw.text("status")) || !raw.text("archived_at").isEmpty }
+    public var ended: Bool { raw.text("lifecycle_status") == "terminated" || !["", "active"].contains(raw.text("status")) }
     public var logoRequest: (path: String, revision: String)? {
         guard let url = URLComponents(string: raw.text("company_logo_url")), url.scheme == nil, url.host == nil, url.fragment == nil,
-              CareerRequest.allowed(path: url.path, method: "GET"), url.path.hasSuffix("/logo"),
+              DesktopRoutes.match(path: url.path, method: "GET")?.template == "/api/job-descriptions/{id}/logo",
               url.queryItems?.count == 1, let query = url.queryItems?.first, query.name == "v", let revision = query.value,
               revision.count == 64, revision.allSatisfy({ ("0"..."9").contains(String($0)) || ("a"..."f").contains(String($0)) }) else { return nil }
         return (url.path, revision)
@@ -104,7 +46,7 @@ public struct CareerApplication: Identifiable, Sendable {
     public var stageLabel: String { if stage == "offer" && raw.text("offer_status") == "none" { return "OC" }; return ["interview", "ai_interview"].contains(stage) ? (raw["current_stage"]?.text("stage_label") ?? "").nonempty(raw.text("current_stage_label")).nonempty(CareerStage.label(stage)) : CareerStage.label(stage) }
     /// Board column. An accepted Offer stays in the Offer column like Web, although the flow has ended.
     public var column: String {
-        if raw.text("archived_at").isEmpty && raw.text("status") == "closed" && raw.text("offer_status") == "accepted" { return "offer" }
+        if raw.text("status") == "closed" && raw.text("offer_status") == "accepted" { return "offer" }
         return ["interview", "ai_interview"].contains(stage) ? "interview:\(stageLabel)" : stage
     }
     public var statusLabel: String {
@@ -121,14 +63,8 @@ public struct CareerApplication: Identifiable, Sendable {
     public var movable: Bool { !ended && stage != "offer" }
     public var scheduleDate: Date? { guard ["assessment", "written_test", "ai_interview", "interview"].contains(stage) else { return nil }; return Self.date(raw.text("next_session_start_at")) }
     public static func date(_ text: String) -> Date? {
-        let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text) { return date }
         // 不带时区的时间（如 `2026-10-31T06:28:41.227684`）按本地时间读，与浏览器 `new Date()` 一致。
-        let local = Beijing.formatter(); local.locale = Locale(identifier: "en_US_POSIX"); local.timeZone = .current
-        for pattern in ["yyyy-MM-dd'T'HH:mm:ss.SSSSSS", "yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss"] {
-            local.dateFormat = pattern; if let date = local.date(from: text) { return date }
-        }
-        return nil
+        ISOTime.parse(text, zoneless: .current)
     }
 }
 
@@ -156,21 +92,22 @@ public enum CareerStage {
         return keys.filter { $0 != "ai_interview" }.flatMap { $0 == "interview" ? (ordered.isEmpty ? ["interview:面试中"] : ordered) : [$0] }
     }
     public static func sorted(_ applications: [CareerApplication], earliest: Bool) -> [CareerApplication] {
-        applications.sorted { left, right in
-            if !earliest {
-                if let l = left.scheduleDate, let r = right.scheduleDate, l != r { return l < r }
-                if left.scheduleDate != nil && right.scheduleDate == nil { return true }
-                if left.scheduleDate == nil && right.scheduleDate != nil { return false }
+        // 比较器会被调用几千次，时间先各取一次。
+        struct Keyed { let item: CareerApplication; let id: String; let schedule, completed: Date?; let created: Date }
+        return applications.map {
+            Keyed(item: $0, id: $0.id, schedule: earliest ? nil : $0.scheduleDate, completed: earliest ? nil : $0.completedSchedule,
+                  created: CareerApplication.date($0.raw.text("created_at")) ?? .distantFuture)
+        }.sorted { left, right in
+            if left.schedule != right.schedule {
+                guard let l = left.schedule, let r = right.schedule else { return left.schedule != nil }
+                return l < r
             }
-            if !earliest {
-                if let l = left.completedSchedule, let r = right.completedSchedule, l != r { return l > r }
-                if left.completedSchedule != nil && right.completedSchedule == nil { return true }
-                if left.completedSchedule == nil && right.completedSchedule != nil { return false }
+            if left.completed != right.completed {
+                guard let l = left.completed, let r = right.completed else { return left.completed != nil }
+                return l > r
             }
-            let l = CareerApplication.date(left.raw.text("created_at")) ?? .distantFuture
-            let r = CareerApplication.date(right.raw.text("created_at")) ?? .distantFuture
-            return l == r ? left.id.localizedStandardCompare(right.id) == .orderedAscending : l < r
-        }
+            return left.created == right.created ? left.id.localizedStandardCompare(right.id) == .orderedAscending : left.created < right.created
+        }.map(\.item)
     }
 }
 

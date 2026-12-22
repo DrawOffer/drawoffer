@@ -41,13 +41,13 @@ public enum DatasetViewer {
     /// 「10-12」：北京时间的月-日。
     public static func uploadDay(_ value: String) -> String {
         guard let date = CareerApplication.date(value) else { return value }
-        return Beijing.formatter("MM-dd", locale: Locale(identifier: "en_US_POSIX")).string(from: date)
+        return Beijing.text(date, "MM-dd", locale: Beijing.posix)
     }
 
     /// 「2026-10-15」：文字稿的转写日期。
     public static func fullDay(_ value: String) -> String? {
         guard let date = CareerApplication.date(value) else { return nil }
-        return Beijing.formatter("yyyy-MM-dd", locale: Locale(identifier: "en_US_POSIX")).string(from: date)
+        return Beijing.text(date, "yyyy-MM-dd", locale: Beijing.posix)
     }
 
     public static func formatClock(_ seconds: Double) -> String {

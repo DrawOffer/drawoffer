@@ -143,10 +143,10 @@ struct ResumeGuideTests {
 
     @Test func guideRoutesAreAllowedForDesktop() {
         for action in ["writes", "portrait:fill", "materials:compose", "skills:compose", "experience:compose", "profile:compose", "answer:extract"] {
-            #expect(ResumeRequest.allowed(path: "/api/resumes/9401/guide/\(action)", method: "POST"))
+            #expect(DesktopRoutes.allowed(path: "/api/resumes/9401/guide/\(action)", method: "POST"))
         }
-        #expect(ResumeRequest.allowed(path: "/api/resumes/9401/guide", method: "PATCH"))
-        #expect(!ResumeRequest.allowed(path: "/api/resumes/9401/guide/answer:extract", method: "GET"))
+        #expect(DesktopRoutes.allowed(path: "/api/resumes/9401/guide", method: "PATCH"))
+        #expect(!DesktopRoutes.allowed(path: "/api/resumes/9401/guide/answer:extract", method: "GET"))
     }
 }
 

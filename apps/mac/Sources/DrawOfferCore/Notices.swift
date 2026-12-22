@@ -13,7 +13,7 @@ public struct InboxMessage: Identifiable, Equatable, Sendable {
     public init(json: JSONValue) {
         id = json.text("id"); category = json.text("category"); title = json.text("title")
         body = json.text("body"); link = json.text("link"); read = json["read"]?.bool ?? false
-        createdAt = ISO8601DateFormatter.flexible(json.text("createdAt"))
+        createdAt = ISOTime.parse(json.text("createdAt"))
     }
 
     /// 与 Web `notificationCategoryLabel` 一致。
@@ -166,12 +166,5 @@ public struct CommunityGroups: Equatable, Sendable {
         if pick == "wechat", let wechat { return ("wechat", wechat) }
         if let qq { return ("qq", qq) }
         return wechat.map { ("wechat", $0) }
-    }
-}
-
-/// 反馈与交流群接口：公开路由，桌面会话照常带凭据。
-public enum FeedbackRequest {
-    public static func allowed(path: String, method: String) -> Bool {
-        (path == "/api/feedback" && method == "POST") || (path == "/api/community-groups" && method == "GET")
     }
 }

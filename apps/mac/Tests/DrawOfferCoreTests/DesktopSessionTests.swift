@@ -113,6 +113,8 @@ private actor SessionTransport: DesktopRequesting {
             json = "{\"status\":\"confirmed\"}"
         } else if path == "/api/auth/desktop/logout" {
             json = "{\"ok\":true}"
+        } else if path == "/api/auth/desktop/me" {
+            json = "{\"user\":{\"id\":\"1\",\"email\":null,\"nickname\":\"张三\",\"is_admin\":false}}"
         } else {
             json = "{\"templates\":[]}"
         }
@@ -125,7 +127,7 @@ private actor SessionTransport: DesktopRequesting {
     let transport = SessionTransport()
     await transport.holdRefresh()
     let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let api = HTTPAPIClient(coordinator: coordinator)
+    let api = coordinator
     let requests = (0..<10).map { _ in Task { try await api.listResumeTemplates() } }
     await transport.waitForRequest()
     await transport.releaseRequest()
@@ -142,7 +144,7 @@ private actor SessionTransport: DesktopRequesting {
     let store = CredentialStore()
     let transport = SessionTransport()
     await transport.setFailure(.server(status: 503, code: "FIXTURE_OFFLINE"))
-    let api = HTTPAPIClient(coordinator: SessionCoordinator(transport: transport, tokens: store))
+    let api = SessionCoordinator(transport: transport, tokens: store)
     await #expect(throws: APIError.server(status: 503, code: "FIXTURE_OFFLINE")) { try await api.listResumeTemplates() }
     let journal = try #require(try store.load(scope: "fixture")?.pending)
     await transport.setFailure(nil)
@@ -155,7 +157,7 @@ private actor SessionTransport: DesktopRequesting {
     let store = CredentialStore()
     store.setFailCommit(true)
     let transport = SessionTransport()
-    let api = HTTPAPIClient(coordinator: SessionCoordinator(transport: transport, tokens: store))
+    let api = SessionCoordinator(transport: transport, tokens: store)
     await #expect(throws: APIError.invalidResponse) { try await api.listResumeTemplates() }
     let journal = try #require(try store.load(scope: "fixture")?.pending)
     #expect(await transport.calls.allSatisfy { $0.path != "/api/resume-templates" })
@@ -168,7 +170,7 @@ private actor SessionTransport: DesktopRequesting {
     let store = CredentialStore()
     let transport = SessionTransport()
     await transport.setFailure(.unauthorized)
-    let api = HTTPAPIClient(coordinator: SessionCoordinator(transport: transport, tokens: store))
+    let api = SessionCoordinator(transport: transport, tokens: store)
     await #expect(throws: APIError.unauthorized) { try await api.listResumeTemplates() }
     #expect(try store.load(scope: "fixture") == nil)
     #expect(try await api.currentUser() == nil)
@@ -179,7 +181,7 @@ private actor SessionTransport: DesktopRequesting {
     let transport = SessionTransport()
     await transport.holdRefresh()
     let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let api = HTTPAPIClient(coordinator: coordinator)
+    let api = coordinator
     let request = Task { try await api.listResumeTemplates() }
     await transport.waitForRequest()
     let logout = Task { try await api.signOut() }
@@ -198,7 +200,7 @@ private actor SessionTransport: DesktopRequesting {
     await transport.holdRefresh()
     await transport.failOneRefresh()
     let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let api = HTTPAPIClient(coordinator: coordinator)
+    let api = coordinator
     let request = Task { try await api.listResumeTemplates() }
     await transport.waitForRequest()
     let journal = try #require(try store.load(scope: "fixture")?.pending)
@@ -322,15 +324,27 @@ private actor SessionTransport: DesktopRequesting {
     #expect(try await coordinator.restore() == nil)
 }
 
-@Test func desktopExpiredJournalNeverReplaysAndClearsCredentials() async throws {
+@Test func desktopOldRefreshJournalIsResentAndOnlyTheServerCanEndTheSession() async throws {
+    // 续期没等到结果就离线了很久：原样重发，后端接受就继续登录
+    let journal = RefreshJournal(requestID: UUID().uuidString, refreshToken: "fixture-token", startedAt: Date().addingTimeInterval(-86_400))
+    let record = DesktopCredentialRecord(accountID: "1", refreshToken: "fixture-token", generation: UUID(), pending: journal)
     let store = CredentialStore()
-    store.seed(DesktopCredentialRecord(accountID: "1", refreshToken: "fixture-token", generation: UUID(),
-        pending: RefreshJournal(requestID: UUID().uuidString, refreshToken: "fixture-token", startedAt: Date().addingTimeInterval(-121))))
+    store.seed(record)
     let transport = SessionTransport()
-    let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    await #expect(throws: APIError.unauthorized) { try await coordinator.restore() }
-    #expect(await transport.calls.isEmpty)
-    #expect(try store.load(scope: "fixture") == nil)
+    _ = try await SessionCoordinator(transport: transport, tokens: store).refresh()
+    let sent = await transport.calls.filter { $0.path == "/api/auth/desktop/refresh" }
+    #expect(sent.count == 1 && sent[0].body?["request_id"] == journal.requestID && sent[0].body?["refresh_token"] == "fixture-token")
+    #expect(try store.load(scope: "fixture")?.pending == nil)
+    #expect(try store.load(scope: "fixture")?.refreshToken == "fixture-session.new-secret")
+
+    // 后端说旧令牌已经用过且超时（401）：这时才清掉登录
+    let rejectedStore = CredentialStore()
+    rejectedStore.seed(record)
+    let rejecting = SessionTransport()
+    await rejecting.setFailure(.unauthorized)
+    let rejected = SessionCoordinator(transport: rejecting, tokens: rejectedStore)
+    await #expect(throws: APIError.unauthorized) { try await rejected.restore() }
+    #expect(try rejectedStore.load(scope: "fixture") == nil)
 }
 
 @Test func desktopStorageClearFailureRemainsDisabledAndCanRetryCleanup() async throws {
@@ -466,4 +480,37 @@ private func imagePaper(_ file: String = "a.png") -> ResumeRenderRequest {
     let callback = URL(string: "drawoffer://auth/callback?code=desktop:0123456789abcdef.fixture&state=\(challenge.state)")!
     await #expect(throws: APIError.unauthorized) { try await coordinator.completeBrowserLogin(callback: callback) }
     #expect(await transport.calls.contains { $0.path == "/api/auth/desktop/browser/exchange" } == false)
+}
+
+/// 通知走异步流，等状态变过来；最多等两秒。
+@MainActor private func settles(_ condition: () -> Bool) async -> Bool {
+    for _ in 0..<200 { if condition() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
+    return condition()
+}
+
+@MainActor private func signedInStore(_ transport: SessionTransport) async throws -> (SessionStore, SessionCoordinator) {
+    let api = SessionCoordinator(transport: transport, tokens: CredentialStore())
+    let session = SessionStore(api: api)
+    await session.restore()
+    guard case .signedIn = session.phase else { throw APIError.unauthorized }
+    return (session, api)
+}
+
+/// 界面不再各自判断 401：任何请求续期失败，登录状态都由 `SessionStore` 统一改。
+@MainActor @Test func expiredSessionSignsOutWithoutTheViewsHelp() async throws {
+    let transport = SessionTransport()
+    let (session, api) = try await signedInStore(transport)
+    await transport.setFailure(.unauthorized)
+    await #expect(throws: APIError.unauthorized) { try await api.listResumeTemplates() }
+    #expect(await settles { session.phase == .signedOut })
+    #expect(session.errorMessage != nil)
+}
+
+@MainActor @Test func serverErrorsKeepTheSession() async throws {
+    let transport = SessionTransport()
+    let (session, api) = try await signedInStore(transport)
+    await transport.setFailure(.server(status: 503, code: "FIXTURE_OFFLINE"))
+    await #expect(throws: APIError.server(status: 503, code: "FIXTURE_OFFLINE")) { try await api.listResumeTemplates() }
+    try await Task.sleep(for: .milliseconds(100))
+    guard case .signedIn = session.phase else { Issue.record("5xx 不该退出登录"); return }
 }

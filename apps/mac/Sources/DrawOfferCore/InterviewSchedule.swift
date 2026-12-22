@@ -2,14 +2,19 @@ import Foundation
 
 public struct ScheduledInterview: Identifiable, Sendable {
     public let raw: JSONValue
-    public init(_ raw: JSONValue) { self.raw = raw }
+    /// 排序、分泳道和判断重叠会反复用到，创建时解析一次。
+    public let start: Date
+    public let end: Date
+    public init(_ raw: JSONValue) {
+        self.raw = raw
+        start = CareerApplication.date(raw.text("start_at")) ?? .distantPast
+        end = CareerApplication.date(raw.text("end_at")) ?? start
+    }
     public var id: String { raw.text("id") }
     public var applicationID: String { raw.text("application_id") }
     public var company: String { raw.text("company_name") }
     public var title: String { raw.text("job_title") }
     public var label: String { raw.text("stage_label") }
-    public var start: Date { CareerApplication.date(raw.text("start_at")) ?? .distantPast }
-    public var end: Date { CareerApplication.date(raw.text("end_at")) ?? start }
     public var openWindow: Bool { raw.text("schedule_kind") == "open_window" }
     public var editable: Bool { raw.text("status") == "scheduled" }
     public var timed: ScheduledInterview? {
@@ -70,7 +75,7 @@ public enum ScheduleCalendar {
 
 /// 面试日程页头与新建入口（Web `InterviewCenterPage` 的 `ScheduleView` 页头、`canAddScheduledStage`）。
 public enum SchedulePage {
-    private static func format(_ date: Date, _ pattern: String) -> String { Beijing.formatter(pattern, locale: Locale(identifier: "zh_CN")).string(from: date) }
+    private static func format(_ date: Date, _ pattern: String) -> String { Beijing.text(date, pattern, locale: Beijing.chinese) }
 
     /// 翻页组中间的日期：「2026 年 9 月」/「9 月 21 日 – 27 日」/ 跨月「9 月 28 日 – 10 月 4 日」。
     public static func title(month: Bool, anchor: Date, calendar: Calendar = Beijing.calendar) -> String {
@@ -105,18 +110,18 @@ public enum SchedulePage {
         return text
     }
 
-    /// 日程里能直接加一场的岗位：没结束、没归档、没到 Offer，且待投递（后端补记投递时间）或上一轮在等结果。
+    /// 日程里能直接加一场的岗位：没结束、没到 Offer，且待投递（后端补记投递时间）或上一轮在等结果。
     public static func canAddStage(_ application: JSONValue) -> Bool {
-        guard application.text("status") == "active", application.text("archived_at").isEmpty, application.text("current_stage_type") != "offer" else { return false }
+        guard application.text("status") == "active", application.text("current_stage_type") != "offer" else { return false }
         if application.text("applied_at").isEmpty { return CareerBoard.projection(application).column == "pending" }
         return application.text("stage_state") == "awaiting_result"
     }
 
-    /// 没有能安排的岗位时弹哪一种提示：看板上一个未归档岗位都没有 → `.noJobs`，否则 `.noneEligible`。
+    /// 没有能安排的岗位时弹哪一种提示：看板上一个岗位都没有 → `.noJobs`，否则 `.noneEligible`。
     public enum Empty: Equatable, Sendable { case noJobs, noneEligible }
     public static func empty(_ applications: [JSONValue]) -> Empty? {
         if applications.contains(where: canAddStage) { return nil }
-        return applications.contains { $0.text("archived_at").isEmpty } ? .noneEligible : .noJobs
+        return applications.isEmpty ? .noJobs : .noneEligible
     }
 }
 
@@ -124,7 +129,7 @@ public enum SchedulePage {
 public struct ScheduleDetail: Sendable {
     public enum Primary: Equatable, Sendable { case savePlan, enter(String), practice, record }
     public let item: ScheduledInterview
-    /// 场次仍为 scheduled 且所属岗位没归档。
+    /// 场次仍为 scheduled。
     public let canReschedule: Bool
     public let now: Date
     let calendar: Calendar
@@ -133,7 +138,7 @@ public struct ScheduleDetail: Sendable {
         self.item = item; self.canReschedule = canReschedule; self.now = now; self.calendar = calendar
     }
 
-    private func format(_ date: Date, _ pattern: String) -> String { Beijing.formatter(pattern, locale: Locale(identifier: "zh_CN")).string(from: date) }
+    private func format(_ date: Date, _ pattern: String) -> String { Beijing.text(date, pattern, locale: Beijing.chinese) }
     private var status: String { item.raw.text("status") }
     public var isWindow: Bool { item.openWindow }
     public var isExam: Bool { item.label.contains("笔试") }
@@ -234,7 +239,7 @@ public struct ScheduleDetail: Sendable {
     /// 作答计划必须完整落在官方时段内；超出时说明怎么改（保存按钮随之不可点）。
     public static func planProblem(start: Date?, minutes: Int, window: ScheduledInterview) -> String? {
         guard let start else { return nil }
-        let stamp = { (date: Date) in Beijing.formatter("MM-dd HH:mm").string(from: date) }
+        let stamp = { (date: Date) in Beijing.text(date, "MM-dd HH:mm") }
         let end = start.addingTimeInterval(Double(minutes) * 60)
         if start < window.start { return "开始时间早于官方开放时间 \(stamp(window.start))，换晚一点。" }
         if end > window.end { return "会做到 \(stamp(end))，超过了截止时间 \(stamp(window.end))，换早一点或缩短时长。" }
@@ -283,8 +288,7 @@ public enum ScheduleOverlap {
     /// 「10月9日周五 14:00–15:00」（Web `slotTime`，zh-CN）。
     static func slotTime(_ slot: OccupiedSlot, timeZone: TimeZone) -> String {
         func format(_ pattern: String, _ date: Date) -> String {
-            let formatter = Beijing.formatter(pattern, locale: Locale(identifier: "zh_CN")); formatter.timeZone = timeZone
-            return formatter.string(from: date)
+            Formatters.shared.string(date, pattern, locale: Beijing.chinese, timeZone: timeZone)
         }
         return "\(format("M月d日EEE", slot.start)) \(format("HH:mm", slot.start))–\(format("HH:mm", slot.end))"
     }

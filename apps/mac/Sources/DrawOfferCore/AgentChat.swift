@@ -219,8 +219,11 @@ public enum AgentReplyText {
 
     /// 显示与复制用的回复正文。
     public static func clean(_ content: String, streaming: Bool? = nil) -> String {
-        withoutMemoryCitations(withoutBlockRefs(content, streaming: streaming ?? false), streaming: streaming ?? true)
+        let make = { withoutMemoryCitations(withoutBlockRefs(content, streaming: streaming ?? false), streaming: streaming ?? true) }
+        // 收完的回复不会再变，界面重画时直接用上次清理的结果；正在流式的每次都不同，不存。
+        return streaming == nil ? cleaned(content, make) : make()
     }
+    private static let cleaned = Memo<String>(limit: 400)
 
     /// 流式中：没写完的链接只显示文字、没写完的代码围栏头先不显示、落单的 `*` / `**` 不外露。
     public static func stabilizeStreaming(_ content: String) -> String {
@@ -283,7 +286,7 @@ public enum AgentCards {
 }
 
 /// 「按画像找岗位」还差什么（后端 `profile_match.missing_parts`）：目标岗位、至少一段教育、技能或实习/工作/项目任一。
-/// `GET /api/account/career-profile/job-readiness` 没对桌面开放，桌面按读到的求职画像（`career-profile`）与求职意向（`user-profile`）自己算。
+/// 打开对话时以后端为准（`ProfileAPI.jobReadiness`）；右侧画像正在编辑、还没保存完时按手上的画像与求职意向即时算。
 public enum JobReadiness {
     public static let labels = ["target_role": "目标岗位", "education": "教育经历", "skills": "技能"]
 

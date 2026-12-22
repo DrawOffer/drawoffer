@@ -38,11 +38,10 @@ public enum CareerBoard {
     }
 
     static func active(_ raw: JSONValue) -> Bool {
-        raw.text("lifecycle_status") != "terminated" && raw.text("status") == "active" && raw.text("archived_at").isEmpty
+        raw.text("lifecycle_status") != "terminated" && raw.text("status") == "active"
     }
 
     static func terminalLabel(_ raw: JSONValue) -> String? {
-        if !raw.text("archived_at").isEmpty { return "已归档" }
         if raw.text("lifecycle_status") == "terminated" {
             switch raw.text("termination_reason") {
             case "company_rejected": return "未通过"
@@ -67,7 +66,7 @@ public enum CareerBoard {
         let phase = raw.text("phase").isEmpty
             ? (!raw.text("applied_at").isEmpty || hasStage || raw.text("current_stage_type") != "screening" ? "applied" : "pending")
             : raw.text("phase")
-        if raw.text("archived_at").isEmpty && raw.text("status") == "closed" && raw.text("offer_status") == "accepted" {
+        if raw.text("status") == "closed" && raw.text("offer_status") == "accepted" {
             return CareerBoardProjection(column: "offer", stageLabel: label, statusLabel: "已收到 Offer", supportingLabel: nil, isWaiting: false)
         }
         if let terminal = terminalLabel(raw) {

@@ -2,19 +2,6 @@ import Foundation
 
 public enum DatasetRequest {
     public static func id(_ value: String) -> Bool { !value.hasPrefix("0") && UInt64(value).map { $0 > 0 } == true && value.allSatisfy { $0 >= "0" && $0 <= "9" } }
-    public static func allowed(path: String, method: String) -> Bool {
-        if ["/api/datasets", "/api/datasets/folders"].contains(path) { return ["GET", "POST"].contains(method) }
-        if path == "/api/datasets/move-batch" { return method == "POST" }
-        let p = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-        guard p.count >= 4, p[0].isEmpty, p[1] == "api" else { return false }
-        if p[2] == "interview-sessions", p.count == 6, id(p[3]), p[4] == "assets" { return p[5] == "attach" ? method == "POST" : id(p[5]) && method == "DELETE" }
-        guard p[2] == "datasets" else { return false }
-        if p.count == 5, p[3] == "folders", id(p[4]) { return ["PATCH", "DELETE"].contains(method) }
-        guard id(p[3]) else { return false }
-        if p.count == 4 { return ["GET", "PATCH", "DELETE"].contains(method) }
-        guard p.count == 5 else { return false }
-        return ["content":"GET", "source":"GET", "retry":"POST", "transcribe":"POST", "folder":"PATCH", "file":"PUT", "text":"PUT"][p[4]] == method
-    }
 }
 public struct DatasetRecord: Identifiable, Sendable {
     public let raw: JSONValue

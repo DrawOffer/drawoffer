@@ -67,5 +67,5 @@ private let memory = """
 }
 
 @Test func homeGraphRouteIsAllowedForDesktop() {
-    #expect(CareerRequest.allowed(path: "/api/memory/home/graph", method: "GET"))
+    #expect(DesktopRoutes.allowed(path: "/api/memory/home/graph", method: "GET"))
 }

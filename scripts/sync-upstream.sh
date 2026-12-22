@@ -2,7 +2,7 @@
 # 列出主仓库（upstream）自上次同步以来需要客户端跟进的改动，生成 .sync/pending.md 交给人或 AI 逐条处理。
 #
 #   scripts/sync-upstream.sh            拉取 upstream 的 dev，生成待同步清单（不移动子模块）
-#   scripts/sync-upstream.sh --apply    清单处理完后，把子模块移到清单对应的提交并记入 SYNC.md
+#   scripts/sync-upstream.sh --apply    清单处理完后，把子模块移到清单对应的提交、重新生成 Mac 的接口路由表并记入 SYNC.md
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,8 +16,10 @@ if [[ "${1:-}" == "--apply" ]]; then
   PENDING=$(sed -n 's/^目标提交：//p' .sync/pending.md 2>/dev/null | head -1)
   [[ -n "$PENDING" ]] || { echo "先运行一次不带参数的 sync-upstream.sh 生成清单" >&2; exit 1; }
   git -C upstream checkout -q "$PENDING"
+  # 客户端还在用后端已经删掉或没对桌面开放的接口时停在这里（子模块已移动，改完重跑即可），不记入 SYNC.md
+  scripts/desktop-routes.py || { echo "接口核对没过：按上面列出的文件改完，再运行一次 --apply" >&2; exit 1; }
   echo "| $(date +%F) | ${PENDING:0:9} | ${2:-已同步} |" >> SYNC.md
-  git add upstream SYNC.md
+  git add upstream SYNC.md apps/mac/Sources/DrawOfferCore/API/DesktopRoutes.generated.swift
   echo "子模块已移到 ${PENDING:0:9}，请检查后提交：git commit -m 'chore(sync): 对齐 upstream ${PENDING:0:9}'"
   exit 0
 fi
@@ -61,6 +63,7 @@ declare -A SYNC_PATHS=(
   echo
   echo "逐条查看：git -C upstream log -p ${BASE:0:9}..${TARGET:0:9} -- <路径>。"
   echo "对每个 PR 判断 Mac（apps/mac）与 Windows（apps/windows）各要改什么；纯 Web 专属或后台管理的改动写明“不同步”及原因。"
+  echo "移动子模块前可以先核对接口：把目标提交的 apps/backend 解到临时目录，scripts/desktop-routes.py --check --backend <目录>/src/drawoffer 会列出 Mac 端失效的接口。"
   echo "全部处理完运行 scripts/sync-upstream.sh --apply \"一句话说明\"。"
 } > .sync/pending.md
 

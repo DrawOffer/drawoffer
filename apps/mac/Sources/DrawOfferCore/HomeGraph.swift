@@ -118,9 +118,16 @@ public struct HomeGraph: Sendable, Equatable {
     public let today: String
     public let entries: Entries?
     public let sources: (resumes: Int, mocks: Int, interviews: Int)
+    /// 求职地图、日常首页的结论与小绘主动说的话；后端没给或结构对不上时为空，首页其余部分照常显示。
+    public let map: HomeMap?
+    public let digest: HomeDigest?
+    public let nudge: HomeNudge?
+    /// 有可说的事、话还没写好：随后读一次 `HomeAPI.nudge()`。
+    public let nudgePending: Bool
 
     public static func == (lhs: HomeGraph, rhs: HomeGraph) -> Bool {
         lhs.resumeID == rhs.resumeID && lhs.nodes == rhs.nodes && lhs.edges == rhs.edges && lhs.timeline == rhs.timeline && lhs.entries == rhs.entries
+            && lhs.map == rhs.map && lhs.digest == rhs.digest && lhs.nudge == rhs.nudge && lhs.nudgePending == rhs.nudgePending
     }
 
     public init(json: JSONValue) {
@@ -178,6 +185,10 @@ public struct HomeGraph: Sendable, Equatable {
             return entries
         }
         sources = (int(json["sources"]?["resumes"]), int(json["sources"]?["mocks"]), int(json["sources"]?["interviews"]))
+        map = try? json["map"]?.decoded(HomeMap?.self)
+        digest = try? json["digest"]?.decoded(HomeDigest?.self)
+        nudge = try? json["nudge"]?.decoded(HomeNudge?.self)
+        nudgePending = json["nudge_pending"]?.bool == true
     }
 }
 
@@ -235,11 +246,7 @@ public enum HomeStage: Equatable, Sendable {
     }
 
     static func parseDate(_ text: String) -> Date? {
-        guard !text.isEmpty else { return nil }
-        let full = ISO8601DateFormatter()
-        full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = full.date(from: text) { return date }
-        return ISO8601DateFormatter().date(from: text)
+        ISOTime.parse(text)
     }
 }
 
