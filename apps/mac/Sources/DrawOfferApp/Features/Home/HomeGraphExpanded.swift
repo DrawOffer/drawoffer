@@ -14,6 +14,8 @@ struct HomeGraphExpandedView: View {
     let collapse: () -> Void
     /// 在别的页面里单独打开（Web `KnowledgeGraphLayer`，没有对话栏）时传 nil：节点上不出「聊一聊」
     let chat: ((HomeChatTopic) -> Void)?
+    /// 打开时先选中的节点；nil 是总览
+    var focus: String? = nil
 
     @State private var selected: String?
     @State private var drags: [String: CGSize] = [:]
@@ -41,6 +43,7 @@ struct HomeGraphExpandedView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(.leading, 32).padding(.bottom, 18)
                 .allowsHitTesting(false)
         }
+        .onChange(of: focus, initial: true) { _, key in if let key { selected = key } }
         .onChange(of: chatKey) { _, key in if let key { selected = key } }
     }
 
@@ -105,7 +108,7 @@ struct HomeGraphExpandedView: View {
         let more = stage.hidden(node.id, shown: shown, selected: selected)
         let color: Color = node.tone == .hot ? V3.orange : node.tone == .new ? V3.blue : V3.txt
         // 名字单独成一个读屏元素，右上角的「聊一聊」才能单独点到
-        return HomeGraphLabel(node: node, large: true, core: stage.core.contains(node.id), scale: scale, picked: on)
+        return HomeGraphLabel(node: node, core: stage.core.contains(node.id), scale: scale, picked: on)
             .fixedSize()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(node.label)
@@ -143,5 +146,48 @@ struct HomeGraphExpandedView: View {
                 .onChanged { drags[node.id] = $0.translation }
                 .onEnded { _ in withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { drags[node.id] = nil } })
             .animation(.easeOut(duration: 0.16), value: on)
+    }
+}
+
+/// 展开图谱上的一个节点名：经历衬线、业务前小方块、场次前话筒。
+struct HomeGraphLabel: View {
+    let node: HomeGraph.Node
+    /// 多段经历共用的技术：字更大
+    let core: Bool
+    var scale: CGFloat = 1
+    var picked = false
+
+    var body: some View {
+        let color = tint
+        HStack(spacing: node.kind == .session ? 4 : 6) {
+            if node.business { Rectangle().fill(color).frame(width: 6 * scale, height: 6 * scale) }
+            if node.kind == .session { Image(systemName: "mic").font(.system(size: 11 * scale)).foregroundStyle(color) }
+            Text(node.short).font(font).foregroundStyle(color)
+        }
+    }
+
+    private var font: Font {
+        let grow: CGFloat = picked ? 1.15 : 1
+        let k = scale * grow
+        switch node.kind {
+        case .experience: return V3.serif(19 * k).weight(.semibold)
+        case .technology: return V3.sans((core ? 20 : 14) * k, weight: core ? .regular : .medium)
+        case .session: return V3.sans(13 * k)
+        case .highlight: return V3.sans(13 * k, weight: node.business ? .medium : .regular)
+        case .point: return V3.sans(13 * k, weight: node.tone == .plain ? .regular : .medium)
+        }
+    }
+
+    private var tint: Color {
+        switch node.tone {
+        case .hot: return V3.orange
+        case .new: return V3.blue
+        case .plain:
+            switch node.kind {
+            case .experience, .technology, .session: return V3.txt
+            case .highlight: return node.business ? V3.txt : Color(hex: 0x87867F)
+            case .point: return Color(hex: 0x87867F)
+            }
+        }
     }
 }

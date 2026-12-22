@@ -22,6 +22,8 @@ struct JobsBoardView: View {
     var openApplication: Binding<String?> = .constant(nil)
     /// 跟着 `openApplication` 一起来：进详情后直接打开资料页（铃铛里录音传完点「查看」，"" 为全部场次）。
     var openMaterials: Binding<String?> = .constant(nil)
+    /// 从首页「添加岗位」带来：进来就打开导入岗位
+    var openImport: Binding<Bool> = .constant(false)
     @State private var materialsTarget: String?
     /// 对话预览等处按 id 打开的岗位详情（不经过某条投递卡片）。
     var openJob: Binding<WorkspaceRouter.JobTarget?> = .constant(nil)
@@ -152,6 +154,11 @@ struct JobsBoardView: View {
                 CareerForm(action: item, applications: applications, api: session.api, completed: { action = nil; refreshing = UUID() }, close: { action = nil })
                     .frame(width: 880, height: 780)
             }
+        }
+        .onChange(of: openImport.wrappedValue, initial: true) { _, open in
+            guard open else { return }
+            openImport.wrappedValue = false
+            action = JobAction(kind: "import", application: nil)
         }
         .onChange(of: account) { _, _ in
             applications = []; sessions = []; sessionsByApplication = [:]; overview = .null; loadedAccount = nil; query = ""; hidden = []; order = []; action = nil; selected = nil; notice = nil

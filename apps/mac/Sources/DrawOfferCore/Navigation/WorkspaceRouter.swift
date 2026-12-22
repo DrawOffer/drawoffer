@@ -10,10 +10,11 @@ public final class WorkspaceRouter {
     /// `materials`：投递详情里的资料页，`session` 为 nil 时是全部场次（Web `careerMaterialsPath`）；
     /// `draft`：只把文字放进对话输入框，由用户确认后再发送，不替用户自动发起对话；
     /// `mock`：进模拟面试，带着练习重点（nil 为普通新建）；`mockSession`：直接打开某一场；`dataset`：打开资料预览页；
+    /// `talk`：点首页的小绘进新对话，带着她先说的那句话（没话时为 nil）；`importJob`：到投递看板并打开导入岗位；
     /// `careerProfile`：账号下的求职画像页；`feedback`：整窗反馈页；`credits`：额度弹窗的积分页。
     public enum Jump: Equatable, Sendable {
-        case section(WorkspaceSection), chat(String?), draft(String), editResume(String), plans, credits, feedback, careerProfile
-        case application(String), materials(application: String, session: String?), job(JobTarget), dataset(String)
+        case section(WorkspaceSection), chat(String?), draft(String), talk(HomeNudge?), editResume(String), plans, credits, feedback, careerProfile
+        case importJob, application(String), materials(application: String, session: String?), job(JobTarget), dataset(String)
         case mock(PracticeFocus?), mockSession(String), mockPractice(MockPracticePlan), mockFor(application: String)
     }
 
@@ -29,6 +30,8 @@ public final class WorkspaceRouter {
         public let token = UUID()
         public let sessionID: String?
         public let draft: String?
+        /// 小绘在首页说的那句话：画在对话最前面，用户的第一条消息带上它的 id。
+        public var nudge: HomeNudge?
     }
 
     // MARK: 状态
@@ -54,6 +57,8 @@ public final class WorkspaceRouter {
     /// 和 `openApplication` 一起设：打开那条投递后直接进资料页（"" 为全部场次）。
     public var openMaterials: String?
     public var openDataset: String?
+    /// 到投递看板后直接打开导入岗位。
+    public var openImport = false
     public var mockFocus: PracticeFocus?
     public var mockSession: String?
     public var mockPlan: MockPracticePlan?
@@ -100,8 +105,10 @@ public final class WorkspaceRouter {
         case .section(let value): select(value)
         case .chat(let id): if select(.assistant) { chat = ChatTarget(sessionID: id, draft: nil) }
         case .draft(let text): if select(.assistant) { chat = ChatTarget(sessionID: nil, draft: String(text.prefix(4000))) }
+        case .talk(let nudge): if select(.assistant) { chat = ChatTarget(sessionID: nil, draft: nil, nudge: nudge) }
         case .editResume(let id): if select(.resumes) { editResumeID = id }
         case .careerProfile: if select(.account) { careerProfile = true }
+        case .importJob: if select(.jobs) { openImport = true }
         case .application(let id): if select(.jobs) { openApplication = id; openMaterials = nil }
         case .materials(let id, let session): if select(.jobs) { openApplication = id; openMaterials = session ?? "" }
         case .job(let value): if select(.jobs) { openJob = value }
@@ -125,7 +132,7 @@ public final class WorkspaceRouter {
         chat = nil
         plansPresented = false; plansTab = nil; careerProfile = false
         focusResumeID = nil; editResumeID = nil
-        openJob = nil; openApplication = nil; openMaterials = nil; openDataset = nil
+        openJob = nil; openApplication = nil; openMaterials = nil; openDataset = nil; openImport = false
         mockFocus = nil; mockSession = nil; mockPlan = nil; mockApplication = nil
     }
 }

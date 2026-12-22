@@ -88,3 +88,18 @@ import Testing
     router.update(account: "3")
     #expect(!router.feedbackShown)
 }
+
+/// 首页：点小绘带着她那句话进新对话；添加岗位直接打开导入。
+@MainActor @Test func homeOpensTalkAndJobImport() throws {
+    let nudge = try JSONValue.object(["id": .string("12"), "topic": .string("t"), "sentence": .string("虚构的一句话"), "opening": .string("接着说")]).decoded(HomeNudge.self)
+    let router = WorkspaceRouter()
+    router.jump(.talk(nudge)); router.jump(.importJob)
+    #expect(router.chat == nil && !router.openImport && router.section == .home)
+    router.update(account: "1")
+    router.jump(.talk(nudge))
+    #expect(router.section == .assistant && router.chat?.sessionID == nil && router.chat?.nudge == nudge)
+    router.jump(.talk(nil))
+    #expect(router.chat?.nudge == nil)
+    router.jump(.importJob)
+    #expect(router.section == .jobs && router.openImport)
+}

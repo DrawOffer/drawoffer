@@ -27,7 +27,7 @@ SwiftPM 工程，Swift 6，macOS 14+。
 
 ## 页面
 
-- 每页一个 `@MainActor @Observable` 的 model 放加载、筛选、提交等状态，视图只留焦点、悬停、弹窗开关这类纯界面状态。`HomeImproveModel`、`ResumeGuideFlow` 是现成的例子；大页面（`JobsBoardView`、`AssistantChatView`、`DatasetLibraryView`、`HomeMemoryView`）还没拆，按 Web 重做到哪页就拆哪页。
+- 每页一个 `@MainActor @Observable` 的 model 放加载、筛选、提交等状态，视图只留焦点、悬停、弹窗开关这类纯界面状态。`HomeImproveModel`、`ResumeGuideFlow` 是现成的例子；大页面（`JobsBoardView`、`AssistantChatView`、`DatasetLibraryView`）还没拆，按 Web 重做到哪页就拆哪页（首页已拆：`HomeMemoryView` 只分流，日常首页是 `DigestHomeView`，文案、布局、图谱摆位和动效在 `DrawOfferCore/Home/`）。
 - 纯计算（排序、投影、文案）放 `DrawOfferCore` 并写测试。
 
 ## 性能约定

@@ -29,6 +29,12 @@ public struct HomeNudge: Decodable, Sendable, Equatable, Identifiable {
     public let topic: String
     public let sentence: String
     public let opening: String
+
+    /// 对话记录里用户第一条消息上的 `nudge`：只有她说的两段。
+    public struct Spoken: Decodable, Sendable, Equatable {
+        public let sentence: String
+        public let opening: String
+    }
 }
 
 public struct AssistantSuggestions: Decodable, Sendable, Equatable {

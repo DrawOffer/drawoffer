@@ -80,6 +80,7 @@ final class ChatLiveState {
 struct AssistantChatView: View {
     @Environment(SessionStore.self) private var session
     @Environment(WorkspaceRouter.self) private var router
+    @Environment(XiaohuiFlight.self) private var flight: XiaohuiFlight?
     /// nil 表示新对话：第一次发送时创建会话。
     let sessionID: String?
     /// 首页输入框带过来的第一条消息。
@@ -91,6 +92,8 @@ struct AssistantChatView: View {
     var initialModelID: String? = nil
     /// 只填进输入框、不替用户发（站内“带一句话去对话”）
     var initialDraft: String? = nil
+    /// 小绘在首页说的那句话（Web `homeNudge`）：她先说的两段画在最前面，第一条消息带 `nudge_id`。
+    var nudge: HomeNudge? = nil
     /// 生成状态回报给侧栏：生成中的对话不能删除（与 Web 一致）。
     var runningChanged: (String, Bool) -> Void = { _, _ in }
     /// 从首页知识图谱「聊一聊」打开（Web `openHomeChat`）：新对话的第一条带 knowledge_point，由 AI 先开口。
@@ -165,6 +168,10 @@ struct AssistantChatView: View {
     @State private var greetingTitle: String?
     @State private var greetingPrompts: [AssistantGreeting.Prompt] = []
 
+    /// 登记为已点开后返回的那一份；`nudgeGone`：这句话已撤或已经随第一条消息带走。
+    @State private var openedNudge: HomeNudge?
+    @State private var nudgeGone = false
+
     private var draft: String { get { now.draft } nonmutating set { now.draft = newValue } }
     private var streaming: String { get { now.streaming } nonmutating set { now.streaming = newValue } }
     private var status: String? { get { now.status } nonmutating set { now.status = newValue } }
@@ -180,6 +187,8 @@ struct AssistantChatView: View {
         return last
     }
     private var isBlank: Bool { currentID == nil && messages.isEmpty && !sending }
+    /// 还没发第一条时，画在最前面的小绘那两段。
+    private var opening: HomeNudge? { nudgeGone || !messages.isEmpty ? nil : openedNudge ?? nudge }
     /// 正文列宽（02B·06）：720，右侧打开预览时收到 560。
     private var columnWidth: CGFloat { panel ? .infinity : previewOpen && !previewTabs.isEmpty ? 560 : 720 }
     private var bodySize: CGFloat { panel ? 15 : 13.5 }
@@ -214,6 +223,7 @@ struct AssistantChatView: View {
         }
         .background(.white)
         .task(id: sessionID ?? "new") { await open() }
+        .task(id: nudge?.id) { _ = await confirmNudge() }
         .onChange(of: sending) { _, now in if now { floating = nil } }
         .centeredSheet(item: Binding(get: { savingDocument.map { DocumentDraft(content: $0) } }, set: { if $0 == nil { savingDocument = nil } })) { draft in
             SaveDocumentSheet(content: draft.content, title: Self.documentTitle(draft.content) ?? "AI 文档", close: { savingDocument = nil },
@@ -237,7 +247,7 @@ struct AssistantChatView: View {
     }
 
     @ViewBuilder private var chat: some View {
-        if isBlank && !panel { newChat } else { conversation }
+        if isBlank && !panel && opening == nil { newChat } else { conversation }
     }
 
     /// 关掉浮层的点击区：铺在消息区，点空白处收起。
@@ -255,8 +265,8 @@ struct AssistantChatView: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 32)
                 AssistantGreetingTitle(text: greetingTitle).padding(.bottom, 58)
-                RedrawRegion { composer }
-                AssistantPromptList(prompts: greetingPrompts) { draft = $0 }.padding(.top, 21).frame(height: 156, alignment: .top)
+                RedrawRegion { composer }.xiaohuiRise(flight)
+                AssistantPromptList(prompts: greetingPrompts) { draft = $0 }.padding(.top, 21).frame(height: 156, alignment: .top).xiaohuiRise(flight, delay: 0.1)
                 Spacer(minLength: 32)
             }.frame(maxWidth: 720).padding(.horizontal, 24).frame(maxWidth: .infinity)
         }
@@ -281,7 +291,9 @@ struct AssistantChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
+                        if let opening { nudgeOpening(opening).xiaohuiRise(flight).xiaohuiLanding(flight, side: 30) }
                         ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
+                            if message.text("role") == "user", let nudge = try? message["nudge"]?.decoded(HomeNudge.Spoken.self) { nudgeOpening(nudge.sentence, nudge.opening) }
                             if message.text("message_type") == "compaction" { compactionDivider(message) }
                             else if isKickoff(message) { EmptyView() }
                             else if message.text("message_type") != "clarification" || !message.text("content").isEmpty { offscreenRow(message, index: index) }
@@ -307,8 +319,29 @@ struct AssistantChatView: View {
                     }
                 }
             }
-            RedrawRegion { composer }.frame(maxWidth: columnWidth).padding(.horizontal, panel ? 16 : 24).padding(.top, 8).padding(.bottom, panel ? 16 : 27).frame(maxWidth: .infinity)
+            RedrawRegion { composer }.xiaohuiRise(flight).frame(maxWidth: columnWidth).padding(.horizontal, panel ? 16 : 24).padding(.top, 8).padding(.bottom, panel ? 16 : 27).frame(maxWidth: .infinity)
         }.frame(minWidth: panel ? 0 : 420)
+    }
+
+    /// 从首页小绘那句话点进来的对话：她先说的两段话，画在对话最前面（Web `NudgeOpening`）。
+    private func nudgeOpening(_ nudge: HomeNudge) -> some View { nudgeOpening(nudge.sentence, nudge.opening) }
+    private func nudgeOpening(_ sentence: String, _ opening: String) -> some View {
+        NativeMarkdownView(source: [sentence, opening].filter { !$0.isEmpty }.joined(separator: "\n\n"), size: bodySize, line: bodyLine)
+            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// 把小绘那句话登记为已点开；只有登记过的才能随第一条消息带上。已撤（404 / 409）时当普通新对话。
+    private func confirmNudge() async -> HomeNudge? {
+        guard let current = opening else { return nil }
+        if openedNudge != nil { return current }
+        do {
+            let next = try await api.send(HomeAPI.openNudge(current.id))
+            openedNudge = next
+            return next
+        } catch APIError.server(let status, _) where [404, 409].contains(status) {
+            nudgeGone = true
+        } catch {}
+        return nil
     }
 
     /// 等待回复（02B·03 / 04）：正文还没开始时是山茶花 + 当前一步 + 工具卡；正文开始后过程折成一行放在正文上方。
@@ -1266,6 +1299,8 @@ struct AssistantChatView: View {
         sending = true; error = nil; streaming = ""; status = nil; creditBlock = nil; floating = nil
         let attached = queued ?? contexts
         do {
+            // 小绘那句话只跟着新对话的第一条消息；没登记成功就按普通消息发
+            let spoken = await confirmNudge()
             let id = try await ensureSession(title: knowledge?.name)
             // Web：明确要文档时在发出的内容后追加输出要求，本地气泡仍显示原话
             let sent = Self.isDocumentRequest(content) ? content + "\n\n请输出完整 Markdown 文档，以一级标题开头；如果资料不足，请先询问，不要编造经历或数据。" : content
@@ -1276,6 +1311,7 @@ struct AssistantChatView: View {
                 body["knowledge_point"] = .string(knowledge.key)
                 if kickoff { body["knowledge_kickoff"] = .bool(true) }
             }
+            if let spoken { body["nudge_id"] = .string(spoken.id) }
             if !attached.isEmpty { body["contexts"] = Self.contextRefs(attached) }
             let files = replyTo == nil && queued == nil ? screenshots : []
             if !files.isEmpty { body["attachment_ids"] = .array(files.compactMap(\.attachmentID).map(JSONValue.string)) }
@@ -1287,13 +1323,19 @@ struct AssistantChatView: View {
             let sentFiles: [JSONValue] = files.map { .object(["file_name": .string($0.label), "kind": .string($0.kind), "file_size": .number(Double($0.size))]) }
             var local: [String: JSONValue] = ["role": .string("user"), "content": .string(content), "contexts": .array(attached), "attachments": .array(sentFiles)]
             if let knowledge, knowledgeFirst { local["knowledge_point"] = .object(["key": .string(knowledge.key), "name": .string(knowledge.name), "kickoff": .bool(kickoff)]) }
+            if let spoken { local["nudge"] = .object(["id": .string(spoken.id), "sentence": .string(spoken.sentence), "opening": .string(spoken.opening)]) }
             messages.append(.object(local))
+            nudgeGone = true
             await stream(path: "/api/agent/sessions/\(id)/messages", method: "POST", body: .object(body), sessionID: id)
         } catch {
             sending = false
             if case APIError.server(_, let code) = error, ["CREDIT_INSUFFICIENT", "PAID_CREDIT_REQUIRED"].contains(code) {
                 creditBlock = (code == "CREDIT_INSUFFICIENT" ? "exhausted" : "model", content)
-                if messages.last?.text("role") == "user", messages.last?.text("content") == content { messages.removeLast() }
+                if let last = messages.last, last.text("role") == "user", last.text("content") == content {
+                    // 这条没发出去：小绘那句话跟着退回来，重发时再带上
+                    if last["nudge"] != nil { nudgeGone = false }
+                    messages.removeLast()
+                }
                 return
             }
             self.error = AgentRequest.errorMessage(error)
@@ -1747,7 +1789,7 @@ struct AssistantChatView: View {
     private func newConversation() {
         currentID = nil; messages = []; proposals = []; streaming = ""; error = nil; title = "新对话"
         screenshots = []; contexts = []; contextUsage = nil; processes = [:]; live = AssistantProcessSnapshot(); editingIndex = nil
-        queue = []; ratings = [:]; ratingOpen = nil; jobMissing = nil
+        queue = []; ratings = [:]; ratingOpen = nil; jobMissing = nil; nudgeGone = true
     }
 
     private func cancel() async {

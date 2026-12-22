@@ -63,10 +63,11 @@ enum AssistantGreeting {
 /// 标语行（02B·02 · 59:14324）：30 号山茶花 + 26 号思源宋体半粗问句。
 struct AssistantGreetingTitle: View {
     let text: String?
+    @Environment(XiaohuiFlight.self) private var flight: XiaohuiFlight?
     var body: some View {
         HStack(spacing: 12) {
-            AssistantBrandMark(size: 30)
-            Text(text ?? " ").font(V3.serif(26)).fontWeight(.semibold).foregroundStyle(V3.txt).lineLimit(2)
+            AssistantBrandMark(size: 30).xiaohuiLanding(flight, ready: text != nil)
+            Text(text ?? " ").font(V3.serif(26)).fontWeight(.semibold).foregroundStyle(V3.txt).lineLimit(2).xiaohuiReveal(flight)
         }.frame(height: 37).opacity(text == nil ? 0 : 1).animation(.easeOut(duration: 0.2), value: text)
     }
 }

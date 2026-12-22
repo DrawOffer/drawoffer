@@ -18,6 +18,8 @@ struct WorkspaceView: View {
     /// 后台导入面试记录、录音等转写后自动复盘（进度并入铃铛）。
     @State private var recordImports = RecordImports()
     @State private var mockFullScreen = false
+    /// 点首页的小绘进对话时花飞过去的过场
+    @State private var flight = XiaohuiFlight()
     /// 首页“选择文件”导入简历：我的简历页收到后打开导入。
     @State private var importRequest: UUID?
     /// 第 17 页：侧栏可以收起（⌃⌘S 或左上角开关），收起后开关浮在内容区同一位置。
@@ -113,11 +115,13 @@ struct WorkspaceView: View {
         .onChange(of: network.offline) { wasOffline, offline in
             networkNotice = wasOffline && !offline ? .done("网络已恢复") : nil
         }
+        .overlay { XiaohuiFlightLayer(flight: flight) }
         // 所有弹窗与确认框画在整个窗口正中（设计稿 11-16）；浮层也要拿到 router 与公告，所以宿主放在这两个 environment 里面
         .modalHost()
         // 新手引导的压暗蒙层盖住整个窗口（含侧栏）；各页自己的 host 见到外层宿主后只登记目标、不重复绘制
         .environment(\.coachMarkExternalHost, true).coachMarkHost()
         .environment(router)
+        .environment(flight)
         .environment(announcements)
         .environment(uploads)
         .environment(recordImports)
@@ -154,6 +158,8 @@ struct WorkspaceView: View {
                                practice: { router.jump(.mock($0)) },
                                openMock: { id, _ in router.jump(.mockSession(id)) },
                                navigate: { router.select($0) },
+                               addJob: { router.jump(.importJob) },
+                               talk: { router.jump(.talk($0)) },
                                // 知识图谱「聊一聊」侧栏：↗ 在对话页接着聊同一条；新建对话后刷新侧栏「最近对话」
                                openChat: { router.jump(.chat($0)) },
                                chatsChanged: reloadChats)
@@ -166,7 +172,7 @@ struct WorkspaceView: View {
                               incomingSession: $router.mockSession, incomingPlan: $router.mockPlan, incomingApplication: $router.mockApplication,
                               fullScreen: $mockFullScreen)
         case .schedule: InterviewScheduleView()
-        case .jobs: JobsBoardView(openApplication: $router.openApplication, openMaterials: $router.openMaterials, openJob: $router.openJob)
+        case .jobs: JobsBoardView(openApplication: $router.openApplication, openMaterials: $router.openMaterials, openImport: $router.openImport, openJob: $router.openJob)
         case .templates:
             TemplatesView(onCreated: { id in router.editResumeID = id.isEmpty ? nil : id; router.select(.resumes) })
         case .resumes:
@@ -177,7 +183,7 @@ struct WorkspaceView: View {
                                   created: { _ in reloadChats() },
                                   deleted: { router.chatDeleted(); reloadChats() },
                                   sessionsChanged: reloadChats,
-                                  initialModelID: nil, initialDraft: chat.draft,
+                                  initialModelID: nil, initialDraft: chat.draft, nudge: chat.nudge,
                                   runningChanged: { id, running in
                                       if running { agentSessions.runningIDs.insert(id) } else { agentSessions.runningIDs.remove(id) }
                                   })

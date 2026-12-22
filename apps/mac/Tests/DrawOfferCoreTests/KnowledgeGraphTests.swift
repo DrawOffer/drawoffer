@@ -35,20 +35,13 @@ private func graph() throws -> HomeGraph {
     HomeGraph(json: try JSONDecoder().decode(JSONValue.self, from: Data(source.utf8)))
 }
 
-@Test func knowledgeGraphFindsSharedTechnologiesAndSkeleton() throws {
+@Test func knowledgeGraphFindsSharedTechnologies() throws {
     let graph = try graph()
     #expect(graph.nodes.first { $0.id == "h:a1" }?.business == true)
     #expect(graph.nodes.first { $0.id == "p:aof" }?.held == "问过，还说不准")
     #expect(graph.nodes.first { $0.id == "p:idx" }?.chatState == "刚练稳")
     #expect(graph.nodes.first { $0.id == "h:a2" }?.chatState == "做成的事")
     #expect(KnowledgeGraph.sharedTechnologies(nodes: graph.nodes, edges: graph.edges) == ["t:java", "t:redis", "t:mysql"])
-    let skeleton = KnowledgeGraph.homeSkeleton(nodes: graph.nodes, edges: graph.edges)
-    // 小图不画做成的事、只这段用到的技术和知识点；场次留着，连向它问到的共用技术
-    #expect(Set(skeleton.nodes.map(\.id)) == ["e:a", "e:b", "e:c", "h:a1", "h:b1", "t:java", "t:redis", "t:mysql", "s:1"])
-    // 藏掉的“调度接口提速”不单画：线从业务直接连到它下面的技术
-    #expect(skeleton.edges.contains(HomeGraph.Edge(src: "h:a1", dst: "t:java", kind: "HT")))
-    #expect(skeleton.edges.contains(HomeGraph.Edge(src: "s:1", dst: "t:redis", kind: "SN")))
-    #expect(!skeleton.edges.contains { $0.dst == "t:mq" || $0.dst == "h:a2" })
 }
 
 @Test func knowledgeGraphLayoutIsDeterministicInsideTheBoardAndCoreInMiddle() throws {
@@ -71,8 +64,6 @@ private func graph() throws -> HomeGraph {
 @Test func homeGraphStageFoldsPointsAndCountsHiddenKids() throws {
     let stage = HomeGraphStage(graph: try graph())
     #expect(stage.core == ["t:java", "t:redis", "t:mysql"])
-    #expect(!stage.home.keys.contains("t:mq") && stage.home.keys.contains("s:1"))
-    #expect(stage.home.values.allSatisfy { abs($0.x) <= 0.371 && abs($0.y) <= 0.431 })
     #expect(stage.full.values.allSatisfy { abs($0.x) <= 0.5001 && abs($0.y) <= 0.5001 })
     let plain = stage.shown(selected: nil)
     #expect(!plain.contains("p:lock"))
@@ -85,16 +76,6 @@ private func graph() throws -> HomeGraph {
     // 场次连向答得还行的知识点平时收着，选中场次时才画
     #expect(!stage.visibleLines(shown: stage.shown(selected: nil), selected: nil).contains { $0.b == "p:aof" })
     #expect(stage.visibleLines(shown: stage.shown(selected: "s:1"), selected: "s:1").contains { $0.a == "s:1" && $0.b == "p:aof" })
-}
-
-@Test func homeSummarySaysStrongestAndWeakest() throws {
-    let graph = try graph()
-    let summary = HomeSummary.of(graph)
-    #expect(summary.eyebrow == "最近 4 场模拟面试的结论")
-    #expect(summary.title == ["Java 答得很稳", "分布式锁 还要再练"])
-    #expect(summary.desc == "2 段经历都用到 分布式锁，先补它最划算。")
-    let bare = HomeGraph(json: try JSONDecoder().decode(JSONValue.self, from: Data(#"{"resume":{"id":"r1","title":"t"},"has_conclusions":false,"sources":{"mocks":0}}"#.utf8)))
-    #expect(HomeSummary.of(bare).title == ["练一场模拟面试", "记忆从这里开始"])
 }
 
 @Test func untanglePushesLabelsApartAndKeepsThemOnCanvas() throws {

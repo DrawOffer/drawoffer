@@ -27,12 +27,6 @@ public enum KnowledgeGraph {
     }
 
     static let ring = Rings()
-    // 首页小图节点少、没有做成的事：业务离经历远一些免得字压在一起，核心圈再撑开一点
-    static let homeRing: Rings = {
-        var ring = Rings()
-        ring.business = 0.62; ring.session = 0.92; ring.core = 0.2; ring.coreStep = 0.06; ring.coreMax = 0.42
-        return ring
-    }()
 
     static let pointSize: [Double] = [13, 18, 24]
     // 白板至少这么大，节点多了按每个节点占的地方往外长
@@ -382,8 +376,8 @@ public enum KnowledgeGraph {
 
     // MARK: 排布
 
-    public static func layout(nodes: [HomeGraph.Node], edges: [HomeGraph.Edge], home: Bool = false) -> Layout {
-        let ring = home ? homeRing : self.ring
+    public static func layout(nodes: [HomeGraph.Node], edges: [HomeGraph.Edge]) -> Layout {
+        let ring = self.ring
         let world = worldOf(nodes.count)
         guard !nodes.isEmpty else { return Layout(spots: [], world: world) }
         let field = Box(left: worldEdge, right: world.width - worldEdge, top: worldEdge, bottom: world.height - worldEdge)
@@ -471,64 +465,9 @@ public enum KnowledgeGraph {
         for node in placed { contain(node, field) }
         return Layout(spots: placed.map { Spot(key: $0.key, x: $0.x, y: $0.y, side: $0.side) }, world: world)
     }
-
-    // MARK: 首页小图
-
-    // 首页小图只画骨架：经历、它服务的业务、多段经历共用的技术和最近几场面试。中间藏掉的一层（做成的事）不单画，
-    // 线从上一层直接连到它下面露出来的那一层；每个节点最多连 3 个技术，挑被最多经历和场次用到的。
-    // 一条线都连不上的技术和场次不上小图，免得飘着看不出是什么。
-    static let homeLinks = 3
-
-    public static func homeSkeleton(nodes: [HomeGraph.Node], edges: [HomeGraph.Edge]) -> (nodes: [HomeGraph.Node], edges: [HomeGraph.Edge]) {
-        let byKey = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let arms = armsOf(nodes, edges)
-        var reach: [String: Int] = [:]
-        for arm in arms { for key in arm.members where byKey[key]?.kind == .technology { reach[key, default: 0] += 1 } }
-        var core = Set(sharedTechnologies(nodes: nodes, edges: edges))
-        // 只有一段经历时没有共用技术：取这段经历用到的技术，后面照样每个节点最多连几个
-        if core.isEmpty { core = Set(arms.filter { $0.kind == .experience }.flatMap { $0.members.filter { byKey[$0]?.kind == .technology } }) }
-        func byReach(_ a: String, _ b: String) -> Bool { (reach[a] ?? 0) != (reach[b] ?? 0) ? (reach[a] ?? 0) > (reach[b] ?? 0) : a < b }
-        // 一场面试问到的技术都不在核心里时，带上它问得最多的那个技术，场次才有线连着
-        for arm in arms where arm.kind == .session {
-            let technologies = arm.members.filter { byKey[$0]?.kind == .technology }
-            if !technologies.isEmpty, !technologies.contains(where: core.contains) { core.insert(technologies.sorted(by: byReach)[0]) }
-        }
-        func shown(_ key: String) -> Bool {
-            guard let node = byKey[key] else { return false }
-            switch node.kind {
-            case .experience, .session: return true
-            case .highlight: return node.facet == "business"
-            case .technology: return core.contains(key)
-            case .point: return false
-            }
-        }
-        let next = downMap(edges)
-        var linked: [HomeGraph.Edge] = []
-        for node in nodes where shown(node.id) && node.kind != .technology {
-            // 往下走，穿过没上小图的业务和做成的事，碰到上小图的节点就停
-            var found: [String] = [], seen: Set<String> = [node.id]
-            func walk(_ key: String) {
-                for edge in next[key] ?? [] where !seen.contains(edge.dst) {
-                    seen.insert(edge.dst)
-                    if shown(edge.dst) { if !found.contains(edge.dst) { found.append(edge.dst) } }
-                    else if byKey[edge.dst]?.kind == .highlight { walk(edge.dst) }
-                }
-            }
-            walk(node.id)
-            for dst in found where byKey[dst]?.kind != .technology { linked.append(HomeGraph.Edge(src: node.id, dst: dst, kind: "EH")) }
-            let kind = node.kind == .session ? "SN" : node.kind == .highlight ? "HT" : "ET"
-            for dst in found.filter({ byKey[$0]?.kind == .technology }).sorted(by: byReach).prefix(homeLinks) {
-                linked.append(HomeGraph.Edge(src: node.id, dst: dst, kind: kind))
-            }
-        }
-        let touched = Set(linked.flatMap { [$0.src, $0.dst] })
-        let kept = nodes.filter { shown($0.id) && ($0.kind == .experience || touched.contains($0.id)) }
-        let keys = Set(kept.map(\.id))
-        return (kept, linked.filter { keys.contains($0.src) && keys.contains($0.dst) })
-    }
 }
 
-/// 首页图谱的一张画（Web `feedbackStage.ts` 里与界面无关的部分）：首页小图和展开大图各一份坐标（都摊成 -0.5…0.5），
+/// 展开的知识图谱的一张画（Web `feedbackStage.ts` 里与界面无关的部分）：节点坐标（摊成 -0.5…0.5）、
 /// 哪些线平时收着、每个节点收着几个下级。
 public struct HomeGraphStage: Sendable {
     public struct Line: Sendable, Equatable {
@@ -542,10 +481,7 @@ public struct HomeGraphStage: Sendable {
     public let nodes: [HomeGraph.Node]
     /// 多段经历共用的技术，放在中间、字更大
     public let core: Set<String>
-    /// 首页小图：骨架节点的位置（-0.37…0.37 × -0.43…0.43，四周给标签留地方）
-    public let home: [String: KnowledgeGraph.Spot]
-    public let homeLines: [HomeGraph.Edge]
-    /// 展开大图：全部节点的位置（-0.5…0.5）
+    /// 全部节点的位置（-0.5…0.5）
     public let full: [String: KnowledgeGraph.Spot]
     public let lines: [Line]
     public let up: [String: [String]]
@@ -559,10 +495,7 @@ public struct HomeGraphStage: Sendable {
         self.nodes = nodes
         let byKey = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         core = Set(KnowledgeGraph.sharedTechnologies(nodes: nodes, edges: edges))
-        let skeletonGraph = KnowledgeGraph.homeSkeleton(nodes: nodes, edges: edges)
-        home = Self.spread(KnowledgeGraph.layout(nodes: skeletonGraph.nodes, edges: skeletonGraph.edges, home: true), fill: (0.74, 0.86))
-        homeLines = skeletonGraph.edges
-        let full = Self.spread(KnowledgeGraph.layout(nodes: nodes, edges: edges), fill: (1, 1))
+        let full = Self.spread(KnowledgeGraph.layout(nodes: nodes, edges: edges))
         self.full = full
         skeleton = Set(nodes.filter { $0.kind != .point }.map(\.id))
 
@@ -602,14 +535,14 @@ public struct HomeGraphStage: Sendable {
         self.down = down
     }
 
-    /// 坐标摊到 -0.5…0.5 再乘 fill：横竖各自铺满（Web 摊到设计稿大小）。
-    static func spread(_ layout: KnowledgeGraph.Layout, fill: (Double, Double)) -> [String: KnowledgeGraph.Spot] {
+    /// 坐标摊到 -0.5…0.5：横竖各自铺满（Web 摊到设计稿大小）。
+    static func spread(_ layout: KnowledgeGraph.Layout) -> [String: KnowledgeGraph.Spot] {
         guard !layout.spots.isEmpty else { return [:] }
         let xs = layout.spots.map(\.x), ys = layout.spots.map(\.y)
         let x0 = xs.min()!, x1 = xs.max()!, y0 = ys.min()!, y1 = ys.max()!
         let spanX = max(1, x1 - x0), spanY = max(1, y1 - y0)
         return Dictionary(layout.spots.map { spot in
-            (spot.key, KnowledgeGraph.Spot(key: spot.key, x: (spot.x - (x0 + x1) / 2) * fill.0 / spanX, y: (spot.y - (y0 + y1) / 2) * fill.1 / spanY, side: spot.side))
+            (spot.key, KnowledgeGraph.Spot(key: spot.key, x: (spot.x - (x0 + x1) / 2) / spanX, y: (spot.y - (y0 + y1) / 2) / spanY, side: spot.side))
         }, uniquingKeysWith: { a, _ in a })
     }
 
