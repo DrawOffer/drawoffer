@@ -46,7 +46,7 @@ struct CareerProfileView: View {
                 .frame(width: min(900, max(480, geometry.size.width - 64)), alignment: .leading)
                 // 03.02 稿没有返回条（从个人菜单直接进入）；从账号设置进来的返回按钮浮在标题上方的空白里，不占版面
                 .overlay(alignment: .topLeading) { crumb }
-                .padding(.top, 33).padding(.bottom, 72).frame(maxWidth: .infinity)
+                .pageTop(33).padding(.bottom, 72).frame(maxWidth: .infinity)
             }.scrollIndicators(.never)
         }
         .background(Color.white)

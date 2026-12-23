@@ -27,6 +27,8 @@ struct PaperThumbnail<Failure: View>: View {
                         .frame(width: geometry.size.width, height: geometry.size.width * 1123 / 794)
                         .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading).clipped()
                 } else if loading { ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                // 不显示加载圈时也要留一个占位：`Group` 里什么都没有，下面的 `.task` 就挂不上，纸面永远画不出来
+                else { Color.clear }
             }
             .task(id: Job(key: key, source: source, width: width, scale: displayScale)) { await draw(width) }
         }

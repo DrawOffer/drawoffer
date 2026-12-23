@@ -60,7 +60,7 @@ struct CareerStageDetailView: View {
                     }
                 }
             }
-            .padding(.top, 35).padding(.bottom, 64).frame(maxWidth: 860).padding(.horizontal, 32)
+            .pageTop(35).padding(.bottom, 64).frame(maxWidth: 860).padding(.horizontal, 32)
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .foregroundStyle(CareerPalette.text).font(LibraryTypography.sans(13))

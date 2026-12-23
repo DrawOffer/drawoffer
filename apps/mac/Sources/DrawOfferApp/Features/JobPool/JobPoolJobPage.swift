@@ -81,7 +81,7 @@ struct JobPoolJob: View {
                     side(job, companyID: companyID, companyName: companyName).frame(width: 300).frame(maxHeight: .infinity)
                 }
             }
-            .padding(.horizontal, gutter).padding(.top, 38).padding(.bottom, 28)
+            .padding(.horizontal, gutter).pageTop(38).padding(.bottom, 28)
         }
     }
 

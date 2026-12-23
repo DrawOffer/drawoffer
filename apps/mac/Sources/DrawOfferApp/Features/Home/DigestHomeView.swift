@@ -17,6 +17,8 @@ struct DigestHomeView: View {
 
     @Environment(XiaohuiFlight.self) private var flight
     @State private var tip = DigestTip()
+    /// 开场句的实际宽度：小绘的气泡放在它右边，放不下时改到花的下面，不盖住标题
+    @State private var greetingWidth: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
@@ -25,7 +27,7 @@ struct DigestHomeView: View {
                 page(layout).padding(.horizontal, layout.gutter).padding(.top, layout.top).padding(.bottom, layout.bottom)
                     .overlay(alignment: .topTrailing) {
                         // 花和开场两行竖向居中：52 + 64 / 2 - 20
-                        XiaohuiSpot(given: graph.nudge, pending: graph.nudgePending, talk: talk).padding(.top, layout.top + 12).padding(.trailing, layout.gutter)
+                        XiaohuiSpot(given: graph.nudge, pending: graph.nudgePending, room: layout.body - 40 - greetingWidth - 16, talk: talk).padding(.top, layout.top + 12).padding(.trailing, layout.gutter)
                     }
                     .overlay(alignment: .topLeading) { DigestTipLayer(tip: tip) }
                     .coordinateSpace(.named(DigestTip.space))
@@ -42,6 +44,7 @@ struct DigestHomeView: View {
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(Self.trimmed(greeting, size: 26)).font(V3.serif(26)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 38)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { greetingWidth = $0 }
                     .padding(.leading, HomeDigestText.quoted(greeting) ? -13 : 0).padding(.trailing, 64)
                     .accessibilityAddTraits(.isHeader)
                 if let basis = HomeDigestText.basis(digest.basis) { Text(basis).font(V3.sans(12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 18) }

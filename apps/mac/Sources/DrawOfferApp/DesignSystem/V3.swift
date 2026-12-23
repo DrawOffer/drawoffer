@@ -270,7 +270,7 @@ struct V3Page<Content: View>: View {
             let card = geometry.size.width, gutter = Self.gutter(card: card)
             ScrollView {
                 content().frame(width: max(0, card - gutter * 2), alignment: .leading)
-                    .padding(.horizontal, gutter).padding(.top, top).padding(.bottom, bottom)
+                    .padding(.horizontal, gutter).pageTop(top).padding(.bottom, bottom)
             }
         }
     }

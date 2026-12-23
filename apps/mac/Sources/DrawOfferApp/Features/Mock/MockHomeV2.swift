@@ -18,8 +18,8 @@ struct MockHomeV2: View {
     let showRecords: () -> Void
     let showSchedule: () -> Void
 
-    private static let stageW: CGFloat = 1151, stageH: CGFloat = 828
-    private static let paper = Color(hex: 0xFCFBF8), paperEdge = Color(hex: 0xE7E5DE), paperMute = Color(hex: 0xA5A39B)
+    /// 首页顶上留白：在 52 高的顶行下面，侧栏收起时不碰到开关和铃铛
+    private static let top: CGFloat = MainWindowSize.titleRow
 
     struct HomeData { var overview: JSONValue; var list: [JSONValue]; var resumes: [JSONValue]; var applications: [JSONValue] = []; var sessions: [JSONValue] = [] }
 
@@ -65,7 +65,7 @@ struct MockHomeV2: View {
         Group {
             if let data {
                 if finished == 0 {
-                    MockStage(width: Self.stageW, height: Self.stageH) { intro(first: !data.resumes.isEmpty) }
+                    intro(first: !data.resumes.isEmpty)
                 } else {
                     home(data)
                 }
@@ -153,42 +153,30 @@ struct MockHomeV2: View {
 
     // MARK: 01.01 / 01.02 还没练过
 
-    /// first = false：没有简历（01.01）；first = true：简历放好了、还没练过（01.02）。沿用首页新手引导的“左边文字 + 右边两张纸”。
+    /// first = false：没有简历（01.01）；first = true：简历放好了、还没练过（01.02）。版式与首页新手引导同一套（`HomeHero`）。
     private func intro(first: Bool) -> some View {
         let lines = first
             ? ["题目按你简历里写的经历来出，大约 15 分钟。", "练完会记下你答得好和卡住的地方，", "下一场从卡住的地方接着练。"]
             : ["模拟面试的题目从你简历里的经历来出，", "放好以后，第一场大约 15 分钟。", "练完会记下你答得好和卡住的地方。"]
         let primary: () -> Void = { if first { startFirst() } else { resumeImport = true } }
-        return ZStack(alignment: .topLeading) {
-            Color.white
-            HStack(spacing: 10) {
-                AssistantBrandMark(size: 28)
-                Text(first ? "简历已经放好" : "模拟面试").font(V3.sans(18, weight: .medium)).foregroundStyle(MockPalette.ink)
-            }.frame(height: 28).offset(x: 120, y: 210)
-            Text(first ? "来练第一场" : "先放一份简历").font(V3.sans(52, weight: .medium)).tracking(-0.52)
-                .foregroundStyle(MockPalette.ink).lineLimit(1).fixedSize().frame(height: 70, alignment: .leading).offset(x: 120, y: 258)
-            Text(verbatim: lines.joined(separator: "\n")).font(V3.sans(17)).foregroundStyle(MockPalette.sub).lineHeight(17, 30).fixedSize()
-                .offset(x: 120, y: 346 - 4.8)
-            HStack(spacing: 24) {
-                Button(action: primary) {
-                    HStack(spacing: 8) {
-                        Text(verbatim: first ? (active != nil ? "继续这一场" : evaluating != nil ? "看上一场" : "开始第一场") : "导入简历")
-                        Image(systemName: "arrow.right").font(.system(size: 12, weight: .semibold))
-                    }
-                }.buttonStyle(MockPillStyle(height: 44, padding: 24, size: 15))
-                Button { if first { importing = MockImportRequest() } else { writeResume() } } label: {
-                    HStack(spacing: 6) {
-                        Text(verbatim: first ? "已经面过？导入面试记录" : "没有现成的，写一份")
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
-                    }
-                }.buttonStyle(MockLinkStyle(size: 15, color: MockPalette.sub)).disabled(writing)
-            }.offset(x: 120, y: 476)
-            Button(action: primary) { pile(first: first) }.buttonStyle(.plain)
-                .frame(width: 600, height: 560, alignment: .topLeading).offset(x: 520, y: 100)
+        return HomeHero(greeting: first ? "简历已经放好" : "模拟面试", title: first ? "来练第一场" : "先放一份简历", intro: lines) { layout in
+            Button(first ? (active != nil ? "继续这一场" : evaluating != nil ? "看上一场" : "开始第一场") : "导入简历", action: primary)
+                .buttonStyle(HomePillStyle(height: layout.buttonHeight, font: 14, leading: 22, trailing: 22))
+            Button { if first { importing = MockImportRequest() } else { writeResume() } } label: {
+                HStack(spacing: 3) {
+                    Text(verbatim: first ? "已经面过？导入面试记录" : "没有现成的，写一份")
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .medium))
+                }
+            }.buttonStyle(HomeTextLinkStyle()).disabled(writing)
+        } papers: { layout in
+            // 后面一张简历（有简历时是真实的第一页），前面一张面试题
+            HomeBackPaper(layout: layout) {
+                if first, let id = latestResume?.display("id") { HomeResumePaper(resumeID: id) } else { BlankResumePaper(scale: layout.backPaper.width / 360) }
+            }
+            HomeFrontPaper(layout: layout, action: primary) { introPaper(layout, first: first) }
                 .accessibilityLabel(first ? "开始第一场模拟面试" : "先放一份简历")
-            Text(first ? "点这张纸，开始第一场" : "点这张纸，先放一份简历").font(V3.sans(13)).foregroundStyle(Self.paperMute).fixedSize().offset(x: 850, y: 660)
+            HomePaperHint(text: first ? "点这张纸，开始第一场" : "点这张纸，先放一份简历", layout: layout)
         }
-        .frame(width: Self.stageW, height: Self.stageH, alignment: .topLeading)
         .task(id: first ? latestResume?.display("id") ?? "" : "") {
             // 面试纸上的两道题按简历里的经历写；读不到记忆时用通用说法，不挡页面
             guard first, let json = try? await request("/api/memory/home/graph") else { return }
@@ -196,90 +184,12 @@ struct MockHomeV2: View {
         }
     }
 
-    /// 两张叠着的纸：后面一张简历（顺时针 6°；有简历时是真实的第一页），前面一张面试题（逆时针 3°）。
-    private func pile(first: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            Group {
-                if first, let id = latestResume?.display("id") {
-                    HomeResumePaper(resumeID: id).frame(width: 360, height: 480).clipShape(RoundedRectangle(cornerRadius: 4))
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Self.paperEdge))
-                        .shadow(color: .black.opacity(0.08), radius: 14, y: 12)
-                } else {
-                    blankResume
-                }
-            }.rotationEffect(.degrees(6)).position(x: 224, y: 307.5)
-            interviewPaper(first: first).rotationEffect(.degrees(-3)).position(x: 402.3, y: 258.3)
-        }
-        .frame(width: 600, height: 560, alignment: .topLeading).contentShape(Rectangle())
-    }
-
-    private func paperSheet<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 4).fill(Self.paper).shadow(color: .black.opacity(0.08), radius: 14, y: 12)
-            RoundedRectangle(cornerRadius: 4).strokeBorder(Self.paperEdge)
-            content().frame(width: 360, height: 480, alignment: .topLeading).clipShape(RoundedRectangle(cornerRadius: 4))
-        }
-        .frame(width: 360, height: 480)
-    }
-
-    private func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color) -> some View {
-        RoundedRectangle(cornerRadius: min(3, h / 2)).fill(color).frame(width: w, height: h).offset(x: x, y: y)
-    }
-
-    /// 还没有简历：一张空白简历纸的骨架。
-    private var blankResume: some View {
-        let strong = Color(hex: 0xCCC9C2), soft = Color(hex: 0xE4E2DB)
-        return paperSheet {
-            ZStack(alignment: .topLeading) {
-                bar(29, 39, 150, 12, strong)
-                bar(29, 62, 100, 7, soft)
-                bar(29, 92, 24, 2, MockPalette.lightBlue)
-                Rectangle().fill(Color(hex: 0xECEBE5)).frame(width: 300, height: 1).offset(x: 29, y: 95)
-                ForEach(0..<3, id: \.self) { index in
-                    let y = 120 + CGFloat(index) * 95
-                    bar(29, y, 60, 8, strong)
-                    bar(29, y + 20, 300, 6, soft)
-                    bar(29, y + 34, 280, 6, soft)
-                    bar(29, y + 48, 240, 6, soft)
-                }
-                ForEach(Array([40.0, 62, 34].enumerated()), id: \.offset) { index, width in
-                    RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0xD6D4CC)).frame(width: width, height: 13)
-                        .offset(x: 29 + [0.0, 48, 120][index], y: 436)
-                }
-            }
-        }
-    }
-
-    private static let wave: [CGFloat] = [2, 2, 2, 3, 6, 5, 5, 6, 9, 6, 11, 8, 10, 12, 18, 13, 9, 17, 22, 14, 11, 18, 21, 11, 17, 15, 16, 18, 22, 13, 12, 22, 24, 14, 12, 21, 20, 10, 11, 15, 13, 13, 12, 9, 7, 13, 11, 5, 6, 9, 6, 3, 3, 3, 2, 2]
-
-    /// 面试纸（Web `InterviewPaper`）：没有简历时开场题 + 灰字的第 2 题；有简历时两道题按简历里的经历写。
-    private func interviewPaper(first: Bool) -> some View {
+    /// 面试纸（Web `InterviewPaper`）：没有简历时开场题 + 浅一档的第 2 题；有简历时两道题按简历里的经历写。
+    private func introPaper(_ layout: HomeHeroLayout, first: Bool) -> some View {
         let firstText = first ? topics.first.map { "讲讲你在「\($0)」里做的事，为什么这样设计？" } ?? "先做个自我介绍，再挑一段你最熟的经历讲讲。" : "先介绍一下你自己，挑一个最想聊的项目讲讲。"
         let secondText = first ? topics.dropFirst().first.map { "「\($0)」里最难的一处是怎么解决的？" } ?? "这段经历里最难的一处是怎么解决的？" : "放好简历后，这一题换成你写过的项目"
-        return paperSheet {
-            ZStack(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    Text(first ? "第 1 题 · 来自你的简历" : "第 1 题 · 开场").font(V3.sans(11)).foregroundStyle(MockPalette.fnt).fixedSize().offset(y: 0)
-                    Text(verbatim: firstText)
-                        .font(V3.serif(21)).foregroundStyle(MockPalette.ink).lineHeight(21, 31, .serif).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true).offset(y: 28 - 2.9)
-                    Canvas { context, _ in
-                        for (index, height) in Self.wave.enumerated() {
-                            context.fill(Path(roundedRect: CGRect(x: CGFloat(index) * 5.41, y: 14 - height / 2, width: 2.2, height: height), cornerRadius: 1.1), with: .color(Color(hex: 0xCCC9C2)))
-                        }
-                    }.frame(width: 300, height: 28).offset(y: 116)
-                    Text("轮到你时，直接开口说就行").font(V3.sans(11.5)).foregroundStyle(MockPalette.fnt).fixedSize().offset(y: 170)
-                    Rectangle().fill(Color(hex: 0xEFEEE9)).frame(width: 300, height: 1).offset(y: 212)
-                    Text("第 2 题 · 来自你的简历").font(V3.sans(11)).foregroundStyle(Self.paperMute).fixedSize().offset(y: 239)
-                    Text(verbatim: secondText).font(V3.serif(15)).foregroundStyle(first ? MockPalette.sub : Color(hex: 0xA8A8A1))
-                        .frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true).offset(y: 261)
-                    Text("第 3 题 · 开始后，接着你的回答追问").font(V3.sans(11)).foregroundStyle(Self.paperMute).fixedSize().offset(y: 310)
-                }
-                .frame(width: 300, height: 326, alignment: .topLeading).offset(x: 29, y: 39)
-                Rectangle().fill(LinearGradient(stops: [.init(color: Self.paper.opacity(0), location: 0), .init(color: Self.paper, location: 0.6), .init(color: Self.paper, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .frame(width: 362, height: 174).offset(x: -1, y: 306)
-                Text("第一场 · 3 题 · 约 15 分钟").font(V3.sans(11.5)).foregroundStyle(MockPalette.fnt).fixedSize().offset(x: 29, y: 433)
-            }
-        }
+        return HomeInterviewPaper(layout: layout, first: (first ? "第 1 题 · 来自你的简历" : "第 1 题 · 开场", firstText), cue: "轮到你时，直接开口说就行",
+                                  second: ("第 2 题 · 来自你的简历", secondText), secondMuted: !first, third: "第 3 题 · 开始后，接着你的回答追问", status: "第一场 · 3 题 · 约 15 分钟")
     }
 
     /// 第一场：3 题先走一遍，确认弹窗里能改。
@@ -331,7 +241,8 @@ struct MockHomeV2: View {
         if !Task.isCancelled { extra = result }
     }
 
-    private static let side: CGFloat = 80
+    /// 左右留白：正文最宽 991，窗口窄时从 80 收到 40
+    private static func side(_ width: CGFloat) -> CGFloat { max(min(80, max(40, (width - 759) / 2)), (width - 991) / 2) }
 
     private func home(_ data: HomeData) -> some View {
         let overview = data.overview
@@ -344,10 +255,10 @@ struct MockHomeV2: View {
         let resume = data.resumes.first { $0.display("id") == target.application?.display("resume_id") } ?? latestResume
         let total = finished
         return GeometryReader { geometry in
-            let side = max(Self.side, (geometry.size.width - 991) / 2)
+            let side = Self.side(geometry.size.width)
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
-                    top(idle: idle, total: total, target: target).padding(.top, 38)
+                    top(idle: idle, total: total, target: target).padding(.top, Self.top)
                     stage(hero: hero, model: model, primary: primary, settings: MockHome.settingsLine(target: target, resumeTitle: resume?.text("title")))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     memory(overview, model: model)
@@ -361,7 +272,7 @@ struct MockHomeV2: View {
                     MockTargetMenu(sessions: upcoming, records: overview["records"]?.items ?? [], current: target,
                                    pick: { picked = $0 == .general ? "general" : $0.session?.display("id"); menu = false },
                                    add: { menu = false; showSchedule() })
-                        .offset(x: side, y: 38 + 24 + 12)
+                        .offset(x: side, y: Self.top + 24 + 12)
                 }
                 if let pop {
                     let left = max(16, min((anchors[pop] ?? 80) - 14, geometry.size.width - 2 * side - 396)) + side
@@ -452,20 +363,22 @@ struct MockHomeV2: View {
         let mastered = (overview["mastered"]?.items ?? []).compactMap(\.stringValue)
         let records = overview["records"]?.items ?? []
         let latest = model.previous ?? model.latest ?? records.filter { $0.text("status") == "completed" && $0["score"]?.numberValue != nil }.sorted { $0.text("at") > $1.text("at") }.first
-        return HStack(spacing: 28) {
-            Text("长期记忆").font(V3.sans(13, weight: .medium)).foregroundStyle(Color(hex: 0x1C1917))
+        // 放不下一行时只留数量，点开还是完整列表
+        func row(short: Bool) -> some View { HStack(spacing: short ? 22 : 28) {
+            Text("长期记忆").font(V3.sans(13, weight: .medium)).foregroundStyle(Color(hex: 0x1C1917)).lineLimit(1).fixedSize()
             if let first = open.first {
-                memoryButton("open", icon: "scope", label: "待加强 ", value: "\(first.text("topic"))\(open.count > 1 ? "等" : "") \(open.count) 处") { pop = pop == "open" ? nil : "open"; menu = false }
+                memoryButton("open", icon: "scope", label: "待加强 ", value: short ? "\(open.count) 处" : "\(first.text("topic"))\(open.count > 1 ? "等" : "") \(open.count) 处") { pop = pop == "open" ? nil : "open"; menu = false }
             }
             if let first = mastered.first {
-                memoryButton("mastered", icon: "checkmark.circle", label: "已掌握 ", value: "\(first)\(mastered.count > 1 ? "等" : "") \(mastered.count) 处") { pop = pop == "mastered" ? nil : "mastered"; menu = false }
+                memoryButton("mastered", icon: "checkmark.circle", label: "已掌握 ", value: short ? "\(mastered.count) 处" : "\(first)\(mastered.count > 1 ? "等" : "") \(mastered.count) 处") { pop = pop == "mastered" ? nil : "mastered"; menu = false }
             }
             if let latest, let score = latest["score"]?.numberValue {
                 memoryButton("latest", icon: "clock", label: "上一场 ", value: "\(Int(score)) 分 · 看复盘") { openReview(latest) }
             }
             Spacer(minLength: 0)
             memoryButton("graph", icon: "point.3.connected.trianglepath.dotted", label: "", value: "知识图谱") { graph = true; pop = nil }
-        }
+        } }
+        return ViewThatFits(in: .horizontal) { row(short: false); row(short: true) }
         .frame(height: 20)
         .padding(.top, 18).padding(.bottom, 42)
         .overlay(alignment: .top) { Rectangle().fill(MockPalette.line).frame(height: 1) }
@@ -664,5 +577,36 @@ enum MockInterviewText {
         if case APIError.unauthorized = error { return messages["UNAUTHORIZED"]! }
         if case APIError.server(_, let code) = error, let message = messages[code] { return message }
         return "操作没有完成，请稍后重试。"
+    }
+}
+
+/// 还没有简历：一张空白简历纸的骨架，按 360 × 480 摆，只有色块。
+private struct BlankResumePaper: View {
+    let scale: CGFloat
+    private static let strong = Color(hex: 0xCCC9C2), soft = Color(hex: 0xE4E2DB)
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            HomePaper.fill
+            bar(29, 39, 150, 12, Self.strong)
+            bar(29, 62, 100, 7, Self.soft)
+            bar(29, 92, 24, 2, MockPalette.lightBlue)
+            bar(29, 95, 300, 1, Color(hex: 0xECEBE5))
+            ForEach(0..<3, id: \.self) { index in
+                let y = 120 + CGFloat(index) * 95
+                bar(29, y, 60, 8, Self.strong)
+                bar(29, y + 20, 300, 6, Self.soft)
+                bar(29, y + 34, 280, 6, Self.soft)
+                bar(29, y + 48, 240, 6, Self.soft)
+            }
+            ForEach(Array([40.0, 62, 34].enumerated()), id: \.offset) { index, width in
+                RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0xD6D4CC)).frame(width: width * scale, height: 13 * scale)
+                    .offset(x: (29 + [0.0, 48, 120][index]) * scale, y: 436 * scale)
+            }
+        }.accessibilityHidden(true)
+    }
+
+    private func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color) -> some View {
+        RoundedRectangle(cornerRadius: min(3, h / 2)).fill(color).frame(width: w * scale, height: max(1, h * scale)).offset(x: x * scale, y: y * scale)
     }
 }

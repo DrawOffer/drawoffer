@@ -142,6 +142,8 @@ struct AssistantChatView: View {
     @State private var previewOpen = false
     @State private var previewWidth: CGFloat = 520
     @State private var dragBase: CGFloat?
+    @State private var totalWidth: CGFloat = 0
+    @Environment(\.titleRowTaken) private var titleRowTaken
     @State private var unavailableFiles = Set<String>()
     @State private var savedDocuments = Set<String>()
     @State private var screenshots: [ChatScreenshot] = []
@@ -206,9 +208,16 @@ struct AssistantChatView: View {
     }
     private func isKickoff(_ message: JSONValue) -> Bool { message["knowledge_point"]?["kickoff"]?.bool == true }
 
+    /// 预览实际画多宽：窗口窄时先给对话留 440，拖出来的宽度还记着，窗口变宽就恢复
+    private var previewShown: CGFloat { totalWidth > 0 ? min(previewWidth, max(380, totalWidth - 440)) : previewWidth }
+
     var body: some View {
         HStack(spacing: 0) {
-            if !(previewFullscreen && previewOpen && !previewTabs.isEmpty) { chat.overlay(alignment: .topTrailing) { filesToggle } }
+            if !(previewFullscreen && previewOpen && !previewTabs.isEmpty) {
+                // 侧栏收起时的顶行渐隐只盖对话正文，不盖文件按钮和右边的预览
+                chat.overlay(alignment: .top) { if titleRowTaken && !panel { TitleRowFade() } }
+                    .overlay(alignment: .topTrailing) { filesToggle }
+            }
             if previewOpen, !previewTabs.isEmpty {
                 resizeHandle
                 ChatPreviewPanel(tabs: previewTabs.map { tab in var tab = tab; if tab.kind == .generated { tab.saved = savedDocuments.contains(tab.content) }; return tab },
@@ -217,10 +226,12 @@ struct AssistantChatView: View {
                                  save: { savingDocument = $0.content }, markUnavailable: { unavailableFiles.insert($0) },
                                  fullscreen: $previewFullscreen,
                                  profileChanged: { profile, intent in jobMissing = JobReadiness.missing(profile: profile, intent: intent) })
-                    .frame(width: previewFullscreen ? nil : previewWidth)
-                    .frame(maxWidth: previewFullscreen ? .infinity : previewWidth)
+                    .frame(width: previewFullscreen ? nil : previewShown)
+                    .frame(maxWidth: previewFullscreen ? .infinity : previewShown)
             }
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { totalWidth = $0 }
+        .preference(key: TitleRowOwnedKey.self, value: true)
         .background(.white)
         .task(id: sessionID ?? "new") { await open() }
         .task(id: nudge?.id) { _ = await confirmNudge() }
@@ -231,14 +242,14 @@ struct AssistantChatView: View {
         }
     }
 
-    /// 预览面板左边缘（02B·06 面板规则）：默认 520，可拖拽 400–720。
+    /// 预览面板左边缘（02B·06 面板规则）：默认 520，可拖拽 400–720；窗口窄时按 `previewShown` 收。
     private var resizeHandle: some View {
         Rectangle().fill(V3.line).frame(width: 1)
             .overlay {
                 Color.clear.frame(width: 8).contentShape(Rectangle())
                     .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
                     .gesture(DragGesture(minimumDistance: 1).onChanged { value in
-                        let base = dragBase ?? previewWidth
+                        let base = dragBase ?? previewShown
                         dragBase = base
                         previewWidth = min(720, max(400, base - value.translation.width))
                     }.onEnded { _ in dragBase = nil })

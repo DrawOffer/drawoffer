@@ -283,8 +283,8 @@ private struct TemplatePreview: View {
                 Button("创建简历", action: use).buttonStyle(V3ButtonStyle(kind: .dark, height: 36, width: 100))
             }.padding(.horizontal, 32).frame(minHeight: 88).overlay(alignment: .top) { Rectangle().fill(V3.line).frame(height: 1) }
         }
-        // Web：760×900，窗口放不下时减去上下各 24 的遮罩留白
-        .frame(width: 760, height: min(900, (NSApp.mainWindow?.contentLayoutRect.height ?? 900) - 48))
+        // Web：760×900，窗口放不下时上下各留 24
+        .modalFrame(width: 760, height: 900)
         .onKeyPress(.leftArrow) { if let previous { show(previous); return .handled }; return .ignored }
         .onKeyPress(.rightArrow) { if let next { show(next); return .handled }; return .ignored }
         .task(id: template.id) {

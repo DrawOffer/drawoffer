@@ -109,16 +109,24 @@ struct PoolTabs: View {
     let selection: String
     var loading = false
     let change: (String) -> Void
+    /// 放得下就带数量；放不下时整排只留文字，不把数字压成两行
     var body: some View {
+        ViewThatFits(in: .horizontal) { row(counts: true); row(counts: false) }
+    }
+
+    func row(counts: Bool) -> some View {
         HStack(alignment: .top, spacing: 24) {
             ForEach(items, id: \.value) { item in
                 let active = item.value == selection
                 Button { change(item.value) } label: {
                     HStack(spacing: 5) {
                         Text(item.label).font(V3.sans(14, weight: active ? .medium : .regular)).foregroundStyle(active ? V3.txt : V3.sub)
-                        if let count = item.count { Text(JobPool.grouped(count)).font(V3.number(12, weight: .regular)).foregroundStyle(V3.fnt) }
-                        else if loading { V3Skeleton(width: 26, height: 12, radius: 3) }
+                        if counts {
+                            if let count = item.count { Text(JobPool.grouped(count)).font(V3.number(12, weight: .regular)).foregroundStyle(V3.fnt) }
+                            else if loading { V3Skeleton(width: 26, height: 12, radius: 3) }
+                        }
                     }
+                    .lineLimit(1).fixedSize()
                     .frame(height: 30, alignment: .top)
                     .overlay(alignment: .bottom) { if active { RoundedRectangle(cornerRadius: 1).fill(V3.txt).frame(height: 2) } }
                     .contentShape(Rectangle())
@@ -426,6 +434,12 @@ private struct PoolFilterAnchor: PreferenceKey {
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
+/// 工具栏各段的实际宽度：搜索框放不放得下由它算，不写死窗口宽度。
+private struct ToolbarRoom: Equatable {
+    var width: CGFloat = 0, tabs: CGFloat = 0, controls: CGFloat = 0
+    func fitsSearch(_ search: CGFloat) -> Bool { width == 0 || width >= tabs + 24 + controls + 8 + search }
+}
+
 private struct JobPoolPlaza: View {
     @Environment(SessionStore.self) private var session
     @Binding var plaza: PoolPlaza
@@ -449,6 +463,7 @@ private struct JobPoolPlaza: View {
     @State private var moreFailed: String?
     @State private var revision = 0
     @State private var panelOpen = false
+    @State private var bar = ToolbarRoom()
     @State private var join = PoolJoin()
     /// J1：求职进程里一个岗位都还没有（Web `useNoApplicationsYet`）；读不到时为 nil，不出引导。
     @State private var noApplications: Bool?
@@ -552,13 +567,17 @@ private struct JobPoolPlaza: View {
     // MARK: 工具栏
 
     /// 左侧类型 tab；右侧「只看符合我意向的」、按岗位/按公司、筛选按钮与搜索框；底部一条分隔线。
+    /// 窗口窄时照 macOS 工具栏的做法：字号和按钮不变，搜索框先收成放大镜（点开或有关键词时展开），再不够 tab 才去掉数量。
     private var toolbar: some View {
         let types = counts?["types"]
         let tabs: [(value: String, label: String, count: Int?)] = [("", "全部", counts?["all"]?.integer)]
             + JobPool.types.map { (value: $0.value, label: $0.label, count: types?[$0.value]?.integer) }
-        return HStack(alignment: .bottom, spacing: 16) {
-            PoolTabs(items: tabs, selection: plaza.type, loading: countsLoading) { plaza.type = $0 }
-            Spacer(minLength: 0)
+        let typeTabs = PoolTabs(items: tabs, selection: plaza.type, loading: countsLoading) { plaza.type = $0 }
+        return HStack(alignment: .bottom, spacing: 8) {
+            typeTabs
+                .background { typeTabs.row(counts: true).hidden().accessibilityHidden(true).onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { bar.tabs = $0 } }
+                .layoutPriority(1)
+            Spacer(minLength: 8)
             HStack(spacing: 8) {
                 PoolIntentToggle(checked: plaza.intent, intent: intent, openCareerProfile: openCareerProfile) { plaza.intent = $0 }
                     .padding(.trailing, 8)
@@ -566,10 +585,13 @@ private struct JobPoolPlaza: View {
                             selection: Binding(get: { plaza.mode }, set: { plaza.mode = $0 }), height: 32)
                     .accessibilityElement(children: .contain).accessibilityLabel("查看方式")
                 filterButton
-                PoolSearchBox(text: $plaza.q, placeholder: "岗位、公司或地点", width: 180).accessibilityLabel("搜索岗位、公司或地点")
-            }.padding(.bottom, 6)
+            }
+            .fixedSize().onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { bar.controls = $0 }.padding(.bottom, 6)
+            PoolSearchBox(text: $plaza.q, placeholder: "岗位、公司或地点", width: 180, folds: !bar.fitsSearch(180))
+                .accessibilityLabel("搜索岗位、公司或地点").padding(.bottom, 6)
         }
         .frame(minHeight: 44, alignment: .bottom)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { bar.width = $0 }
         .overlay(alignment: .bottom) { Rectangle().fill(V3.cl).frame(height: 1) }
     }
 
@@ -581,7 +603,7 @@ private struct JobPoolPlaza: View {
                 Image(systemName: panelOpen ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold))
             }
             .font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt)
-            .padding(.leading, 12).padding(.trailing, 10).frame(maxWidth: 280).frame(height: 32)
+            .padding(.leading, 12).padding(.trailing, 10).frame(maxWidth: bar.width < 900 ? 160 : 280).frame(height: 32)
             .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(V3.cl))
             .contentShape(Rectangle()).fixedSize()
         }
@@ -762,8 +784,25 @@ struct PoolSearchBox: View {
     @Binding var text: String
     let placeholder: String
     var width: CGFloat = 180
+    /// 位置不够：没在搜索时只留一个放大镜按钮，点开变回输入框，清空并移开焦点后再收起
+    var folds = false
+    @State private var opened = false
     @FocusState private var focused: Bool
+
     var body: some View {
+        if folds && !opened && text.isEmpty {
+            Button { opened = true } label: {
+                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.txt).frame(width: 32, height: 32)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(V3.cl))
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).help(placeholder)
+        } else {
+            field.onAppear { if opened { focused = true } }
+                .onChange(of: focused) { _, on in opened = on }
+        }
+    }
+
+    private var field: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.fnt)
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(V3.fnt)).textFieldStyle(.plain)

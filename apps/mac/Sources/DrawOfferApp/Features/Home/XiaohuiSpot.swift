@@ -6,6 +6,8 @@ import SwiftUI
 struct XiaohuiSpot: View {
     let given: HomeNudge?
     let pending: Bool
+    /// 花左边到标题之间空出来的宽度
+    let room: CGFloat
     let talk: (HomeNudge?) -> Void
 
     @Environment(SessionStore.self) private var session
@@ -19,6 +21,7 @@ struct XiaohuiSpot: View {
     @State private var hinting = false
     @State private var hovering = false
     @State private var flower: CGRect = .zero
+    @State private var bubbleWidth: CGFloat = 0
 
     private var nudge: HomeNudge? { given ?? found }
     private var settled: Bool { given != nil || !pending || asked }
@@ -26,7 +29,9 @@ struct XiaohuiSpot: View {
     private struct Voice: Equatable { let id: String?; let settled: Bool }
 
     var body: some View {
-        let shown = speaking || hovering || (settled && nudge == nil && hinting)
+        // 花和气泡之间留 15；左边放不下就画在花的下面，这时那句固定提示只在悬停时出现，不一直压着下面的内容
+        let beside = bubbleWidth + 15 <= room
+        let shown = speaking || hovering || (settled && nudge == nil && hinting && beside)
         Button {
             guard !flight.active else { return }
             let nudge = nudge
@@ -44,10 +49,10 @@ struct XiaohuiSpot: View {
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { flower = $0 }
         .accessibilityLabel("和小绘对话").accessibilityValue(nudge?.sentence ?? "")
         .overlay(alignment: .topTrailing) {
-            bubble.opacity(shown ? 1 : 0)
+            bubble(beside: beside).opacity(shown ? 1 : 0)
                 .scaleEffect(shown || reduceMotion ? 1 : 0.96, anchor: .topTrailing).offset(x: shown || reduceMotion ? 0 : 12)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: shown)
-                .padding(.trailing, 55).padding(.top, 1)
+                .padding(.trailing, beside ? 55 : 0).padding(.top, beside ? 1 : 52)
                 .allowsHitTesting(false).accessibilityHidden(true)
         }
         .onChange(of: given) { _, _ in found = nil }
@@ -71,11 +76,12 @@ struct XiaohuiSpot: View {
         }
     }
 
-    private var bubble: some View {
+    private func bubble(beside: Bool) -> some View {
         Text(nudge?.sentence ?? "点我和小绘对话").font(V3.sans(13)).foregroundStyle(V3.txt).lineLimit(3).digestLines(13, 20)
             .padding(.horizontal, 14).padding(.vertical, 9)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { bubbleWidth = $0 }
             .background {
-                BubbleShape().fill(DigestPaper.fill)
+                BubbleShape(up: !beside).fill(DigestPaper.fill)
                     .shadow(color: .black.opacity(0.04), radius: 2, y: 1).shadow(color: .black.opacity(0.07), radius: 20, y: 6)
             }
             // 最宽 263，短的话按文字宽
@@ -83,11 +89,20 @@ struct XiaohuiSpot: View {
     }
 }
 
-/// 圆角 14 的气泡，右边一个 10 × 16 的尖角对着花（顶 11，压进气泡 1）。
+/// 圆角 14 的气泡，右边一个 10 × 16 的尖角对着花（顶 11，压进气泡 1）；画在花下面时尖角朝上，对着花的正中。
 private struct BubbleShape: Shape {
+    var up = false
     func path(in rect: CGRect) -> Path {
         var path = Path(roundedRect: rect, cornerRadius: 14, style: .circular)
         var tail = Path()
+        if up {
+            tail.move(to: CGPoint(x: rect.maxX - 28, y: rect.minY + 1))
+            tail.addLine(to: CGPoint(x: rect.maxX - 20, y: rect.minY - 9))
+            tail.addLine(to: CGPoint(x: rect.maxX - 12, y: rect.minY + 1))
+            tail.closeSubpath()
+            path.addPath(tail)
+            return path
+        }
         tail.move(to: CGPoint(x: rect.maxX - 1, y: rect.minY + 11))
         tail.addLine(to: CGPoint(x: rect.maxX + 9, y: rect.minY + 19))
         tail.addLine(to: CGPoint(x: rect.maxX - 1, y: rect.minY + 27))

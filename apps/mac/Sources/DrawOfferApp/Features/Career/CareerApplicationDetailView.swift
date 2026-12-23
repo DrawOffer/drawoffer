@@ -64,6 +64,7 @@ struct CareerApplicationDetailView: View {
     @State private var splits: [String: SplitJob] = [:]
     /// 正往页面上拖文件：录音那一步点亮纸面，其余整页描一圈虚线。
     @State private var dragOver = false
+    @Environment(\.titleRowTaken) private var taken
     private struct SplitJob { var running: Bool; var error: String? }
     @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
     private var raw: JSONValue { current ?? application.raw }
@@ -164,6 +165,7 @@ struct CareerApplicationDetailView: View {
                                       memoryTopics: upcoming ? loadedMemoryTopics?.count ?? 0 : 0)
         let timeline = CareerJourney.timeline(application: raw, deck: deck, now: now)
         let advancing = step.primary?.action == .advance || step.secondary?.action == .advance
+        let top = TitleRow.top(40, taken: taken)
         return GeometryReader { geometry in
             // 稿：内容区 1179 宽时左边 64；更宽时内容最多 1200 居中
             let gutter = max(max(40, geometry.size.width * 0.054), (geometry.size.width - 1200) / 2)
@@ -173,22 +175,19 @@ struct CareerApplicationDetailView: View {
                     topBar(deck: deck, shown: shown, shownSession: shownSession)
                     if let error { HStack { Text(error).foregroundStyle(PD.red); Button("重试") { refreshed = UUID() }.buttonStyle(CareerActionStyle()) }.font(V3.sans(12)).padding(.top, 12) }
                     Spacer(minLength: 44)
-                    let compact = width <= 1010
+                    // 窗口最窄时照样左右两栏，右边的图形再收小一点，不掉到下面、右边也不空着
+                    let compact = width <= 1010, tight = width <= 840
+                    let scale: CGFloat = tight ? 0.75 : compact ? 0.8333 : 1
                     let hero = CareerJourneyHero(job: item.company + " · " + item.title, step: step, compact: compact, disabled: busy || loading,
                                                  act: { journeyAction($0, shown: shown, session: shownSession) })
                     let figure = figureView(step, deck: deck, shown: shown, session: shownSession, detail: shownDetail, upcoming: upcoming)
                         .environment(\.careerFigureStamp, step.stamp)
-                        .scaleEffect(compact ? 0.8333 : 1, anchor: .topLeading)
-                    Group {
-                        if width > 840 {
-                            HStack(alignment: .center, spacing: 32) {
-                                hero.frame(maxWidth: 560, alignment: .leading)
-                                Spacer(minLength: 0)
-                                figureBox(figure, compact: compact).padding(.trailing, compact ? 0 : -9)
-                            }
-                        } else {
-                            VStack(alignment: .leading, spacing: 40) { hero; figureBox(figure, compact: compact).padding(.leading, -56) }
-                        }
+                        .scaleEffect(scale, anchor: .topLeading)
+                    HStack(alignment: .center, spacing: tight ? 0 : 32) {
+                        hero.frame(maxWidth: 560, alignment: .leading)
+                        Spacer(minLength: 0)
+                        figure.frame(width: 480 * scale, alignment: .topLeading).fixedSize(horizontal: false, vertical: true).padding(.trailing, compact ? 0 : -9)
+                            .padding(.bottom, tight ? -80 : 0)
                     }
                     .id(shown.id + (viewing ? ":view" : "")).transition(.opacity)
                     Spacer(minLength: 44)
@@ -199,7 +198,7 @@ struct CareerApplicationDetailView: View {
                 }
                 .frame(width: width, alignment: .leading)
                 .frame(minHeight: max(0, geometry.size.height - 90), alignment: .top)
-                .padding(.horizontal, gutter).padding(.top, 40).padding(.bottom, 50)
+                .padding(.horizontal, gutter).padding(.top, top).padding(.bottom, 50)
             }
             .overlay(alignment: .topTrailing) {
                 // ⋯ 菜单：点外面或 Esc 收起
@@ -209,7 +208,7 @@ struct CareerApplicationDetailView: View {
                         CareerDetailMenu(items: menuItems(deck: deck, step: step, shown: shown, session: shownSession, detail: shownDetail), color: raw.text("calendar_color"),
                                          pickColor: { color in menuOpen = false; Task { await update(["calendar_color": .string(color)]) } },
                                          close: { menuOpen = false })
-                            .padding(.top, 40 + 19 + 6).padding(.trailing, gutter - 4)
+                            .padding(.top, top + 19 + 6).padding(.trailing, gutter - 4)
                     }
                 }
             }
@@ -343,10 +342,6 @@ struct CareerApplicationDetailView: View {
     }
 
     /// 物件按 1 倍画；放不下时缩到 0.8333，外框跟着缩，免得撑开两栏。
-    private func figureBox(_ figure: some View, compact: Bool) -> some View {
-        figure.frame(width: compact ? 400 : 480, alignment: .topLeading).fixedSize(horizontal: false, vertical: true)
-    }
-
     /// 右侧这一步的那件东西（Web `ProgressDeckPage` figure）。
     @ViewBuilder private func figureView(_ step: CareerJourneyStep, deck: CareerDeck, shown: CareerStation, session: JSONValue?, detail: JSONValue?, upcoming: Bool) -> some View {
         let act = { (action: CareerJourneyAction) in journeyAction(action, shown: shown, session: session) }

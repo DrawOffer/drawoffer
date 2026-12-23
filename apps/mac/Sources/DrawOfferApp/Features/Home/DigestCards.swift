@@ -77,6 +77,8 @@ struct DigestNextCards: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             DigestHeading(icon: .trend, title: "后续待加强")
+            // 只有两张时就分两列，不在右边空出一列
+            let columns = min(columns, max(2, cards.count))
             let rows = stride(from: 0, to: cards.count, by: columns).map { Array($0..<min($0 + columns, cards.count)) }
             VStack(spacing: HomeDigestLayout.cardGap) {
                 ForEach(rows, id: \.first) { row in

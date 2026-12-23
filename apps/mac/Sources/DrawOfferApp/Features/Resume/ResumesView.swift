@@ -91,7 +91,7 @@ struct ResumesView: View {
             ResumePreviewSheet(resume: resume, exporting: exportingID == resume.id,
                                export: { Task { await exportPDF(resume) } },
                                share: { preview = nil; sharing = resume }, edit: { preview = nil; editResumeID = resume.id }, close: { preview = nil })
-                .frame(width: 960, height: 720)
+                .modalFrame(width: 960, height: 720)
         }
         .centeredSheet(item: $renaming) { resume in
             ResumeTitleSheet(mode: .rename, resume: resume, close: { renaming = nil }, done: { title in

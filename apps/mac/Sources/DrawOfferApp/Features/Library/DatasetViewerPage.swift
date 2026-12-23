@@ -131,21 +131,22 @@ private struct DatasetViewerLoaded: View {
                 Text("/").foregroundStyle(DSV.faint).padding(.horizontal, 8).accessibilityHidden(true)
                 HStack(spacing: 8) {
                     Text(record.displayName).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.middle).help(record.name)
-                    Text(DatasetViewer.formatLabel(record)).font(V3.number(11, weight: .semibold)).foregroundStyle(V3.fnt)
+                    Text(DatasetViewer.formatLabel(record)).font(V3.number(11, weight: .semibold)).foregroundStyle(V3.fnt).lineLimit(1)
                         .padding(.horizontal, 7).frame(height: 17).background(Color(hex: 0xF1EFEA), in: RoundedRectangle(cornerRadius: 4)).fixedSize()
                 }.layoutPriority(1)
             }
             .font(V3.sans(13)).foregroundStyle(DSV.crumb)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(1)
             HStack(spacing: 14) {
+                // 先保文件名和按钮，大小、日期这些灰字有剩余位置才显示
                 ViewThatFits(in: .horizontal) {
                     meta
                     Color.clear.frame(width: 0)
                 }
                 if source != nil, let practice {
-                    Button("练这段经历") { practice(record) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 30))
+                    Button("练这段经历") { practice(record) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 30)).fixedSize()
                 } else {
-                    Button("下载") { Task { await download() } }.buttonStyle(DSVDownloadStyle()).disabled(!sourceReady || downloading)
+                    Button("下载") { Task { await download() } }.buttonStyle(DSVDownloadStyle()).disabled(!sourceReady || downloading).fixedSize()
                 }
                 Menu {
                     Button("重命名") { rename(record) }
@@ -159,9 +160,9 @@ private struct DatasetViewerLoaded: View {
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("「\(record.displayName)」更多操作")
-            }.fixedSize()
+            }.frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 48).frame(height: 56)
+        .titleRowHeader(leading: 48).padding(.trailing, 48).frame(height: 56)
     }
 
     /// 页头右侧灰字：大小 · 页数 · 尺寸 · 时长 · 上传日 · 已关联 · 保存状态（失败 / 冲突可点）。
@@ -306,7 +307,7 @@ private struct DatasetViewerBack: View {
     let back: () -> Void
     var body: some View {
         Button(action: back) {
-            HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text("资料库") }.contentShape(Rectangle())
+            HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text("资料库") }.lineLimit(1).fixedSize().contentShape(Rectangle())
         }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(DSV.crumb).accessibilityLabel("返回资料库")
     }
 }

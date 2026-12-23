@@ -148,8 +148,7 @@ final class AnnouncementCenter {
     }
 }
 
-/// 侧栏右上角铃铛（12 页 03 · Announcement/Bell 90:4512）：28×28、圆角 7；悬停或展开时 #E4E4E0 底；
-/// 有未读时右上角 8px 蓝点，外圈 1.5px 窗口底色描边。
+/// 顶行铃铛（17 页 03 · A2 / A4）：28 方块、圆角 8，与侧栏开关同一套样式；有未读时右上角 7px 橙点，外圈 1.5px 底色描边。
 /// 后台录音上传并入铃铛（12 页 05.1–05.4，Web `AnnouncementBell` + `BackgroundUploadBell`）：上传中外圈一道蓝色进度环、不亮点；
 /// 传完亮蓝点、失败或中断亮橙点（优先于未读点）；第一次上传时铃铛下方提示一句「进度在铃铛这里」。
 /// 后台导入面试记录（Web `RecordImportBell`）也并进来：导入中外圈是估算进度环，没导入完的亮橙点（优先于上传的点）。
@@ -159,8 +158,9 @@ struct AnnouncementBell: View {
     @Environment(BackgroundUploads.self) private var uploads
     @Environment(RecordImports.self) private var imports
     @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
+    /// 铃铛所在的底色，未读点用它描一圈与铃铛分开
+    let surface: Color
     @State private var open = false
-    @State private var hover = false
 
     var body: some View {
         let bell = uploads.bell
@@ -169,14 +169,10 @@ struct AnnouncementBell: View {
         let warn = imports.items.count > importing.count || bell.dot == .warn
         let dot: Color? = busy ? nil : warn ? NoticeUploadPalette.warn : bell.dot == .info ? V3.blue : center.unreadCount > 0 ? Color(hex: 0xE8791A) : nil
         Button {
-            if open { open = false; return }
-            open = true
-            uploads.opened()
-            Task { await center.refresh(api: session.api, force: true); center.viewList(api: session.api) }
+            if open { open = false } else { show() }
         } label: {
-            SideIconView(icon: .bell)
-                .foregroundStyle(open || hover ? V3.txt : V3.sub).frame(width: 28, height: 28)
-                .background(open || hover ? V3.cl : .clear, in: RoundedRectangle(cornerRadius: 7))
+            SideIconView(icon: .bell, size: 16, line: 1.5)
+                .frame(width: 28, height: 28)
                 .overlay {
                     if let progress = bell.progress { UploadRing(progress: progress) }
                     else if !importing.isEmpty {
@@ -186,39 +182,36 @@ struct AnnouncementBell: View {
                         }
                     }
                 }
-                .overlay(alignment: .topTrailing) {
-                    // 10.02 / 06：未读时铃铛右上角橙点，外圈一道侧栏底色把它和铃铛分开
+                .overlay(alignment: .topLeading) {
                     if let dot {
-                        Circle().fill(dot).frame(width: 8, height: 8)
-                            .overlay(Circle().stroke(WorkspaceSidebar.background, lineWidth: 1.5)).padding(3)
+                        Circle().fill(dot).frame(width: 7, height: 7).background(Circle().fill(surface).padding(-1.5)).offset(x: 17, y: 4)
                     }
                 }
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hover = $0 }
+        }.buttonStyle(TitleIconStyle(open: open))
             .help("通知").accessibilityLabel(label(bell))
-            // 10.02：通知弹层从铃铛下方展开
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                NoticeCenterList(pick: { ids, index in open = false; center.detail = (ids, index) },
+            .anchoredPanel(isPresented: $open, placement: .below, width: 372) { room in
+                NoticeCenterList(maxHeight: room,
+                                 pick: { ids, index in open = false; center.detail = (ids, index) },
                                  pickMessage: { message in open = false; openMessage(message) },
                                  leave: { open = false })
             }
-            .onChange(of: open) { _, now in if !now { uploads.markSeen() } }
-            .onChange(of: uploads.revealed) { _, _ in
-                guard !open else { return }
-                open = true; uploads.opened()
-                Task { await center.refresh(api: session.api, force: true); center.viewList(api: session.api) }
-            }
             // 05.1：第一次后台上传时在铃铛下方提示一句，点「知道了」或打开铃铛后不再出现
-            .background {
-                Color.clear.popover(isPresented: Binding(get: { uploads.hint && !open }, set: { if !$0 { uploads.dismissHint() } }), arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("录音在后台上传，进度在铃铛这里").font(V3.sans(13.5, weight: .medium)).foregroundStyle(V3.txt)
-                        Text("可以先去做别的。关掉 App 会中断，之后选回同一个文件就能接着传。").font(V3.sans(12.5)).foregroundStyle(V3.sub)
-                            .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                        Button("知道了") { uploads.dismissHint() }.buttonStyle(.plain).font(V3.sans(12.5)).foregroundStyle(V3.blue)
-                    }.padding(.horizontal, 16).padding(.vertical, 14).frame(width: 276, alignment: .leading)
-                }
+            .anchoredPanel(isPresented: Binding(get: { uploads.hint && !open }, set: { if !$0 { uploads.dismissHint() } }), placement: .below, width: 276) { _ in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("录音在后台上传，进度在铃铛这里").font(V3.sans(13.5, weight: .medium)).foregroundStyle(V3.txt)
+                    Text("可以先去做别的。关掉 App 会中断，之后选回同一个文件就能接着传。").font(V3.sans(12.5)).foregroundStyle(V3.sub)
+                        .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                    Button("知道了") { uploads.dismissHint() }.buttonStyle(.plain).font(V3.sans(12.5, weight: .medium)).foregroundStyle(V3.link)
+                }.padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
             }
+            .onChange(of: open) { _, now in if !now { uploads.markSeen() } }
+            .onChange(of: uploads.revealed) { _, _ in if !open { show() } }
+    }
+
+    private func show() {
+        open = true
+        uploads.opened()
+        Task { await center.refresh(api: session.api, force: true); center.viewList(api: session.api) }
     }
 
     private func label(_ bell: UploadBellState) -> String {
@@ -236,166 +229,8 @@ struct AnnouncementBell: View {
     }
 }
 
-/// 列表里的一条：公告或站内消息，按时间混排。
-private enum NoticeEntry: Identifiable {
-    case announcement(Announcement), message(InboxMessage)
-    var id: String {
-        switch self {
-        case .announcement(let item): item.id
-        case .message(let item): AnnouncementCenter.messageKey(item.id)
-        }
-    }
-    var at: Date? {
-        switch self {
-        case .announcement(let item): item.publishedAt
-        case .message(let item): item.createdAt
-        }
-    }
-}
-
-/// 通知浮层（12 页 04 · 通知中心 21.1 / 21.2）：360 宽，头部「通知」17 衬线 + 「N 条未读」；公告与站内消息按时间从新到旧
-/// 排成一列，不分组、无分隔线、悬停不加底色，只把右上角时间换成 × 删除。
-private struct NoticeCenterList: View {
-    @Environment(SessionStore.self) private var session
-    @Environment(AnnouncementCenter.self) private var center
-    let pick: ([String], Int) -> Void
-    let pickMessage: (InboxMessage) -> Void
-    let leave: () -> Void
-    @Environment(BackgroundUploads.self) private var uploads
-    @Environment(RecordImports.self) private var imports
-
-    var body: some View {
-        let list = (center.items.map(NoticeEntry.announcement) + center.messages.map(NoticeEntry.message))
-            .sorted { ($0.at ?? .distantPast) > ($1.at ?? .distantPast) }
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("通知").font(V3.serif(17)).foregroundStyle(V3.txt)
-                let fresh = list.filter { center.freshIDs.contains($0.id) }.count
-                let working = imports.items.filter(\.working).count
-                if let summary = uploads.bell.summary ?? (working > 0 ? "\(working) 场正在处理" : nil) { Text(summary).font(V3.sans(11.5)).foregroundStyle(V3Skeleton.faint) }
-                else if fresh > 0 { Text("\(fresh) 条未读").font(V3.sans(11.5)).foregroundStyle(V3Skeleton.faint) }
-            }.frame(height: 24).padding(.horizontal, 24).padding(.top, 20)
-            // 05.2–05.4：正在上传的每个文件一行进度，下面是传完、失败和中断的条目，再往下才是公告与消息
-            // Web 顺序：导入面试记录的进度与失败在最上面，再是上传
-            RecordImportRows()
-            UploadRows(leave: leave)
-            if list.isEmpty && (!uploads.items.isEmpty || !imports.items.isEmpty) {
-                Color.clear.frame(height: 8)
-            } else if list.isEmpty {
-                switch center.status {
-                case .ready, .error:
-                    VStack(spacing: 8) {
-                        Text(center.status == .error ? "通知暂时无法读取" : "暂时没有通知").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt)
-                        Text(center.status == .error ? "稍后再打开试试" : "模拟面试出报告、面试前的提醒和产品更新，都会出现在这里。")
-                            .font(V3.sans(12.5)).foregroundStyle(V3Skeleton.faint).lineSpacing(5).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    }.frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 28)
-                default:
-                    // 15 页 03「加载中 · 公告列表」：三条占位，标题与时间一行、摘要一行
-                    VStack(alignment: .leading, spacing: 26) {
-                        ForEach(0..<3, id: \.self) { _ in
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack { V3Skeleton(width: 190, height: 10); Spacer(); V3Skeleton(width: 72, height: 9) }
-                                V3Skeleton(height: 9)
-                            }
-                        }
-                    }.padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 26)
-                        .accessibilityElement().accessibilityLabel("正在读取通知…")
-                }
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(list) { entry in row(entry) }
-                    }.padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 12)
-                }.frame(maxHeight: min(520, (NSApp.mainWindow?.frame.height ?? 900) - 120)).fixedSize(horizontal: false, vertical: true)
-            }
-        }.frame(width: 360)
-    }
-
-    @ViewBuilder private func row(_ entry: NoticeEntry) -> some View {
-        let fresh = center.freshIDs.contains(entry.id)
-        switch entry {
-        case .announcement(let item):
-            NoticeCenterRow(fresh: fresh, important: item.important, title: item.title, time: NoticeCenterRow.time(item.publishedAt),
-                            summary: item.summary, category: item.categoryLabel, tone: V3Skeleton.faint, action: "查看全文", arrow: false,
-                            open: { let ids = center.items.map(\.id); pick(ids, ids.firstIndex(of: item.id) ?? 0) },
-                            remove: { center.removeAnnouncement(item.id, api: session.api) })
-        case .message(let item):
-            let tone = item.tone == "blue" ? V3.blue : item.tone == "orange" ? Color(hex: 0xC46C26) : V3Skeleton.faint
-            NoticeCenterRow(fresh: fresh, important: false, title: item.title, time: NoticeCenterRow.time(item.createdAt),
-                            summary: item.body, category: item.categoryLabel, tone: tone, action: item.action, arrow: true,
-                            open: { pickMessage(item) },
-                            remove: { center.removeMessage(item.id, api: session.api) })
-        }
-    }
-}
-
-/// 通知条目（12 页 04 · Notification/Item 90:4532）：未读蓝点 + 14 中粗标题、右上「月 日 时:分」；两行 13 摘要；
-/// 底部左侧分类、右侧蓝色动作文字（公告「查看全文」，消息「查看报告 →」「去准备 →」等）。整条可点；
-/// 悬停或键盘聚焦时右上角时间换成 ×，点 × 删除这一条，不加底色。
-private struct NoticeCenterRow: View {
-    let fresh: Bool
-    let important: Bool
-    let title: String
-    let time: String
-    let summary: String
-    let category: String
-    let tone: Color
-    let action: String?
-    let arrow: Bool
-    let open: () -> Void
-    let remove: () -> Void
-    /// 未读点颜色：上传失败或中断的条目是橙点（Web `.ann-item-dot.is-warn`）。
-    var dot: Color = V3.blue
-    @State private var hover = false
-    @State private var closeHover = false
-
-    var body: some View {
-        Button(action: open) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if fresh { Circle().fill(dot).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }.accessibilityLabel("新") }
-                    if important { NoticeImportantChip() }
-                    Text(title).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(time).font(V3.sans(11)).foregroundStyle(V3Skeleton.faint).fixedSize().opacity(hover ? 0 : 1)
-                }.frame(height: 20)
-                Text(summary).font(V3.sans(13)).foregroundStyle(V3.sub).lineLimit(2).lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
-                HStack {
-                    Text(category).font(V3.sans(11, weight: .medium)).foregroundStyle(tone)
-                    Spacer()
-                    if let action {
-                        HStack(spacing: 3) {
-                            Text(action).font(V3.sans(12))
-                            if arrow { Image(systemName: "arrow.right").font(.system(size: 10, weight: .medium)) }
-                        }.foregroundStyle(V3.blue)
-                    }
-                }.frame(height: 16).padding(.top, 5)
-            }.padding(.vertical, 6.5).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .overlay(alignment: .topTrailing) {
-                if hover {
-                    Button(action: remove) {
-                        Image(systemName: "xmark").font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(closeHover ? V3.txt : V3Skeleton.faint).frame(width: 21, height: 21).contentShape(Rectangle())
-                    }.buttonStyle(.plain).onHover { closeHover = $0 }
-                        .help("删除这条通知").accessibilityLabel("删除这条通知").padding(.top, 9)
-                }
-            }
-            .onHover { hover = $0 }
-            .accessibilityAction(named: "删除这条通知", remove)
-    }
-    /// 「11 月 13 日 14:32」；不是今年的再加年份。
-    static func time(_ date: Date?) -> String {
-        guard let date else { return "" }
-        let c = Beijing.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-        let core = String(format: "%d 月 %d 日 %02d:%02d", c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0)
-        return c.year == Beijing.calendar.component(.year, from: Date()) ? core : "\(c.year ?? 0) 年 " + core
-    }
-}
-
 /// 「重要」标签（Web `.ann-chip-important`）：浅橙底、橙字。
-private struct NoticeImportantChip: View {
+struct NoticeImportantChip: View {
     var body: some View {
         Text("重要").font(V3.sans(12, weight: .medium)).foregroundStyle(Color(hex: 0xB86014))
             .padding(.horizontal, 7).frame(height: 20).background(Color(hex: 0xFDECDF), in: RoundedRectangle(cornerRadius: 5))
@@ -444,7 +279,7 @@ struct AnnouncementDetailSheet: View {
                 }.padding(.leading, 40).padding(.trailing, 32).padding(.top, 16).padding(.bottom, 20)
                     .overlay(alignment: .top) { Rectangle().fill(Color(hex: 0xF1F1EF)).frame(height: 1) }
             }
-            .frame(width: 680, height: min(440, max(300, (NSApp.mainWindow?.frame.height ?? 900) - 32)))
+            .modalFrame(width: 680, height: 440)
             .background { Button("") { center.detail = nil }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         } else {
             Color.clear.frame(width: 1, height: 1).onAppear { center.detail = nil }
@@ -485,132 +320,3 @@ struct UploadRing: View {
         }.frame(width: 25, height: 25).accessibilityHidden(true).allowsHitTesting(false)
     }
 }
-
-/// 铃铛浮层最上面的导入面试记录（Web `RecordImportRows`）：正在导入的每场一行估算进度，下面是没导入完的（橙点、需要处理、可重试的带「重试 →」）。
-private struct RecordImportRows: View {
-    @Environment(RecordImports.self) private var imports
-
-    var body: some View {
-        let working = imports.items.filter(\.working)
-        let failed = imports.items.filter { !$0.working }
-        if !imports.items.isEmpty {
-            TimelineView(.periodic(from: .now, by: 2)) { context in
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(working) { item in runningRow(item, now: context.date) }
-                    if !failed.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(failed) { item in
-                                NoticeCenterRow(fresh: true, important: false, title: item.failedTitle, time: RecordImport.ago(item.since, now: context.date),
-                                                summary: item.error ?? "", category: "需要处理", tone: Color(hex: 0xC46C26), action: item.retryable ? "重试" : nil, arrow: true,
-                                                open: { if item.retryable { imports.retry(item.id) } }, remove: { imports.dismiss(item.id) },
-                                                dot: NoticeUploadPalette.warn)
-                            }
-                        }.padding(.top, 4).padding(.bottom, 6)
-                            .overlay(alignment: .bottom) { Rectangle().fill(NoticeUploadPalette.line).frame(height: 1) }
-                    }
-                }
-            }.padding(.horizontal, 24).padding(.top, 6)
-        }
-    }
-
-    /// 「正在导入「公司」面试记录」，3pt 估算进度条，灰字是这一步在做什么。
-    private func runningRow(_ item: RecordImport, now: Date) -> some View {
-        let value = Int(item.progress(now: now) * 100)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(item.runningTitle).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.middle).frame(height: 21)
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(NoticeUploadPalette.line)
-                    Capsule().fill(V3.blue).frame(width: proxy.size.width * CGFloat(value) / 100)
-                        .animation(.easeOut(duration: 0.3), value: value)
-                }
-            }.frame(height: 3)
-                .accessibilityElement().accessibilityLabel("\(item.company)面试记录导入进度（估算）").accessibilityValue("\(value)%")
-            Text(item.stepText).font(V3.sans(12)).foregroundStyle(V3Skeleton.faint).lineLimit(1)
-        }.padding(.top, 10).padding(.bottom, 16)
-            .overlay(alignment: .bottom) { Rectangle().fill(NoticeUploadPalette.line).frame(height: 1) }
-    }
-}
-
-/// 铃铛浮层最上面的上传部分（Web `UploadRows`）：正在上传的每个文件一行进度，下面是传完、失败和中断的条目。
-private struct UploadRows: View {
-    @Environment(BackgroundUploads.self) private var uploads
-    @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
-    let leave: () -> Void
-    @State private var mismatch: Set<String> = []
-
-    var body: some View {
-        let running = uploads.items.filter(\.running)
-        let results = uploads.items.filter { !$0.running }
-        if !uploads.items.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                if !running.isEmpty {
-                    TimelineView(.periodic(from: .now, by: 2)) { context in
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(running) { item in runningRow(item, now: context.date) }
-                        }
-                    }
-                }
-                if !results.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(results) { item in resultRow(item) }
-                    }.padding(.top, 4).padding(.bottom, 6)
-                        .overlay(alignment: .bottom) { Rectangle().fill(NoticeUploadPalette.line).frame(height: 1) }
-                }
-            }.padding(.horizontal, 24).padding(.top, 6)
-        }
-    }
-
-    /// 05.2：「正在上传 文件名」+ 右侧「取消」，3pt 进度条，灰字「已传 15% · 约 3 分钟 · 可以先去做别的」。
-    private func runningRow(_ item: BackgroundUpload, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(item.runningTitle).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                Button("取消") { uploads.dismiss(item.id) }.buttonStyle(.plain).font(V3.sans(12)).foregroundStyle(V3.sub)
-                    .accessibilityLabel("取消上传 \(item.fileName)")
-            }.frame(height: 21)
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(NoticeUploadPalette.line)
-                    Capsule().fill(V3.blue).frame(width: proxy.size.width * CGFloat(item.percent) / 100)
-                        .animation(.easeOut(duration: 0.3), value: item.percent)
-                }
-            }.frame(height: 3)
-                .accessibilityElement().accessibilityLabel("\(item.fileName) 上传进度").accessibilityValue("\(item.percent)%")
-            Text(item.runningMeta(now: now)).font(V3.sans(12)).foregroundStyle(V3Skeleton.faint).lineLimit(1)
-        }.padding(.top, 10).padding(.bottom, 16)
-            .overlay(alignment: .bottom) { Rectangle().fill(NoticeUploadPalette.line).frame(height: 1) }
-    }
-
-    /// 05.3 / 05.4：传完（蓝点、处理结果、查看 →）、没传完（橙点、需要处理、重试 →）、中断（橙点、需要处理、选择文件 →）。
-    private func resultRow(_ item: BackgroundUpload) -> some View {
-        let done = item.status == .done
-        return NoticeCenterRow(fresh: !item.seen, important: false, title: item.resultTitle, time: "刚刚",
-                               summary: item.resultBody(mismatch: mismatch.contains(item.id)), category: item.resultCategory,
-                               tone: done ? V3.blue : Color(hex: 0xC46C26), action: item.resultAction, arrow: true,
-                               open: { open(item) }, remove: { uploads.dismiss(item.id) },
-                               dot: done ? V3.blue : NoticeUploadPalette.warn)
-    }
-
-    private func open(_ item: BackgroundUpload) {
-        switch item.status {
-        case .done:
-            // Web `navigateTo(careerMaterialsPath(applicationId, sessionId))`：去这场面试的资料页
-            uploads.dismiss(item.id); leave()
-            if !item.applicationID.isEmpty { router?.jump(.materials(application: item.applicationID, session: item.sessionID)) }
-        case .interrupted:
-            let panel = NSOpenPanel()
-            panel.allowsMultipleSelection = false; panel.canChooseDirectories = false
-            panel.message = "选回 \(item.fileName)，从断点接着传"
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            Task {
-                let same = await uploads.resume(item.id, file: url)
-                if same { mismatch.remove(item.id) } else { mismatch.insert(item.id) }
-            }
-        default:
-            if item.retryable { uploads.retry(item.id) }
-        }
-    }
-}
-

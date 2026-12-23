@@ -154,7 +154,7 @@ struct V3SkeletonMockHome: View {
                     V3Skeleton(width: 168, height: 13)
                     Spacer(minLength: 0)
                     HStack(spacing: 28) { V3Skeleton(width: 78, height: 12); V3Skeleton(width: 92, height: 12) }
-                }.frame(height: 24).padding(.top, 38)
+                }.frame(height: 24).padding(.top, 52)
                 VStack(spacing: 0) {
                     V3Skeleton(width: 150, height: 12).frame(height: 20)
                     V3Skeleton(width: 520, height: 28, radius: 6).frame(height: 44).padding(.top, 14)

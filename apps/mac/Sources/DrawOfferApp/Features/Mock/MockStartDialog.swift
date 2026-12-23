@@ -401,6 +401,7 @@ struct MockBackCrumb: View {
 
 /// 在模拟面试首页、复盘报告里就地打开首页那张知识图谱（Web `KnowledgeGraphLayer`）：盖住整块内容区，点「收起」或 Esc 回到原页面。
 struct MockKnowledgeGraphLayer: View {
+    @Environment(\.titleRowTaken) private var taken
     @Environment(SessionStore.self) private var session
     let close: () -> Void
     @State private var graph: HomeGraph?
@@ -411,7 +412,7 @@ struct MockKnowledgeGraphLayer: View {
     var body: some View {
         Group {
             if let graph, graph.points > 0 {
-                HomeGraphExpandedView(graph: graph, stage: stage, compact: false, chatKey: nil, collapse: close, chat: nil).padding(24)
+                HomeGraphExpandedView(graph: graph, stage: stage, compact: false, chatKey: nil, collapse: close, chat: nil).padding([.horizontal, .bottom], 24).padding(.top, taken ? MainWindowSize.titleRow : 24)
             } else {
                 ZStack(alignment: .topTrailing) {
                     VStack(spacing: 12) {
@@ -429,7 +430,7 @@ struct MockKnowledgeGraphLayer: View {
                         HStack(spacing: 4) { Text("收起"); Image(systemName: "xmark").font(.system(size: 11)) }.contentShape(Rectangle())
                     }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.txt).padding(.top, 34).padding(.trailing, 32)
                 }
-                .background(Color(hex: 0xFAFAF8), in: RoundedRectangle(cornerRadius: 16)).padding(24)
+                .background(Color(hex: 0xFAFAF8), in: RoundedRectangle(cornerRadius: 16)).padding([.horizontal, .bottom], 24).padding(.top, taken ? MainWindowSize.titleRow : 24)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

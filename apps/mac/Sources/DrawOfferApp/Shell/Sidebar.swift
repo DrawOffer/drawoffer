@@ -2,9 +2,9 @@ import AppKit
 import DrawOfferCore
 import SwiftUI
 
-/// 工作区侧栏，按 macOS 设计稿第 17 页「macOS 独立风格」（Figma NuYmNOz50Af48mtAaj1kZA 105:578，2026-11-16）：
-/// 不放 logo；顶行是红绿灯 + 侧栏开关、右侧铃铛；图标导航；「最近对话」右侧「新对话」入口（02B·01 方案 A）；
-/// 底部账户行（头像、名字 · 会员档位、上下箭头）上方一条细线。
+/// 工作区侧栏，按 macOS 设计稿第 17 页 03「外壳与小窗口优化」方案 A（Figma NuYmNOz50Af48mtAaj1kZA 315:22，2026-12-23）：
+/// 不放 logo；顶行 52 高，红绿灯、侧栏开关、铃铛同一中线；图标导航；「最近对话」右侧「新对话」入口（02B·01 方案 A）；
+/// 底部账户行两行字（名字、会员档位），上方不画线。
 struct WorkspaceSidebar: View {
     @Environment(SessionStore.self) private var session
     @Binding var selection: WorkspaceSection?
@@ -33,12 +33,12 @@ struct WorkspaceSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 顶行 32 高，开关和铃铛与红绿灯同一水平中线（y=16）；左 88 起是侧栏开关，右侧只有铃铛
+            // 顶行 52 高，开关和铃铛与红绿灯同一水平中线（y=26）；左 88 起是侧栏开关，右侧铃铛与导航行右边对齐
             HStack(spacing: 0) {
                 SidebarToggleButton(action: toggleSidebar).padding(.leading, 88)
                 Spacer()
-                AnnouncementBell().padding(.trailing, 12)
-            }.frame(height: 32).padding(.top, 0).padding(.bottom, 24)
+                AnnouncementBell(surface: Self.background).padding(.trailing, 8)
+            }.frame(height: MainWindowSize.titleRow).background(Self.background).titleRowAbove()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -48,11 +48,10 @@ struct WorkspaceSidebar: View {
                         group("pin")
                         group("recent")
                     }
-                }.padding(.horizontal, 8)
+                }.padding(.horizontal, 8).padding(.top, 4)
             }.scrollIndicators(.never)
             Spacer(minLength: 8)
-            Rectangle().fill(.black.opacity(0.07)).frame(height: 1)
-            userEntry.padding(.horizontal, 8).padding(.vertical, 8)
+            userEntry.padding(.horizontal, 8).padding(.bottom, 8)
         }
         .frame(width: Self.width)
         .background(Self.background)
@@ -66,14 +65,14 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    /// 导航行：224×32、圆角 8；图标 17 在左 10，文字 14 在左 38；选中 7% 黑底、文字 Medium。
+    /// 导航行：224×32、圆角 8；图标 17 在左 10，文字 14 在左 38；选中 7% 黑底、图标和文字都是墨色、文字 Medium，没选中的浅一档。
     private func navRow(_ section: WorkspaceSection) -> some View {
         let active = selection == section && (section != .home || activeChatID == nil)
         return Button { selection = section } label: {
             HStack(spacing: 11) {
                 SideIconView(icon: section.sidebarIcon)
-                    .foregroundStyle(Color(hex: 0x55554F))
-                Text(section.title).font(.system(size: 14, weight: active ? .medium : .regular)).foregroundStyle(Color(hex: 0x1D1D1B))
+                    .foregroundStyle(active ? V3.txt : V3.fnt)
+                Text(section.title).font(.system(size: 14, weight: active ? .medium : .regular)).foregroundStyle(active ? V3.txt : Color(hex: 0x33332F))
                 Spacer(minLength: 0)
             }.padding(.leading, 10).frame(height: 32).contentShape(Rectangle())
         }.buttonStyle(SideRowStyle(active: active)).accessibilityAddTraits(active ? .isSelected : [])
@@ -99,7 +98,7 @@ struct WorkspaceSidebar: View {
                         }
                         if key == "recent" && items.count > 5 {
                             Button(showAll ? "收起" : "查看全部") { showAll.toggle() }
-                                .buttonStyle(.plain).font(.system(size: 14)).foregroundStyle(Color(hex: 0x8A8A82))
+                                .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(V3.fnt)
                                 .padding(.leading, 10).frame(height: 28)
                         }
                     }
@@ -108,7 +107,7 @@ struct WorkspaceSidebar: View {
         }
     }
 
-    /// 分组标题：12 号 #8a8a82，左 10、上 20、下 6；「最近对话」可折叠，右侧常显「新对话」（笔图标 + 文字）。
+    /// 分组标题：12 号 #6c6c65，左 10、上 22、下 6；「最近对话」可折叠，右侧常显「新对话」（笔图标 + Medium 字，深一档）。
     private func groupHeader(_ key: String, label: String) -> some View {
         let isCollapsed = collapsed.contains(key)
         let toggle = { if isCollapsed { collapsed.remove(key) } else { collapsed.insert(key) } }
@@ -124,34 +123,37 @@ struct WorkspaceSidebar: View {
                 Button(action: newChat) {
                     HStack(spacing: 4) {
                         SideIconView(icon: .pen)
-                        Text("新对话")
+                        Text("新对话").fontWeight(.medium)
                     }.padding(.horizontal, 6).frame(height: 20).contentShape(Rectangle())
                 }.buttonStyle(SideIconStyle()).help("新建对话")
             }
-        }.font(.system(size: 12)).foregroundStyle(Color(hex: 0x8A8A82))
-            .padding(.leading, 10).padding(.trailing, 4).padding(.top, 20).padding(.bottom, 6)
+        }.font(.system(size: 12)).foregroundStyle(V3.fnt)
+            .padding(.leading, 10).padding(.trailing, 4).padding(.top, 22).padding(.bottom, 6)
     }
 
     private func muted(_ text: String) -> some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(Color(hex: 0x8A8A82)).padding(.horizontal, 10).padding(.vertical, 4)
+        Text(text).font(.system(size: 12)).foregroundStyle(V3.fnt).padding(.horizontal, 10).padding(.vertical, 4)
     }
 
-    /// 账户行：头像 24、名字 14、「· 档位」13 灰、右侧上下箭头；点开个人菜单。
+    /// 账户行：48 高、圆角 10；头像 30，名字 13.5 Medium，下面一行档位 12，右侧上下箭头；点开账户菜单。
     @ViewBuilder private var userEntry: some View {
         if let user {
+            let name = user.nickname.isEmpty ? (user.email ?? "我") : user.nickname
             Button { userMenu.toggle() } label: {
-                HStack(spacing: 8) {
-                    UserAvatar(user: user, size: 24)
-                    Text(user.nickname.isEmpty ? (user.email ?? "我") : user.nickname).font(.system(size: 14)).foregroundStyle(V3.txt).lineLimit(1)
-                    if let tier { Text("· \(tier)").font(.system(size: 13)).foregroundStyle(Color(hex: 0x8A8A82)).lineLimit(1).fixedSize() }
+                HStack(spacing: 10) {
+                    UserAvatar(user: user, size: 30)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 19)
+                        if let tier { Text(tier).font(.system(size: 12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 16) }
+                    }
                     Spacer(minLength: 0)
-                    SideIconView(icon: .updown).foregroundStyle(Color(hex: 0x8A8A82))
-                }.padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
-                    .background(selection == .account || userHover ? .black.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    SideIconView(icon: .updown).foregroundStyle(V3.fnt)
+                }.padding(.horizontal, 8).frame(height: 48).contentShape(Rectangle())
+                    .background(userMenu ? .black.opacity(0.07) : selection == .account || userHover ? .black.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 10))
                     .onHover { userHover = $0 }
-            }.buttonStyle(.plain).accessibilityLabel("打开个人菜单，当前账号：\(user.nickname.isEmpty ? (user.email ?? "我") : user.nickname)")
-                .popover(isPresented: $userMenu, arrowEdge: .top) {
-                    UserMenu(user: user, openPlans: { userMenu = false; openPlans() },
+            }.buttonStyle(.plain).accessibilityLabel("打开个人菜单，当前账号：\(name)")
+                .anchoredPanel(isPresented: $userMenu, placement: .above, width: 224) { _ in
+                    UserMenu(openPlans: { userMenu = false; openPlans() },
                              openAccount: { userMenu = false; selection = .account },
                              openCareerProfile: { userMenu = false; openCareerProfile() },
                              close: { userMenu = false })
@@ -165,9 +167,21 @@ struct SidebarToggleButton: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            SideIconView(icon: .side).foregroundStyle(Color(hex: 0x55554F)).frame(width: 28, height: 28).contentShape(Rectangle())
-        }.buttonStyle(SideIconStyle()).help("显示或隐藏侧栏").accessibilityLabel("显示或隐藏侧栏")
+            SideIconView(icon: .side, size: 16, line: 1.5)
+        }.buttonStyle(TitleIconStyle()).help("显示或隐藏侧栏").accessibilityLabel("显示或隐藏侧栏")
             .keyboardShortcut("s", modifiers: [.command, .control])
+    }
+}
+
+/// 顶行的图标钮（侧栏开关、铃铛）：28 方块、圆角 8；悬停 5% 黑底，按下或展开时 7%。
+struct TitleIconStyle: ButtonStyle {
+    var open = false
+    func makeBody(configuration: Configuration) -> some View {
+        HoverRegion { hovering in
+            configuration.label.foregroundStyle(V3.sub).frame(width: 28, height: 28)
+                .background(.black.opacity(open || configuration.isPressed ? 0.07 : hovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }
     }
 }
 
@@ -230,7 +244,7 @@ private struct SessionRow: View {
                     .onExitCommand { draft = title; renaming = false }
                     .onChange(of: draft) { if draft.count > 120 { draft = String(draft.prefix(120)) } }
                     .onChange(of: focused) { if !focused && renaming { save() } }
-                Text("Enter 保存 · Esc 取消").font(.system(size: 12)).foregroundStyle(Color(hex: 0x8A8A82)).padding(.leading, 10).padding(.top, 2).padding(.bottom, 3)
+                Text("Enter 保存 · Esc 取消").font(.system(size: 12)).foregroundStyle(V3.fnt).padding(.leading, 10).padding(.top, 2).padding(.bottom, 3)
             }.onAppear { focused = true }
         } else {
             // 第 17 页对话行：224×32、14px 黑字、左 10 右 36 留给 ⋯；悬停 4% 黑、当前 7% 黑。
@@ -249,7 +263,7 @@ private struct SessionRow: View {
                     .opacity(hovering ? 1 : 0.001).accessibilityLabel("\(title) 的更多操作")
             }
             .frame(width: 224, height: 32)
-            .foregroundStyle(Color(hex: 0x1D1D1B))
+            .foregroundStyle(active ? V3.txt : Color(hex: 0x33332F))
             .background(active ? .black.opacity(0.07) : (hovering ? .black.opacity(0.04) : .clear), in: RoundedRectangle(cornerRadius: 8))
             .onHover { hovering = $0 }
             .contextMenu { rowActions }
@@ -287,10 +301,10 @@ private struct SessionRow: View {
     }
 }
 
-/// 个人菜单，对齐 Web `SidebarUserMenu`：头像、名称、会员档位，我的额度（积分）、个人设置与退出登录。
+/// 账户菜单（17 页 03 · A3）：我的额度（剩余积分）、求职画像、个人设置与退出登录。头像和名字就在下面那一行，这里不再重复。
+/// 菜单项 34 高、圆角 8、图标 16、文字 14；右侧积分 13，用完时红色。
 private struct UserMenu: View {
     @Environment(SessionStore.self) private var session
-    let user: User
     let openPlans: () -> Void
     let openAccount: () -> Void
     let openCareerProfile: () -> Void
@@ -298,30 +312,20 @@ private struct UserMenu: View {
     @State private var summary: BillingSummary?
     @State private var loggingOut = false
 
-    /// Web `.bill-user-menu`：288 宽、圆角 12、内边距 8；头部 8/8/16 带下边线，名称 16/500，档位 12 靠右；菜单项 40 高、14/500、16 号图标。
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                UserAvatar(user: user, size: 36)
-                Text(user.nickname.isEmpty ? (user.email ?? "我") : user.nickname).font(.system(size: 16, weight: .medium)).foregroundStyle(V3.txt)
-                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
-                if let summary { Text(summary.tierLabel).font(.system(size: 12)).foregroundStyle(V3.sub).fixedSize() }
-            }
-            .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 16)
-            // 03.01 稿：头部与菜单项之间没有分隔线
-            .padding(.bottom, 4).accessibilityElement(children: .combine)
             item("我的额度", symbol: "gauge.with.dots.needle.33percent", trailing: summary.map { "\($0.availableText) 积分" } ?? "—",
                  warn: summary?.exhausted == true, action: openPlans)
             item("求职画像", symbol: "person", action: openCareerProfile)
             item("个人设置", symbol: "gearshape", action: openAccount)
-            Rectangle().fill(V3.line).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 6)
+            Rectangle().fill(V3.line).frame(height: 1).padding(.vertical, 5).padding(.horizontal, 10)
             item(loggingOut ? "正在退出…" : "退出登录", symbol: "rectangle.portrait.and.arrow.right") {
                 guard !loggingOut else { return }
                 loggingOut = true
                 close()
                 Task { await session.signOut() }
             }.disabled(loggingOut)
-        }.padding(8).frame(width: 288)
+        }.padding(6)
             .task {
                 if let result = try? await session.api.careerRequest(path: "/api/billing/summary", method: "GET", query: [:], body: nil) {
                     summary = BillingSummary(json: result)
@@ -329,23 +333,23 @@ private struct UserMenu: View {
             }
     }
 
-    /// `.v3-menu-item`：最小 40 高、内边距 8/10、间距 10、14/500；右侧积分用 sub 色，用完时红色。
     private func item(_ title: String, symbol: String, trailing: String? = nil, warn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 13)).frame(width: 16, height: 16)
-                Text(title).frame(maxWidth: .infinity, alignment: .leading)
-                if let trailing { Text(trailing).foregroundStyle(warn ? V3.red : V3.sub) }
-            }.font(.system(size: 14, weight: .medium)).foregroundStyle(V3.txt).padding(.horizontal, 10).frame(minHeight: 40).contentShape(Rectangle())
-        }.buttonStyle(MenuRowStyle())
+                Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(V3.sub).frame(width: 16, height: 16)
+                Text(title).font(.system(size: 14)).foregroundStyle(V3.txt).frame(maxWidth: .infinity, alignment: .leading)
+                if let trailing { Text(trailing).font(.system(size: 13)).foregroundStyle(warn ? V3.red : V3.fnt).fixedSize() }
+            }.padding(.horizontal, 10).frame(height: 34).contentShape(Rectangle())
+        }.buttonStyle(MenuRowStyle(corner: 8))
     }
 }
 
 struct MenuRowStyle: ButtonStyle {
+    var corner: CGFloat = 6
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed || hovering ? V3.field : .clear, in: RoundedRectangle(cornerRadius: 6))  // `.v3-menu-item:hover`
+            .background(configuration.isPressed || hovering ? V3.field : .clear, in: RoundedRectangle(cornerRadius: corner))  // `.v3-menu-item:hover`
             .onHover { hovering = $0 }
     }
 }
@@ -379,11 +383,11 @@ struct UserAvatar: View {
     }
 }
 
-/// 侧栏小图标钮：悬停 5% 黑底、文字转深。
+/// 侧栏里的小文字钮（新对话）：平时深灰，悬停 5% 黑底、文字转墨色。
 struct SideIconStyle: ButtonStyle {
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(hovering ? Color(hex: 0x1D1D1B) : Color(hex: 0x8A8A82))
+        configuration.label.foregroundStyle(hovering ? V3.txt : V3.sub)
             .background(hovering ? .black.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 6))
             .onHover { hovering = $0 }
     }

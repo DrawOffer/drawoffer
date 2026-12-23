@@ -48,11 +48,13 @@ enum SideIcon {
 struct SideIconView: View {
     let icon: SideIcon
     var size: CGFloat? = nil
+    /// 线宽；不给就按画板比例缩放
+    var line: CGFloat? = nil
 
     var body: some View {
         let side = size ?? icon.box
         SideIconShape(icon: icon)
-            .stroke(style: StrokeStyle(lineWidth: icon.lineWidth * side / icon.box, lineCap: .round, lineJoin: .round))
+            .stroke(style: StrokeStyle(lineWidth: line ?? icon.lineWidth * side / icon.box, lineCap: .round, lineJoin: .round))
             .frame(width: side, height: side)
     }
 }

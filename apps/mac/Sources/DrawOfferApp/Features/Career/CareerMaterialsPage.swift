@@ -70,7 +70,7 @@ struct CareerMaterialsPage: View {
                             ForEach(rounds) { station in group(station).id(station.id) }
                         }.padding(.top, 48)
                     }
-                    .padding(.horizontal, max(gutter, 40)).padding(.top, 40).padding(.bottom, 96)
+                    .padding(.horizontal, max(gutter, 40)).pageTop(40).padding(.bottom, 96)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onAppear {

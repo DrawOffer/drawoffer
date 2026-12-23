@@ -5,6 +5,7 @@ import SwiftUI
 /// Web 已换成带时间轴的知识图谱页（`MapHome` 的 page 形态），那一页单独同步，先用现有的展开图谱。
 struct HomeGraphScreen: View {
     @Environment(SessionStore.self) private var session
+    @Environment(\.titleRowTaken) private var taken
     let graph: HomeGraph
     /// 先打开的技术或知识点；图上没有它时进总览
     let focus: String?
@@ -36,7 +37,7 @@ struct HomeGraphScreen: View {
             HomeGraphExpandedView(graph: graph, stage: stage, compact: chat != nil, chatKey: chat?.key, collapse: close,
                                   chat: { topic in withAnimation(.timingCurve(0.2, 0.9, 0.25, 1, duration: 0.4)) { chat = topic } },
                                   focus: HomeDigestGraph.focus(focus, in: graph.nodes))
-                .padding(.leading, 24).padding(.vertical, 24).padding(.trailing, chat == nil ? 24 : 16)
+                .padding(.leading, 24).padding(.top, taken ? MainWindowSize.titleRow : 24).padding(.bottom, 24).padding(.trailing, chat == nil ? 24 : 16)
                 .coachTarget(coach.open && graph.sources.mocks <= 1, label: "长期记忆引导", message: "这是你的长期记忆。简历、面试和岗位里的东西\n都连在这里，每练一场都会更新。",
                              actions: [CoachAction(label: "知道了")], padding: 0, corner: 16) { coach.dismiss() }
             if let chat {

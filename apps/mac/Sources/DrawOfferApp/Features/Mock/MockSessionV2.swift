@@ -161,8 +161,6 @@ struct MockClosingStage: View {
     /// K2（Figma 02A · 61:3079）：这是第一场——报告会出现在首页，结束页就把人带回首页（Web `readMockProgress().first`）
     @State private var firstMock = false
 
-    private static let statX: [CGFloat] = [380, 684, 988]
-
     var body: some View {
         let failed = detail.text("status") == "evaluation_failed"
         let abandoned = detail.text("status") == "abandoned"
@@ -196,14 +194,15 @@ struct MockClosingStage: View {
                 MockCenterLine(text: "用时 \(MockSession.mmss(finished.timeIntervalSince(started)))", top: 216)
                 MockCenterLine(text: "面试结束，辛苦了", top: 244, size: 46, line: 64, color: MockPalette.ink, serif: true)
                 MockCenterLine(text: firstMock ? "面试官在整理你的第一份报告，约 1 分钟。" : "面试官在把笔记整理成评估报告，约 1 分钟。", top: 318, size: 15, line: 26, color: MockPalette.sub)
-                MockLiveVoiceprint(tone: .rest).offset(x: 234, y: 370)
-                ForEach(Array([(mains, "主问题"), (follows, "次追问"), (points, "条要点")].enumerated()), id: \.offset) { index, item in
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(verbatim: "\(item.0)").font(V3.serif(28)).foregroundStyle(MockPalette.ink)
-                        Text(verbatim: item.1).font(V3.sans(13)).foregroundStyle(MockPalette.fnt)
+                MockLiveVoiceprint(tone: .rest).mockBand(top: 370)
+                HStack(spacing: 104) {
+                    ForEach(Array([(mains, "主问题"), (follows, "次追问"), (points, "条要点")].enumerated()), id: \.offset) { _, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Text(verbatim: "\(item.0)").font(V3.serif(28)).foregroundStyle(MockPalette.ink)
+                            Text(verbatim: item.1).font(V3.sans(13)).foregroundStyle(MockPalette.fnt)
+                        }.frame(width: 200, height: 38)
                     }
-                    .frame(width: 200, height: 38).offset(x: Self.statX[index] - 100, y: 488)
-                }
+                }.mockBand(top: 488)
                 MockSessionFoot(goal: nil) {
                     Text(firstMock ? "报告好了会出现在首页。" : "报告好了会出现在模拟面试首页。").font(V3.sans(13)).foregroundStyle(MockPalette.fnt)
                 } right: {
@@ -334,18 +333,18 @@ struct MockTextSession: View {
                 result + (part.marked ? Text(verbatim: part.text).foregroundColor(MockPalette.ink).underline(true, color: MockPalette.blue) : Text(verbatim: part.text).foregroundColor(MockPalette.mute))
             }
             .font(V3.sans(17)).lineHeight(17, 30).lineLimit(4)
-            .frame(width: 892, alignment: .topLeading).offset(x: 234, y: 404)
+            .mockBand(top: MockSessionLayout.answerTop, width: .wide, alignment: .topLeading)
         }
     }
 
-    /// 无框写字区（左 234、顶 404、900 × 300）：语音输入时说的话接在后面，还没确认的字浅灰。
+    /// 无框写字区（最宽 900，从题目下面到底部一行上方）：语音输入时说的话接在后面，还没确认的字浅灰。
     @ViewBuilder private var writeArea: some View {
         if listening {
             ScrollView {
                 (Text(verbatim: draft).foregroundColor(MockPalette.ink) + Text(verbatim: voiceInput.partial).foregroundColor(MockPalette.faint))
                     .font(V3.sans(17)).lineHeight(17, 30).frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .defaultScrollAnchor(.bottom).frame(width: 900, height: 300).offset(x: 234, y: 404)
+            .defaultScrollAnchor(.bottom).mockAnswerArea()
         } else {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $draft)
@@ -360,7 +359,7 @@ struct MockTextSession: View {
                     Text("写下你的回答").font(V3.sans(17)).foregroundStyle(MockPalette.faint).padding(.leading, 5).allowsHitTesting(false)
                 }
             }
-            .frame(width: 900, height: 300).offset(x: 234, y: 404)
+            .mockAnswerArea()
         }
     }
 

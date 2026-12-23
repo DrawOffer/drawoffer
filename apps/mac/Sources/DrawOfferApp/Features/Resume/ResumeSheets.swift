@@ -485,7 +485,7 @@ struct ResumeImportSheet: View {
                         Text("拖入简历文件，或点击选择").font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).frame(height: 16).offset(y: 120)
                         Text("支持 Markdown、DOCX、PDF，最大 10 MB").font(V3.sans(11)).foregroundStyle(V3.fnt).frame(height: 13).offset(y: 144)
                     }
-                    .frame(maxWidth: .infinity).frame(height: 182)
+                    .frame(maxWidth: .infinity).frame(height: 182, alignment: .top)
                     .background { V3DotStage(height: nil) { EmptyView() }.opacity(targeted ? 0.85 : 1) }
                     .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(targeted ? Color(hex: 0xDCDCD8) : Color(hex: 0xE9E9E5), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                     .contentShape(Rectangle())

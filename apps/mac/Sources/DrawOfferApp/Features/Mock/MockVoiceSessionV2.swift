@@ -106,7 +106,7 @@ struct MockVoiceSession: View {
                 MockCenterLine(text: phase == .closing ? "面试结束" : MockSessionText.eyebrow(local, shownQuestion), top: 175)
                 MockBigQuestion(text: questionText, shown: phase == .asking && shown < spoken.count ? shown : .max)
                 MockLiveVoiceprint(tone: talking ? .interviewer : phase == .listening ? .you : phase == .submitting ? .rest : .flat, values: history)
-                    .offset(x: 234, y: 373)
+                    .mockBand(top: 373)
                 HStack(spacing: 12) {
                     Text(verbatim: status.0).foregroundStyle(status.1 ? MockPalette.orange : MockPalette.sub)
                     if audioFailed && phase == .asking {
@@ -114,15 +114,15 @@ struct MockVoiceSession: View {
                         Button("重试声音") { replay() }.buttonStyle(MockLinkStyle(blue: true, size: 14))
                     }
                 }
-                .font(V3.sans(14)).frame(width: 1120, height: 22).offset(x: 124, y: 499)
+                .font(V3.sans(14)).lineLimit(1).frame(height: 22).mockBand(top: 499, width: .column)
                 if !subtitle.isEmpty {
                     let tail = String(subtitle.suffix(48))
                     Text(verbatim: tail).font(V3.sans(17)).foregroundStyle(phase == .listening && !recorder.partial.isEmpty ? MockPalette.faint : MockPalette.ink)
-                        .lineLimit(1).truncationMode(.head).frame(width: 900, height: 28).offset(x: 234, y: 527)
+                        .lineLimit(1).truncationMode(.head).frame(height: 28).mockBand(top: 527, width: .wide)
                 }
                 actions(speaking: speaking, intro: intro)
                 if let note {
-                    MockCenterLine(text: note.0, top: 696, color: note.1 ? MockPalette.orange : MockPalette.mute)
+                    Text(verbatim: note.0).font(V3.sans(13)).foregroundStyle(note.1 ? MockPalette.orange : MockPalette.fnt).lineLimit(1).frame(height: 20).mockBandAboveFoot(top: 696)
                 }
                 MockSessionFoot(goal: local.text("practice_goal")) { MockAnswerFeedback(feedback: feedback, notes: noted) }
             }
@@ -144,16 +144,15 @@ struct MockVoiceSession: View {
     @ViewBuilder private func actions(speaking: Bool, intro: Bool) -> some View {
         Group {
             if phase == .asking && question != nil && !intro {
-                Button("打断并作答") { beginAnswer() }.buttonStyle(MockBorderedPillStyle()).offset(y: 547)
+                Button("打断并作答") { beginAnswer() }.buttonStyle(MockBorderedPillStyle()).mockBand(top: 547)
             } else if phase == .listening && speaking {
-                Button("说完了") { stopAndSubmit() }.buttonStyle(MockPillStyle()).offset(y: 577)
+                Button("说完了") { stopAndSubmit() }.buttonStyle(MockPillStyle()).mockBand(top: 577)
             } else if phase == .unclear {
-                Button("重新回答") { beginAnswer() }.buttonStyle(MockPillStyle()).offset(y: 543)
+                Button("重新回答") { beginAnswer() }.buttonStyle(MockPillStyle()).mockBand(top: 543)
             } else if phase == .submitFailed {
-                Button(recognized != nil ? "重新提交" : "重新生成") { if let recognized { submit(recognized) } else { regenerate() } }.buttonStyle(MockPillStyle()).offset(y: 577)
+                Button(recognized != nil ? "重新提交" : "重新生成") { if let recognized { submit(recognized) } else { regenerate() } }.buttonStyle(MockPillStyle()).mockBand(top: 577)
             }
         }
-        .frame(width: MockFull.width)
     }
 
     // MARK: 流程

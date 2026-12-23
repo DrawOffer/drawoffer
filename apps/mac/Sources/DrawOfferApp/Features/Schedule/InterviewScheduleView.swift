@@ -105,7 +105,7 @@ struct InterviewScheduleView: View {
             }
         }
         .centeredSheet(item: $action) { value in
-            ScheduleSessionForm(action: value, interviews: interviews, api: session.api, completed: { action = nil; refresh = UUID() }, close: { action = nil }).frame(width: 560, height: 560)
+            ScheduleSessionForm(action: value, interviews: interviews, api: session.api, completed: { action = nil; refresh = UUID() }, close: { action = nil }).modalFrame(width: 560, height: 560)
         }
         .centeredSheet(item: $detail) { item in
             ScheduleDetailDialog(interview: item, canReschedule: canReschedule(item), api: session.api, close: { detail = nil },
@@ -128,7 +128,7 @@ struct InterviewScheduleView: View {
                                    completed: { message in recordAction = nil; refresh = UUID(); if let message { notice = .partial(message) } })
             } else {
                 CareerForm(action: item, applications: applications, api: session.api, completed: { recordAction = nil; refresh = UUID() }, close: { recordAction = nil })
-                    .frame(width: 880, height: 780)
+                    .modalFrame(width: 880, height: 780)
             }
         }
     }

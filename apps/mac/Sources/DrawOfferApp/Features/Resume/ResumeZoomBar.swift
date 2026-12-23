@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 14.1 画布缩放（Web `.wbs-zoom`）：右下角 30 高白底胶囊，#d6d4cc 细边、圆角 14；− 百分比 +，点百分比回到 100%。
 struct ResumeZoomBar: View {
+    static let width: CGFloat = 110
     let zoom: Double
     let range: ClosedRange<Double>
     let set: (Double) -> Void
