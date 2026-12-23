@@ -52,7 +52,7 @@ struct CareerReviewReportView: View {
                     else if !text.isEmpty && !session.text("review_summary").isEmpty { banner(session.text("review_summary")) }
                 }
             }
-            .padding(.top, 35).padding(.bottom, 64).frame(maxWidth: 860).padding(.horizontal, 32)
+            .pageTop(35).padding(.bottom, 64).frame(maxWidth: 860).padding(.horizontal, 32)
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .foregroundStyle(CareerPalette.text).font(LibraryTypography.sans(13))

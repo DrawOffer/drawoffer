@@ -51,7 +51,7 @@ struct PlansSheet: View {
             if let card { content(card) } else { stateView }
         }
         .padding(.horizontal, 33).padding(.top, 43).padding(.bottom, 36)
-        .frame(width: 900, height: sheetHeight, alignment: .topLeading)
+        .modalFrame(width: 900, height: sheetHeight, alignment: .topLeading)
         .overlay { qrLayer }
         .task(id: retry) { await load() }
         .task(id: opened?.ticket ?? "") { await poll() }
@@ -144,10 +144,12 @@ struct PlansSheet: View {
             Spacer(minLength: 12)
             explainLink
         }.frame(height: 16).padding(.top, 13)
-        HStack(alignment: .top, spacing: 17) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in planCard(item) }
-        }.frame(height: isPack ? 423 : 466).padding(.top, 32)
-        Spacer(minLength: 0)
+        // 窗口矮时只有方案卡这一段滚动，标题、标签和付款那一行一直在
+        ScrollView(.vertical) {
+            HStack(alignment: .top, spacing: 17) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in planCard(item) }
+            }.frame(height: isPack ? 423 : 466).padding(1)
+        }.scrollBounceBehavior(.basedOnSize).padding(-1).padding(.top, 32).frame(maxHeight: .infinity, alignment: .top)
         if let selected, let action = selected["action"], action != .null { checkout(card, selected, action) }
     }
 
@@ -564,22 +566,22 @@ private struct InvitePanel: View {
         let rewards = mine["rewards"]?.items ?? []
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .top, spacing: 17) {
-                coupon(mine).frame(width: 400)
+                coupon(mine).frame(minWidth: 392, maxWidth: 400)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("好友每开通一次会员，你得到现金返现").font(V3.sans(13, weight: .medium)).foregroundStyle(Color(hex: 0x1B1B19)).frame(height: 16)
                     HStack(spacing: 0) {
                         ForEach(Array(rewards.enumerated()), id: \.offset) { index, row in
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(row.text("title")).font(V3.sans(12)).foregroundStyle(Color(hex: 0x62625D)).frame(height: 14)
-                                Text(row.text("reward")).font(.system(size: 26, weight: .semibold)).foregroundStyle(V3.txt).frame(height: 31)
-                                Text("好友付 \(row.text("price"))").font(V3.sans(11.5)).foregroundStyle(Color(hex: 0x9A9A94)).frame(height: 14).padding(.top, 2)
-                            }.padding(.leading, index > 0 ? 17 : 0).frame(width: index > 0 ? 128.3 : 111.4, alignment: .leading)
+                                Text(row.text("reward")).font(.system(size: 26, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(V3.txt).frame(height: 31)
+                                Text("好友付 \(row.text("price"))").font(V3.sans(11.5)).lineLimit(1).minimumScaleFactor(0.85).foregroundStyle(Color(hex: 0x9A9A94)).frame(height: 14).padding(.top, 2)
+                            }.padding(.leading, index > 0 ? 14 : 0).frame(maxWidth: index > 0 ? 128.3 : 111.4, alignment: .leading)
                                 .overlay(alignment: .leading) { if index > 0 { Rectangle().fill(Color(hex: 0xECECE8)).frame(width: 1) } }
                         }
                     }.padding(.top, 22)
                     Spacer(minLength: 10)
-                    Text("返现按好友实际付款计算，核实后用微信或支付宝转给你").font(V3.sans(11.5)).foregroundStyle(Color(hex: 0x9A9A94)).frame(height: 14)
-                }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 21).frame(maxWidth: .infinity, alignment: .leading).frame(height: 183)
+                    Text("返现按好友实际付款计算，核实后用微信或支付宝转给你").font(V3.sans(11.5)).foregroundStyle(Color(hex: 0x9A9A94)).fixedSize(horizontal: false, vertical: true)
+                }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 21).frame(maxWidth: .infinity, alignment: .leading).frame(height: 183)
                     .overlay(RoundedRectangle(cornerRadius: 15.5).stroke(Color(hex: 0xECECE8)))
             }
             ledger(mine, rewards).frame(maxHeight: .infinity, alignment: .top)
@@ -605,8 +607,8 @@ private struct InvitePanel: View {
                     Button(copied == "code" ? "已复制" : "复制邀请码") { copy("code", mine) }
                         .buttonStyle(.borderedProminent).tint(Color(hex: 0x1B1B19)).controlSize(.large).buttonBorderShape(.roundedRectangle(radius: 8)).font(V3.sans(12.5, weight: .medium))
                     Button(copied == "text" ? "已复制" : "复制邀请文案") { copy("text", mine) }.buttonStyle(AccountInviteButtonStyle())
-                }.padding(.top, 17)
-            }.padding(.leading, 24).padding(.trailing, 16).frame(maxWidth: .infinity, alignment: .leading)
+                }.lineLimit(1).padding(.top, 17)
+            }.padding(.leading, 20).padding(.trailing, 12).frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(height: 184).background(Color(hex: 0xF6F3EC))
         .mask {
@@ -633,16 +635,7 @@ private struct InvitePanel: View {
             }.frame(minHeight: 22)
             HStack(spacing: 12) {
                 Text("领取返现").font(V3.sans(12.5, weight: .medium)).foregroundStyle(Color(hex: 0x1B1B19))
-                HStack(spacing: 10) {
-                    ForEach(Array(["截图这份记录", "添加客服微信并发送截图", "核实后用微信或支付宝转给你"].enumerated()), id: \.offset) { index, step in
-                        if index > 0 { Text("→").foregroundStyle(Color(hex: 0x9A9A94)) }
-                        HStack(spacing: 6) {
-                            Text("\(index + 1)").font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color(hex: 0x1B1B19)).frame(width: 17, height: 17)
-                                .background(.white, in: Circle()).overlay(Circle().stroke(Color(hex: 0xDCDCD6)))
-                            Text(step).foregroundStyle(Color(hex: 0x62625D))
-                        }
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                ViewThatFits(in: .horizontal) { payoutSteps(gap: 10); payoutSteps(gap: 5) }.frame(maxWidth: .infinity, alignment: .leading)
                 Button("查看客服微信") { qrOpen = true }.buttonStyle(AccountInviteButtonStyle(height: 25, size: 12))
             }.font(V3.sans(12.5)).padding(.leading, 14).padding(.trailing, 8).frame(height: 38).background(Color(hex: 0xF6F6F3), in: RoundedRectangle(cornerRadius: 10))
             if records.isEmpty {
@@ -674,6 +667,19 @@ private struct InvitePanel: View {
             }
         }.frame(maxHeight: .infinity, alignment: .top).padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 8)
             .overlay(RoundedRectangle(cornerRadius: 15.5).stroke(Color(hex: 0xECECE8)))
+    }
+
+    private func payoutSteps(gap: CGFloat) -> some View {
+        HStack(spacing: gap) {
+            ForEach(Array(["截图这份记录", "添加客服微信并发送截图", "核实后用微信或支付宝转给你"].enumerated()), id: \.offset) { index, step in
+                if index > 0 { Text("→").foregroundStyle(Color(hex: 0x9A9A94)) }
+                HStack(spacing: gap * 0.6) {
+                    Text("\(index + 1)").font(.system(size: 10.5, weight: .medium)).foregroundStyle(Color(hex: 0x1B1B19)).frame(width: 17, height: 17)
+                        .background(.white, in: Circle()).overlay(Circle().stroke(Color(hex: 0xDCDCD6)))
+                    Text(step).foregroundStyle(Color(hex: 0x62625D)).lineLimit(1)
+                }
+            }
+        }
     }
 
     private func stat(_ label: String, _ value: String, zero: Bool) -> some View {

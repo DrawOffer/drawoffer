@@ -145,11 +145,11 @@ struct JobPoolCompany: View {
     /// 类型 tab（下划线）与右侧清除筛选、城市、排序。
     private var resultBar: some View {
         HStack(alignment: .bottom, spacing: 12) {
-            PoolTabs(items: tabs, selection: query.type) { query.type = $0 }
+            PoolTabs(items: tabs, selection: query.type) { query.type = $0 }.layoutPriority(1)
             Spacer(minLength: 0)
             HStack(spacing: 16) {
                 if query.filtered {
-                    Button("清除筛选", action: clear).buttonStyle(.plain).font(V3.sans(12.5, weight: .medium)).foregroundStyle(V3.sub)
+                    Button("清除筛选", action: clear).buttonStyle(.plain).font(V3.sans(12.5, weight: .medium)).foregroundStyle(V3.sub).lineLimit(1).fixedSize()
                 }
                 PoolMenu(label: "城市", value: query.city.isEmpty ? "城市" : query.city,
                          options: [("", "全部城市")] + cityOptions.map { ($0, $0) }) { query.city = $0 }

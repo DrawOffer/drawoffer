@@ -63,6 +63,23 @@ public struct InboxMessage: Identifiable, Equatable, Sendable {
     }
 }
 
+/// 通知面板里一条的时间与分组：今天的写几点几分，更早的写几月几日；都按北京时间。
+public enum NoticeTime {
+    public static func isToday(_ date: Date?, now: Date = Date()) -> Bool {
+        guard let date else { return false }
+        return Beijing.calendar.isDate(date, inSameDayAs: now)
+    }
+
+    /// 「09:00」「12 月 10 日」「2025 年 12 月 10 日」；没有时间为空。
+    public static func text(_ date: Date?, now: Date = Date()) -> String {
+        guard let date else { return "" }
+        let parts = Beijing.calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        if isToday(date, now: now) { return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0) }
+        let day = "\(parts.month ?? 0) 月 \(parts.day ?? 0) 日"
+        return parts.year == Beijing.calendar.component(.year, from: now) ? day : "\(parts.year ?? 0) 年 " + day
+    }
+}
+
 /// 反馈页（Web `features/feedback/FeedbackPage.tsx`）：表单状态、校验、请求体与错误文案。
 public struct FeedbackDraft: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {

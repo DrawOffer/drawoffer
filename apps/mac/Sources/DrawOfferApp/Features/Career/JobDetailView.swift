@@ -137,7 +137,8 @@ struct JobDetailView: View {
             facts(job).padding(.top, 10)
             if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).padding(.top, 10) }
             Rectangle().fill(V3.line).frame(height: 1).padding(.top, 22)
-            if width >= 760 {
+            // 侧栏在时内容区最窄 839，两边各留 40
+            if width >= 750 {
                 HStack(alignment: .top, spacing: 0) {
                     descriptionColumn(job).frame(width: min(520, width - 340), alignment: .topLeading)
                     Spacer(minLength: 40)
@@ -649,7 +650,7 @@ private struct JobFieldsSheet: View {
                 Button("取消", action: close).buttonStyle(CareerActionStyle()).disabled(busy).keyboardShortcut(.cancelAction)
                 Button(busy ? "保存中…" : "保存", action: submit).buttonStyle(CareerActionStyle(kind: .primary)).disabled(busy)
             }.padding(24)
-        }.frame(width: 640, height: 720)
+        }.modalFrame(width: 640, height: 720)
             .onAppear {
                 var initial: [String: String] = [:]
                 for key in ["job_title", "company_name", "description"] + JobDescriptionFields.optionalText { initial[key] = job.text(key) }

@@ -1,33 +1,60 @@
-import Foundation
 import DrawOfferCore
 import SwiftUI
 
-/// 模拟面试的画布（Web `v2/DesignStage.tsx`）：面试设置、面试中各页按设计稿坐标排版，外层 `MockStage` 整体等比缩放。
 enum MI {
     static let ink = Color(hex: 0x1D1D1B)
 }
 
-/// 按设计尺寸排版、整体等比缩放并居中（Web `DesignStage`）。
-struct MockStage<Content: View>: View {
-    let width: CGFloat
-    let height: CGFloat
-    @ViewBuilder var content: () -> Content
-    var body: some View {
-        GeometryReader { geometry in
-            let scale = min(geometry.size.width / width, geometry.size.height / height, 1) // 只缩不放，放大会把字拉糊
-            content().frame(width: width, height: height, alignment: .topLeading)
-                .scaleEffect(scale, anchor: .center)
-                .frame(width: geometry.size.width, height: geometry.size.height)
-        }
-        .background(.white)
+/// 面试中全屏画面的排版：`MockSessionFrame` 按窗口实际大小算好放进环境，里面各部件照稿内纵坐标摆，字号不缩放。
+private struct MockLayoutKey: EnvironmentKey { static let defaultValue = MockSessionLayout.design }
+
+extension EnvironmentValues {
+    var mockLayout: MockSessionLayout {
+        get { self[MockLayoutKey.self] }
+        set { self[MockLayoutKey.self] = newValue }
+    }
+}
+
+/// 横向居中的一条能有多宽。
+enum MockBandWidth { case hug, column, wide }
+
+private struct MockBand: ViewModifier {
+    @Environment(\.mockLayout) private var layout
+    let top: CGFloat
+    let width: MockBandWidth
+    let alignment: Alignment
+    let aboveFoot: Bool
+    func body(content: Content) -> some View {
+        let own: CGFloat? = width == .hug ? nil : width == .column ? layout.column : layout.wide
+        content.frame(width: own, alignment: alignment).frame(width: layout.width).offset(y: aboveFoot ? layout.aboveFoot(top) : layout.y(top))
+    }
+}
+
+private struct MockSpot: ViewModifier {
+    @Environment(\.mockLayout) private var layout
+    let dx: CGFloat
+    let top: CGFloat
+    func body(content: Content) -> some View { content.offset(x: layout.center + dx, y: layout.y(top)) }
+}
+
+private struct MockAnswerArea: ViewModifier {
+    @Environment(\.mockLayout) private var layout
+    func body(content: Content) -> some View {
+        content.frame(height: layout.answerHeight).mockBand(top: MockSessionLayout.answerTop, width: .wide)
     }
 }
 
 extension View {
-    /// 把视图钉在设计坐标上：`x` 是左边、中心或右边（按 `align`），`top` 是行框顶。
-    func pin(_ x: CGFloat, _ top: CGFloat, align: HorizontalAlignment = .leading) -> some View {
-        fixedSize()
-            .frame(width: 0, alignment: Alignment(horizontal: align == .center ? .center : align == .trailing ? .trailing : .leading, vertical: .top))
-            .offset(x: x, y: top)
+    /// 横向居中，顶在稿内纵坐标 `top`。
+    func mockBand(top: CGFloat, width: MockBandWidth = .hug, alignment: Alignment = .center) -> some View {
+        modifier(MockBand(top: top, width: width, alignment: alignment, aboveFoot: false))
     }
+    /// 同上，窗口矮时不压到底部一行。
+    func mockBandAboveFoot(top: CGFloat, width: MockBandWidth = .column) -> some View {
+        modifier(MockBand(top: top, width: width, alignment: .center, aboveFoot: true))
+    }
+    /// 左上角在窗口中线左右 `dx` 处。
+    func mockSpot(dx: CGFloat, top: CGFloat) -> some View { modifier(MockSpot(dx: dx, top: top)) }
+    /// 写字区：从题目下面一直到底部一行上方。
+    func mockAnswerArea() -> some View { modifier(MockAnswerArea()) }
 }

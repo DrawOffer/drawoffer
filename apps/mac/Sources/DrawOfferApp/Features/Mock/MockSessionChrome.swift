@@ -4,29 +4,18 @@ import AppKit
 import SwiftUI
 
 /// 面试中全屏画面的共用部件（Figma 09 · 03 开始前 / 05 面试中 / 06 文字面试 / 07 结束；Web `v2/SessionChrome.tsx`）：
-/// 顶行、大字题目、底部一行（这场要练的、这段回答）。面试中只露当前这一题和当前说话的一方，画面固定 1368 × 828，整体等比缩放。
-enum MockFull {
-    static let width: CGFloat = 1368
-    static let height: CGFloat = 828
-    /// Figma 09 的窗口稿 1392 × 852：正文坐标 = 稿内坐标 - 12，顶行（和红绿灯同一行）用负偏移。
-    static let windowWidth: CGFloat = 1392
-    static let windowHeight: CGFloat = 852
-    static let inset: CGFloat = 12
-}
+/// 顶行、大字题目、底部一行（这场要练的、这段回答）。面试中只露当前这一题和当前说话的一方。
 
-/// 场次画面的外框：没有侧栏，白底铺满，按 1392 × 852 的窗口稿等比缩放；正文留 12 的边。
+/// 场次画面的外框：没有侧栏，白底铺满，正文留 12 的边；按窗口实际大小排版（`MockSessionLayout`），不缩放。
 struct MockSessionFrame<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
-        // 等比缩放后贴顶（水平居中）：顶行要和红绿灯同一行，窗口比稿高时多出来的白在底下，不能居中把顶行压下去
         GeometryReader { geometry in
-            let scale = min(geometry.size.width / MockFull.windowWidth, geometry.size.height / MockFull.windowHeight, 1) // 只缩不放，放大会把字拉糊
+            let layout = MockSessionLayout(window: geometry.size)
             ZStack(alignment: .topLeading) { content() }
-                .frame(width: MockFull.width, height: MockFull.height, alignment: .topLeading)
-                .offset(x: MockFull.inset, y: MockFull.inset)
-                .frame(width: MockFull.windowWidth, height: MockFull.windowHeight, alignment: .topLeading)
-                .scaleEffect(scale, anchor: .topLeading)
-                .offset(x: (geometry.size.width - MockFull.windowWidth * scale) / 2)
+                .frame(width: layout.width, height: layout.height, alignment: .topLeading)
+                .environment(\.mockLayout, layout)
+                .offset(x: MockSessionLayout.inset, y: MockSessionLayout.inset)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
         .background(.white)
@@ -100,7 +89,7 @@ enum MockSessionText {
     }
 }
 
-/// `.mi3-center`：1120 宽、居中排的一行（左边 124）。
+/// `.mi3-center`：最宽 1120、居中排的一行。
 struct MockCenterLine: View {
     let text: String
     let top: CGFloat
@@ -110,32 +99,35 @@ struct MockCenterLine: View {
     var serif = false
     var body: some View {
         Text(verbatim: text).font(serif ? V3.serif(size) : V3.sans(size)).foregroundStyle(color).lineHeight(size, line, serif ? .serif : .sans)
-            .multilineTextAlignment(.center).frame(width: 1120).offset(x: 124, y: top)
+            .multilineTextAlignment(.center).mockBand(top: top, width: .column)
     }
 }
 
 /// 顶行（`SessionHead`，Figma 09 · 05：和红绿灯同一行，左边从 x 92 起）：没开始或已结束的页面左边是返回；面试进行中左边是这场是谁，中间计时，右边跳过 / 放弃 / 结束。
 struct MockSessionHead<Right: View>: View {
+    @Environment(\.mockLayout) private var layout
     let detail: JSONValue
     var timer: String? = nil
     var back: (label: String, disabled: Bool, action: () -> Void)? = nil
     @ViewBuilder var right: () -> Right
     var body: some View {
+        // 左边不碰到正中的计时
+        let left = min(480, layout.center - 136)
         ZStack(alignment: .topLeading) {
             if let back {
-                MockBackCrumb(label: back.label, current: MockSessionText.who(detail), disabled: back.disabled, action: back.action).frame(maxWidth: 480, alignment: .leading).offset(x: 80, y: 4)
+                MockBackCrumb(label: back.label, current: MockSessionText.who(detail), disabled: back.disabled, action: back.action).frame(maxWidth: left, alignment: .leading).offset(x: 80, y: 4)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(verbatim: MockSessionText.who(detail)).font(V3.sans(14, weight: .medium)).foregroundStyle(MockPalette.ink).lineLimit(1)
                     Text(verbatim: detail.text("job_title").nonEmptyValue ?? detail.text("target_role")).font(V3.sans(13)).foregroundStyle(MockPalette.fnt).lineLimit(1)
                 }
-                .frame(maxWidth: 480, alignment: .leading).frame(height: 20).offset(x: 80, y: 3)
+                .frame(maxWidth: left, alignment: .leading).frame(height: 20).offset(x: 80, y: 4)
             }
             if let timer {
-                Text(verbatim: timer).font(V3.serif(22)).monospacedDigit().foregroundStyle(MockPalette.ink).frame(width: MockFull.width, height: 30).offset(y: 1.5)
+                Text(verbatim: timer).font(V3.serif(22)).monospacedDigit().foregroundStyle(MockPalette.ink).frame(width: layout.width, height: 30).offset(y: 1.5)
                     .accessibilityLabel("用时 \(timer)")
             }
-            HStack(spacing: 24) { right() }.frame(height: 32).frame(width: MockFull.width - 96, alignment: .trailing).offset(x: 48, y: -2)
+            HStack(spacing: 24) { right() }.frame(height: 32).frame(width: layout.width - 96, alignment: .trailing).offset(x: 48, y: -2)
         }
     }
 }
@@ -146,39 +138,43 @@ extension MockSessionHead where Right == EmptyView {
     }
 }
 
-/// `.mi3-question`：题目固定在两行大字的位置（左 124、顶 203、1120 × 160），长了收小字号；还没「打」出来的字浅灰。
+/// `.mi3-question`：题目固定在两行大字的位置（顶 203、最宽 1120、高 160），长了换小一档字号；还没「打」出来的字浅灰。
 struct MockBigQuestion: View {
+    @Environment(\.mockLayout) private var layout
     let text: String
     var shown = Int.max
     var body: some View {
         let count = text.count
-        let (size, line): (CGFloat, CGFloat) = count <= 48 ? (46, 64) : count <= 93 ? (36, 50) : count <= 160 ? (28, 40) : (22, 32)
+        let (size, line) = layout.question(count: count)
         let typed = String(text.prefix(shown)), rest = shown < count ? String(text.dropFirst(shown)) : ""
         (Text(verbatim: typed).foregroundColor(MockPalette.ink) + Text(verbatim: rest).foregroundColor(MockPalette.faint))
             .font(V3.serif(size)).lineHeight(size, line, .serif).multilineTextAlignment(.center)
-            .frame(width: 1120, height: 160, alignment: .top).clipped().offset(x: 124, y: 203)
+            .frame(width: layout.column, height: 160, alignment: .top).clipped().mockBand(top: 203)
             .accessibilityLabel(text)
     }
 }
 
 /// 底部一行（`SessionFoot`）：顶上一根细线，左边「这场要练的 …」或一句提示，右边操作。
 struct MockSessionFoot<Left: View, Right: View>: View {
+    @Environment(\.mockLayout) private var layout
     var goal: String? = nil
     @ViewBuilder var left: () -> Left
     @ViewBuilder var right: () -> Right
     var body: some View {
         ZStack(alignment: .topLeading) {
             Rectangle().fill(MockPalette.line).frame(height: 1)
-            HStack(spacing: 12) {
-                if Left.self != EmptyView.self { left() } else if let goal = goal?.nonEmptyValue {
-                    Text("这场要练的").foregroundStyle(MockPalette.fnt)
-                    Text(verbatim: goal).fontWeight(.medium).foregroundStyle(MockPalette.ink)
-                }
-            }
-            .font(V3.sans(13)).lineLimit(1).frame(height: 20).offset(y: 25)
-            HStack(spacing: 20) { right() }.frame(height: 38).frame(maxWidth: .infinity, alignment: .trailing).offset(y: 16)
+            // 右边的操作总是完整显示，左边放不下时截短
+            HStack(spacing: 24) {
+                HStack(spacing: 12) {
+                    if Left.self != EmptyView.self { left() } else if let goal = goal?.nonEmptyValue {
+                        Text("这场要练的").foregroundStyle(MockPalette.fnt).fixedSize()
+                        Text(verbatim: goal).fontWeight(.medium).foregroundStyle(MockPalette.ink)
+                    }
+                }.font(V3.sans(13)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 20) { right() }.fixedSize(horizontal: true, vertical: false)
+            }.frame(height: 38).offset(y: 16)
         }
-        .frame(width: MockFull.width - 96, height: 76, alignment: .topLeading).offset(x: 48, y: 740)
+        .frame(width: layout.width - 96, height: 76, alignment: .topLeading).offset(x: 48, y: layout.foot)
     }
 }
 
@@ -280,7 +276,7 @@ struct MockThinkDots: View {
                 }
             }
         }
-        .frame(width: MockFull.width).offset(y: 366).accessibilityHidden(true)
+        .mockBand(top: 366).accessibilityHidden(true)
     }
 }
 

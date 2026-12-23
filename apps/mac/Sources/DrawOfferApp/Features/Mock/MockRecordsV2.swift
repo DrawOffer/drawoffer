@@ -31,7 +31,8 @@ struct MockRecordsV2: View {
     var body: some View {
         let empty = overview.map { MockRecords.kept($0).isEmpty && MockRecords.abandoned($0, filter: "all").isEmpty } ?? false
         GeometryReader { geometry in
-            let barWidth = min(991, geometry.size.width - 160), bodyWidth = min(760, geometry.size.width - 48)
+            // 窄窗口里两段左边对齐：返回那一行不再比卡片缩进更多
+            let bodyWidth = min(760, geometry.size.width - 48), barWidth = max(bodyWidth, min(991, geometry.size.width - 160))
             ScrollView {
                 VStack(spacing: 0) {
                     HStack {
@@ -61,7 +62,7 @@ struct MockRecordsV2: View {
                     }
                     .frame(width: bodyWidth).padding(.top, 20)
                 }
-                .frame(maxWidth: .infinity).padding(.top, 38).padding(.bottom, 56)
+                .frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 56)
             }
         }
         .background(.white)

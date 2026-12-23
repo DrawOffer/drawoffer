@@ -52,6 +52,7 @@ struct NoticeToastItem: Equatable, Identifiable {
 struct NoticeToast: View {
     @Binding var item: NoticeToastItem?
     var perform: (NoticeToastItem.Action) -> Void = { _ in }
+    @Environment(\.titleRowTaken) private var titleRowTaken
     @State private var hover = false
 
     var body: some View {
@@ -96,7 +97,10 @@ struct NoticeToast: View {
                     if !Task.isCancelled, self.item?.id == item.id { withAnimation(.easeOut(duration: 0.18)) { self.item = nil } }
                 }
             }
-        }.animation(.easeOut(duration: 0.18), value: item)
+        }
+        // 侧栏收起时顶行有开关、铃铛和渐隐：提示落到顶行下面
+        .padding(.top, titleRowTaken ? 40 : 0)
+        .animation(.easeOut(duration: 0.18), value: item)
     }
 }
 

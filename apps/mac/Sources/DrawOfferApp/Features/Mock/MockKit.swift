@@ -193,6 +193,7 @@ struct MockLiveVoiceprint: View {
     enum Tone { case interviewer, you, rest, flat }
     let tone: Tone
     var values: [Double] = []
+    @Environment(\.mockLayout) private var layout
     private static let bars = 150, step = 6.0, barW = 3.0, waveH = 100.0, minH = 3.0, maxH = 80.0
 
     private static func envelope(_ index: Int) -> Double { pow(sin(Double.pi * (Double(index) + 0.5) / Double(bars)), 0.6) }
@@ -219,7 +220,7 @@ struct MockLiveVoiceprint: View {
                 canvas(tone == .you ? mic : tone == .rest ? Self.resting : Array(repeating: Self.minH, count: Self.bars))
             }
         }
-        .frame(width: 900, height: Self.waveH).accessibilityHidden(true)
+        .frame(width: 900, height: Self.waveH).frame(width: min(900, layout.wide)).clipped().accessibilityHidden(true)
     }
 
     private var mic: [Double] {

@@ -37,6 +37,7 @@ struct ResumeEditorView: View {
     @State private var canRedo = false
     @State private var zoom = 1.0
     @State private var zoomBadge: Double?
+    @State private var typeCardHeight: CGFloat = 0
     @State private var uploading = false
     /// 右侧工具轨当前打开的面板（Web 大纲 / 模板 / 排版）。
     @State private var panel: String?
@@ -72,10 +73,12 @@ struct ResumeEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let guideFlow {
-                ResumeGuideHead(flow: guideFlow, back: leave)
-                    .padding(.leading, 84).padding(.trailing, 14).frame(height: 32).padding(.bottom, 20).background(Self.canvas)
-            } else { toolbar }
+            Group {
+                if let guideFlow {
+                    ResumeGuideHead(flow: guideFlow, back: leave)
+                        .padding(.leading, 88).padding(.trailing, 14).frame(height: MainWindowSize.titleRow).background(Self.canvas)
+                } else { toolbar }
+            }.titleRowAbove()
             if !importWarnings.isEmpty { importBanner }
             if loading && record == nil { V3Loading("正在读取简历…").frame(maxWidth: .infinity, maxHeight: .infinity).background(Self.canvas) }
             else if record == nil {
@@ -112,7 +115,7 @@ struct ResumeEditorView: View {
 
     /// Figma 03 页 07.0：编辑器整页铺满窗口，#f3f3f0 画布，顶栏与红绿灯同一行、和画布同底。
     static let canvas = Color(hex: 0xF3F3F0)
-    /// 排版卡片（06.2）：顶栏「排版」打开，320 宽白卡贴在纸右边 28、和纸上沿对齐，纸不让开。
+    /// 排版卡片（06.2）：顶栏「排版」打开，320 宽白卡贴在纸右边 28、和纸上沿对齐；窗口够宽时纸不让开。
     private var typeOpen: Bool { panel == "type" }
     private var guideOpen: Bool { guideFlow != nil }
     /// 模板栏（07.1）：顶栏「模板」打开，贴编辑器右边一整列（跟 Web 分区 18 一样，和右上角“模板”按钮同侧），纸往左让开。
@@ -141,19 +144,39 @@ struct ResumeEditorView: View {
         return (column + gap, width - column - 24)
     }
 
+    /// 排版卡片开着时纸右边要让多少：窗口宽时纸不动；窄了先往左挪，再窄就跟着可用宽度缩小，卡片不压在纸上。
+    private func typeInset(width: CGFloat) -> CGFloat {
+        let column = Self.typeGap + 320 + 24
+        return min(column, max(0, Self.paperWidth * zoom + column * 2 - width))
+    }
+
+    /// 排版卡片的左边。纸居中：纸右沿 = (宽 + 纸宽) / 2；放不下时卡片贴右 24，纸往左让（`typeInset`）
+    private func typeCardX(width: CGFloat) -> CGFloat {
+        max(24, min((width + Self.paperWidth * zoom) / 2 + Self.typeGap, width - 320 - 24))
+    }
+
+    /// 缩放条平时在右下角（右 24、下 22）；排版卡片会伸到那里时，让到卡片左边
+    private func zoomBarTrailing(in size: CGSize) -> CGFloat {
+        let corner = 24 + (templateOpen ? Self.railWidth : 0)
+        guard typeOpen else { return corner }
+        let x = typeCardX(width: size.width)
+        let meets = x + 320 + 12 > size.width - corner - ResumeZoomBar.width && Self.paperTop + 8 + typeCardHeight + 12 > size.height - 22 - 30
+        return meets ? size.width - x + 12 : corner
+    }
+
     private var canvasArea: some View {
         GeometryReader { geometry in
             let width = geometry.size.width - (templateOpen ? Self.railWidth : 0)
             let layout = columnLayout(width: width)
+            let typeInset = typeOpen && !guideOpen ? typeInset(width: width) : 0
             ZStack(alignment: .topLeading) {
                 preview.padding(.top, Self.paperTop).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.trailing, (guideOpen ? layout.paperTrailing : 0) + (templateOpen ? Self.railWidth : 0))
-                    .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.22), value: guideOpen || templateOpen)
+                    .padding(.trailing, (guideOpen ? layout.paperTrailing : typeInset) + (templateOpen ? Self.railWidth : 0))
+                    .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.22), value: guideOpen || templateOpen || typeOpen)
                     .overlay(alignment: .topLeading) {
                         if typeOpen && !guideOpen {
-                            // 纸居中：纸右沿 = (宽 + 纸宽) / 2；放不下时贴右 24
-                            let x = min((width + Self.paperWidth * zoom) / 2 + Self.typeGap, width - 320 - 24)
-                            typeCard.offset(x: max(24, x), y: Self.paperTop + 8)
+                            typeCard.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { typeCardHeight = $0 }
+                                .offset(x: typeCardX(width: width), y: Self.paperTop + 8)
                                 .transition(.opacity.combined(with: .offset(y: -4)))
                         }
                     }
@@ -172,13 +195,16 @@ struct ResumeEditorView: View {
                     .transition(.move(edge: .trailing)).accessibilityElement(children: .contain)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay {
             if record != nil, paperSeed != nil, !guideOpen {
-                ResumeZoomBar(zoom: zoom, range: Self.zoomRange) { setZoom($0) }
-                    .coachTarget(canvasCoach.open && panel == nil, label: "编辑器画布引导",
-                                 message: "按住纸外空白处可以拖动，双击回到中间。\n按住 ⌘ 滚动滚轮缩放，或点这里的 − 和 +。",
-                                 actions: [CoachAction(label: "知道了")]) { canvasCoach.dismiss() }
-                    .padding(.trailing, 24 + (templateOpen ? Self.railWidth : 0)).padding(.bottom, 22)
+                GeometryReader { geometry in
+                    ResumeZoomBar(zoom: zoom, range: Self.zoomRange) { setZoom($0) }
+                        .coachTarget(canvasCoach.open && panel == nil, label: "编辑器画布引导",
+                                     message: "按住纸外空白处可以拖动，双击回到中间。\n按住 ⌘ 滚动滚轮缩放，或点这里的 − 和 +。",
+                                     actions: [CoachAction(label: "知道了")]) { canvasCoach.dismiss() }
+                        .padding(.trailing, zoomBarTrailing(in: geometry.size)).padding(.bottom, 22)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
             }
         }
         .overlay(alignment: .top) {
@@ -241,7 +267,7 @@ struct ResumeEditorView: View {
     /// 顶栏（Web DRAWOFFER2-157 I 区 `.wbs-head`，Figma 04 页 5870:2945；Mac 稿 03 页还没有这一版，照 Web）：
     /// 左上只有返回（28×28 圆形，平时透明、悬停浅灰底）；简历名在整个窗口正中、点了直接改名；
     /// 右上“保存”（无边框文字，没改动时置灰，⌘S）+ 最右“⋯”菜单（撤销 / 重做、排版 / 模板、导出 PDF）。
-    /// 窗口是隐藏标题栏，红绿灯中线在顶上 16pt：整行放在顶上 32 高里与红绿灯同一中线，左让出 84，下面留 20 给画布上沿。
+    /// 整行 52 高，与红绿灯同一中线（y=26），左边让出 88。
     private var toolbar: some View {
         ZStack {
             HStack(spacing: 6) {
@@ -257,11 +283,11 @@ struct ResumeEditorView: View {
                     .help("保存到云端（⌘S）")
                 headMenu
             }
-            .padding(.leading, 84).padding(.trailing, 14)
-            // 简历名在整个窗口正中（Web `.wbs-head-title` left:50%，最宽 360），不随左边给红绿灯让出的 84 偏右
+            .padding(.leading, 88).padding(.trailing, 14)
+            // 简历名在整个窗口正中（Web `.wbs-head-title` left:50%，最宽 360），不随左边给红绿灯让出的 88 偏右
             TitleField(title: $title).frame(maxWidth: 360).disabled(saving && panel == "template")
         }
-        .frame(height: 32).padding(.bottom, 20)
+        .frame(height: MainWindowSize.titleRow)
         .background(Self.canvas)
     }
 

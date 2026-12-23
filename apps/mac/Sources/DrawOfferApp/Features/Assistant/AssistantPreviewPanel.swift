@@ -67,6 +67,7 @@ struct ChatPreviewPanel: View {
     /// 求职画像标签读到或保存后的画像与求职意向。
     var profileChanged: (JSONValue, JSONValue) -> Void = { _, _ in }
     @Environment(SessionStore.self) private var session
+    @Environment(\.titleRowTaken) private var titleRowTaken
     @State private var downloading = false
     @State private var downloadError: String?
     @State private var reload = UUID()
@@ -92,8 +93,8 @@ struct ChatPreviewPanel: View {
                                label: fullscreen.wrappedValue ? "恢复面板大小" : "全屏查看") { fullscreen.wrappedValue.toggle() }
                     headerIcon("xmark", label: "关闭预览", action: close).keyboardShortcut(.cancelAction)
                 }.foregroundStyle(V3.sub)
-            }.padding(.leading, 11).padding(.trailing, 8).frame(height: 50)
-            Rectangle().fill(V3.line).frame(height: 1)
+            }.padding(.leading, TitleRow.leading(11, taken: titleRowTaken && fullscreen.wrappedValue)).padding(.trailing, 8).frame(height: 50).background(.white).titleRowAbove()
+            Rectangle().fill(V3.line).frame(height: 1).titleRowAbove()
             Group {
                 if let current {
                     switch current.kind {

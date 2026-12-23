@@ -83,7 +83,7 @@ struct MockPrepTitle: View {
     let text: String
     var body: some View {
         Text(verbatim: text).font(V3.serif(40)).tracking(1).foregroundStyle(MockPalette.ink).lineHeight(40, 56, .serif)
-            .multilineTextAlignment(.center).frame(width: 1120).offset(x: 124, y: 140)
+            .multilineTextAlignment(.center).mockBand(top: 140, width: .column)
     }
 }
 
@@ -133,7 +133,7 @@ struct MockPrepCaption: View {
                 Circle().fill(Color(hex: 0xC9C4BD)).frame(width: 6, height: 6)
                 Text(verbatim: lines.isEmpty ? "" : lines[index]).font(V3.sans(14)).foregroundStyle(MockPalette.sub).lineHeight(14, 22)
             }
-            .frame(width: 1120).offset(x: 124, y: 668)
+            .mockBandAboveFoot(top: 668)
             .opacity(leaving ? 0 : 1).animation(.easeInOut(duration: Self.out), value: leaving)
         }
         .accessibilityHidden(true)
@@ -150,6 +150,7 @@ struct MockPrepCaption: View {
 /// 缩成一个圆飘进轨道慢转，最后「这个方向常考」淡入；读完扫读带慢慢循环。题目一回来，轨道上的圆直接接上名字、简历纸淡出，
 /// 接着逐题演，不再从中间展开。
 struct MockPrepOrbit: View {
+    @Environment(\.mockLayout) private var layout
     let prep: JSONValue?
     let still: Bool
     @State private var start = Date()
@@ -165,21 +166,22 @@ struct MockPrepOrbit: View {
         let shift = fromReading ? max(0, start.timeIntervalSince(readSince ?? start) * 1000) : 0
         Group {
             if prep == nil && still {
-                OrbitFrame(sources: Orbit.readingSources, rounds: [], t: 0, reading: true)
+                OrbitFrame(layout: layout, sources: Orbit.readingSources, rounds: [], t: 0, reading: true)
             } else if prep == nil {
                 TimelineView(.animation) { timeline in
-                    OrbitFrame(sources: Orbit.readingSources, rounds: [], t: max(0, timeline.date.timeIntervalSince(readSince ?? start)) * 1000, reading: true)
+                    OrbitFrame(layout: layout, sources: Orbit.readingSources, rounds: [], t: max(0, timeline.date.timeIntervalSince(readSince ?? start)) * 1000, reading: true)
                 }
             } else if still {
-                OrbitFrame(sources: plan.sources, rounds: plan.rounds, t: end + 1800, reading: false)
+                OrbitFrame(layout: layout, sources: plan.sources, rounds: plan.rounds, t: end + 1800, reading: false)
             } else {
                 TimelineView(.animation) { timeline in
-                    OrbitFrame(sources: plan.sources, rounds: plan.rounds, t: max(0, timeline.date.timeIntervalSince(start)) * 1000, reading: false,
+                    OrbitFrame(layout: layout, sources: plan.sources, rounds: plan.rounds, t: max(0, timeline.date.timeIntervalSince(start)) * 1000, reading: false,
                                fromReading: fromReading, shift: shift)
                 }
             }
         }
-        .frame(width: MockFull.width, height: MockFull.height).clipped().allowsHitTesting(false).accessibilityHidden(true)
+        // 动画仍按稿内坐标画，画布横向居中、随中间一组上下挪，超出窗口的部分裁掉
+        .offset(y: layout.shift).frame(width: layout.width, height: layout.height, alignment: .top).clipped().allowsHitTesting(false).accessibilityHidden(true)
         .onChange(of: key) { start = Date() }
         .onChange(of: "\(prep == nil)-\(still)", initial: true) {
             // 失败后重新准备要从头演读简历，不接上一次的进度
@@ -189,7 +191,7 @@ struct MockPrepOrbit: View {
 }
 
 private enum Orbit {
-    static let cx = 684.0, cy = 426.0, orx = 345.0, ory = 135.0, tau = Double.pi * 2
+    static let cx = 684.0, cy = 426.0, ory = 135.0, tau = Double.pi * 2
     static let open = 2000.0, round = 5600.0
     static let new = Color.white, weak = Color(hex: 0xE05A47), held = Color(hex: 0x7FA98F), picked = Color(hex: 0xEAB34B)
     static func ease(_ v: Double) -> Double { v < 0.5 ? 2 * v * v : 1 - pow(-2 * v + 2, 2) / 2 }
@@ -237,6 +239,7 @@ private struct OrbitPlanet {
 
 /// 动画的一帧：t 为毫秒。与 Web 的 `render(t, reading)` 一一对应。
 private struct OrbitFrame: View {
+    let layout: MockSessionLayout
     let sources: [MockPrep.Source]
     let rounds: [MockPrep.Round]
     let t: Double
@@ -246,6 +249,7 @@ private struct OrbitFrame: View {
     var shift = 0.0
 
     var body: some View {
+        let orx = Double(layout.orbitRadius)
         let count = rounds.count
         let pickEnd = Orbit.open + Double(count) * Orbit.round
         let active = !reading && t >= Orbit.open && t < pickEnd
@@ -272,7 +276,7 @@ private struct OrbitFrame: View {
                 ? Orbit.lerp(rot + Double(i) * Orbit.tau / Double(readingCount), rot + Double(i) * Orbit.tau / Double(sources.count), slide)
                 : rot + Double(i) * Orbit.tau / Double(sources.count)
             var p = OrbitPlanet()
-            p.x = Orbit.cx + Orbit.orx * cos(angle) * open
+            p.x = Orbit.cx + orx * cos(angle) * open
             p.y = Orbit.cy + Orbit.ory * sin(angle) * open
             let depth = (sin(angle) + 1) / 2
             var k = (0.8 + 0.25 * depth) * Orbit.lerp(0.5, 1, open)
@@ -320,7 +324,7 @@ private struct OrbitFrame: View {
 
         ZStack(alignment: .topLeading) {
             Ellipse().stroke(Color(hex: 0xE7E5E0), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
-                .frame(width: Orbit.orx * 2, height: Orbit.ory * 2).position(x: Orbit.cx, y: Orbit.cy)
+                .frame(width: orx * 2, height: Orbit.ory * 2).position(x: Orbit.cx, y: Orbit.cy)
                 .opacity(reading ? 0.6 * Orbit.seg(t, 0, 800) + 0.3 * Orbit.arrive(t, 0) : open * (1 - 0.6 * settle))
             OrbitPlanets(planets: planets.filter { $0.z == 2 })
             OrbitCard(kind: .ghost).rotationEffect(.degrees(-4)).position(x: card.x, y: card.y + 8).opacity(picked >= 3 ? 1 : 0)
@@ -355,7 +359,7 @@ private struct OrbitFrame: View {
                 fly(round, start: start, rt: rt)
             }
         }
-        .frame(width: MockFull.width, height: MockFull.height, alignment: .topLeading)
+        .frame(width: MockSessionLayout.designWidth, height: MockSessionLayout.designHeight, alignment: .topLeading)
     }
 
     /// 依据：浮在这个来源外侧，写着那一行原句和为什么挑它。
@@ -363,7 +367,7 @@ private struct OrbitFrame: View {
         let node = round.node >= 0 && round.node < source.nodes.count ? source.nodes[round.node] : nil
         let text = node?.text ?? round.title
         let right = planet.x >= Orbit.cx
-        let reach = planet.mr + planet.md
+        let reach = planet.mr + planet.md, width = Double(layout.orbitQuoteWidth)
         let fresh = node == nil || node?.state == "new"
         return VStack(alignment: right ? .leading : .trailing, spacing: 4) {
             HStack(alignment: .top, spacing: 6) {
@@ -375,8 +379,8 @@ private struct OrbitFrame: View {
             }
             Text(verbatim: round.why).font(V3.sans(11)).foregroundStyle(Color(hex: 0x6B6863)).lineHeight(11, 16.5).multilineTextAlignment(right ? .leading : .trailing)
         }
-        .frame(width: 230, alignment: right ? .leading : .trailing).fixedSize(horizontal: false, vertical: true)
-        .position(x: right ? planet.x + reach + 22 + 115 : planet.x - reach - 22 - 115, y: planet.y)
+        .frame(width: width, alignment: right ? .leading : .trailing).fixedSize(horizontal: false, vertical: true)
+        .position(x: right ? planet.x + reach + 22 + width / 2 : planet.x - reach - 22 - width / 2, y: planet.y)
     }
 
     /// 那一行伸出小卡（写着考点），沿弧线飞进中间，边飞边长成题卡。
@@ -446,7 +450,7 @@ private struct OrbitPlanets: View {
                            at: CGPoint(x: p.x, y: p.y + p.mr + p.md / 2 + 6), anchor: .top)
             }
         }
-        .frame(width: MockFull.width, height: MockFull.height)
+        .frame(width: MockSessionLayout.designWidth, height: MockSessionLayout.designHeight)
     }
 }
 
@@ -598,9 +602,9 @@ struct MockDeviceCheck: View {
                     sideState("麦克风", micState)
                     if !blocked { devicePicker(mic.deviceName.nonEmptyValue ?? "默认麦克风", label: "选择麦克风", pane: "input") }
                 }
-                .fixedSize().frame(width: 400, alignment: .topTrailing).offset(x: 512 - 400, y: 367)
-                sideDot(micState.0).offset(x: 529, y: 379)
-                sideDot(speakerState.0).offset(x: 829, y: 379)
+                .fixedSize().frame(width: 400, alignment: .topTrailing).mockSpot(dx: -572, top: 367)
+                sideDot(micState.0).mockSpot(dx: -155, top: 379)
+                sideDot(speakerState.0).mockSpot(dx: 145, top: 379)
                 VStack(alignment: .leading, spacing: 6) {
                     sideState("面试官声音", speakerState)
                     HStack(spacing: 10) {
@@ -612,7 +616,7 @@ struct MockDeviceCheck: View {
                         }
                     }
                 }
-                .fixedSize().offset(x: 856, y: 367)
+                .fixedSize().mockSpot(dx: 172, top: 367)
                 center(blocked: blocked, silent: silent, speakerBad: speakerBad, playing: playing, soundOk: soundOk, ready: ready, preparing: preparing, granted: granted)
             }
             MockSessionFoot {
@@ -699,13 +703,13 @@ struct MockDeviceCheck: View {
         }
     }
     private func mainLine(_ text: Text) -> some View {
-        text.foregroundStyle(MockPalette.ink).lineLimit(1).frame(width: 1120, height: 30).offset(x: 124, y: 552)
+        text.foregroundStyle(MockPalette.ink).lineLimit(1).frame(height: 30).mockBand(top: 552, width: .column)
     }
     private func subLine(_ text: Text) -> some View {
-        text.font(V3.sans(13)).foregroundStyle(MockPalette.sub).lineLimit(1).frame(width: 1120, height: 20).offset(x: 124, y: 586)
+        text.font(V3.sans(13)).foregroundStyle(MockPalette.sub).lineLimit(1).frame(height: 20).mockBand(top: 586, width: .column)
     }
     private func act<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content().frame(width: 1120, alignment: .top).offset(x: 124, y: 620)
+        content().mockBand(top: 620)
     }
 
     private func recheck() {
@@ -733,7 +737,7 @@ private struct MockSideLinkStyle: ButtonStyle {
     }
 }
 
-/// 中间的圈（`SoundRing`，圆心 684, 384）。
+/// 中间的圈（`SoundRing`，圆心在窗口中线、稿内 y 384）。
 struct MockSoundRing: View {
     enum Tone { case idle, listen, play, ok, bad }
     let tone: Tone
@@ -775,7 +779,7 @@ struct MockSoundRing: View {
                 Text("✓").font(V3.sans(14, weight: .medium)).foregroundStyle(.white).frame(width: 26, height: 26).background(Circle().fill(Orbit.held)).offset(x: 52, y: -52)
             }
         }
-        .frame(width: 300, height: 300).position(x: 684, y: 384).frame(width: MockFull.width, height: MockFull.height, alignment: .topLeading)
+        .frame(width: 300, height: 300).mockBand(top: 234)
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 }

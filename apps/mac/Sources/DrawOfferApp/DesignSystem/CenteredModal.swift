@@ -50,31 +50,35 @@ private struct ModalPresenter: ViewModifier {
 
 /// 把子视图登记的浮层画在自己正中；登记不再往上传，避免外层宿主重复画。
 private struct ModalHost: ViewModifier {
+    /// 上下至少留多少
+    let margin: CGFloat
     func body(content: Content) -> some View {
         content
             .overlayPreferenceValue(ModalPreferenceKey.self) { entries in
-                ZStack {
+                GeometryReader { window in ZStack {
                     ForEach(entries) { entry in
                         ZStack {
                             // 不加灰色遮罩，但挡住下层的点击（与系统模态一致）
                             Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture {}
                                 .accessibilityHidden(true)
-                            ModalCenterLayout {
-                                if entry.framed { ModalCard { entry.view.modalHost() } }
+                            ModalCenterLayout(margin: margin) {
+                                if entry.framed { ModalCard { ModalScroll(room: window.size.height - margin * 2) { entry.view }.modalHost() } }
                                 else { entry.view.modalHost() }
                             }
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     }
                 }
-                .animation(.easeOut(duration: 0.16), value: entries.map(\.id))
+                .animation(.easeOut(duration: 0.16), value: entries.map(\.id)) }
             }
             .transformPreference(ModalPreferenceKey.self) { $0.removeAll() }
     }
 }
 
-/// 按内容的理想尺寸摆在正中；超过可用空间时收进窗口（四周留 24），内容里的滚动区自己滚。
+/// 按内容的理想尺寸摆在正中；超过可用空间时收进窗口（左右各留 24，上下各留 margin），内容里的滚动区自己滚。
 private struct ModalCenterLayout: Layout {
+    let margin: CGFloat
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
@@ -82,9 +86,36 @@ private struct ModalCenterLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for subview in subviews {
             let ideal = subview.sizeThatFits(.unspecified)
-            let size = CGSize(width: min(ideal.width, max(0, bounds.width - 48)), height: min(ideal.height, max(0, bounds.height - 48)))
+            let size = CGSize(width: min(ideal.width, max(0, bounds.width - 48)), height: min(ideal.height, max(0, bounds.height - margin * 2)))
             subview.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(size))
         }
+    }
+}
+
+/// 弹窗比窗口高时：内容能收矮的（用了 `modalFrame`，里面有自己的滚动区）收到窗口高度，头尾一直看得见；
+/// 收不矮的整张弹窗滚动，不把标题和按钮裁掉。放得下时和没有这一层一样。
+private struct ModalScroll<Content: View>: View {
+    let room: CGFloat
+    @ViewBuilder let content: Content
+    var body: some View {
+        ScrollView(.vertical) { ModalFit(room: max(0, room)) { content } }.scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+private struct ModalFit: Layout {
+    let room: CGFloat
+
+    private func offer(_ proposal: ProposedViewSize, _ subviews: Subviews) -> ProposedViewSize {
+        let ideal = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return ProposedViewSize(width: proposal.width ?? ideal.width, height: min(ideal.height, room))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(offer(proposal, subviews)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: offer(ProposedViewSize(width: bounds.width, height: nil), subviews))
     }
 }
 
@@ -102,8 +133,13 @@ private struct ModalCard<Content: View>: View {
 }
 
 extension View {
-    /// 窗口根部调用一次：本视图里登记的浮层都画在它正中。
-    func modalHost() -> some View { modifier(ModalHost()) }
+    /// 弹窗的设计尺寸：窗口放得下就是这么大，放不下时跟着收小，里面的滚动区自己滚。用在有滚动区的弹窗上，代替写死的 `frame(width:height:)`。
+    func modalFrame(width: CGFloat, height: CGFloat, alignment: Alignment = .center) -> some View {
+        frame(minWidth: 0, idealWidth: width, maxWidth: width, minHeight: 0, idealHeight: height, maxHeight: height, alignment: alignment)
+    }
+
+    /// 窗口根部调用一次：本视图里登记的浮层都画在它正中。窗口这一层上下留 42，再高的弹窗也不压到红绿灯。
+    func modalHost(margin: CGFloat = 24) -> some View { modifier(ModalHost(margin: margin)) }
 
     /// 与 `.sheet(isPresented:onDismiss:content:)` 相同，但画在窗口正中。
     func centeredSheet<Content: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {

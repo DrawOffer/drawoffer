@@ -152,7 +152,7 @@ struct JobsBoardView: View {
                 CareerPluginSheet(api: session.api, close: { action = nil })
             } else {
                 CareerForm(action: item, applications: applications, api: session.api, completed: { action = nil; refreshing = UUID() }, close: { action = nil })
-                    .frame(width: 880, height: 780)
+                    .modalFrame(width: 880, height: 780)
             }
         }
         .onChange(of: openImport.wrappedValue, initial: true) { _, open in
@@ -486,6 +486,9 @@ struct JobsBoardView: View {
     // MARK: List
 
     private func list(_ shown: [CareerApplication]) -> some View {
+        GeometryReader { geometry in list(shown, width: geometry.size.width) }
+    }
+    private func list(_ shown: [CareerApplication], width: CGFloat) -> some View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 if grouped {
@@ -495,23 +498,24 @@ struct JobsBoardView: View {
                         if !items.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 10) { Text(label).font(V3.sans(12, weight: .medium)); Text("\(items.count)").font(V3.sans(12)).foregroundStyle(V3.fnt) }
-                                table(items, showCategory: false)
+                                table(items, showCategory: false, width: width)
                             }
                         }
                     }
-                } else { table(shown, showCategory: true) }
+                } else { table(shown, showCategory: true, width: width) }
             }.padding(.bottom, 24)
         }
     }
-    private func table(_ items: [CareerApplication], showCategory: Bool) -> some View {
-        LazyVStack(spacing: 0) {
-            row(header: true, showCategory: showCategory, cells: ["公司 / 岗位", "求职分类", "当前进度", "最近安排", "投递日期", "更新时间"].map { AnyView(Text($0)) })
+    private func table(_ items: [CareerApplication], showCategory: Bool, width: CGFloat) -> some View {
+        let widths = CareerListColumns.widths(total: width, showCategory: showCategory)
+        return LazyVStack(spacing: 0) {
+            row(header: true, showCategory: showCategory, widths: widths, cells: ["公司 / 岗位", "求职分类", "当前进度", "最近安排", "投递日期", "更新时间"].map { AnyView(Text($0)) })
             ForEach(items) { item in
                 let done = completed(item)
                 let label = CareerBoard.progressLabel(item.raw, completed: done)
                 let next = nextSession(item)
                 Button { selected = item } label: {
-                    row(header: false, showCategory: showCategory, cells: [
+                    row(header: false, showCategory: showCategory, widths: widths, cells: [
                         AnyView(HStack(spacing: 6) { Text(item.company).foregroundStyle(V3.txt).fontWeight(.medium); Text("·").foregroundStyle(V3.fnt); Text(item.title).foregroundStyle(V3.txt).fontWeight(.medium) }.lineLimit(1)),
                         AnyView(V3Chip(label: item.categoryLabel, height: 20, size: 10)),
                         AnyView(Text(label).fontWeight(.medium).foregroundStyle(listTone(CareerBoard.tone(item.raw, completed: done))).lineLimit(1)),
@@ -523,13 +527,13 @@ struct JobsBoardView: View {
             }
         }
     }
-    /// `.career-application-table`：`table-layout: fixed` 等分列；单元格左右 12，首列不留左边距。
-    private func row(header: Bool, showCategory: Bool, cells: [AnyView]) -> some View {
-        HStack(spacing: 0) {
-            ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
-                if index != 1 || showCategory {
-                    cell.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, index == 0 ? 0 : 12).padding(.trailing, 12)
-                }
+    /// `.career-application-table`：列宽见 `CareerListColumns`；单元格左右 12，首列不留左边距。
+    private func row(header: Bool, showCategory: Bool, widths: [CGFloat], cells: [AnyView]) -> some View {
+        let shown = cells.enumerated().filter { $0.offset != 1 || showCategory }.map(\.element)
+        return HStack(spacing: 0) {
+            ForEach(Array(zip(shown, widths).enumerated()), id: \.offset) { index, cell in
+                cell.0.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, index == 0 ? 0 : 12).padding(.trailing, 12)
+                    .frame(width: max(0, cell.1))
             }
         }
         .font(V3.sans(header ? 11 : 12)).foregroundStyle(header ? V3.fnt : V3.sub)
@@ -763,7 +767,7 @@ struct CareerForm: View {
                 }
             }.padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 14)
             HStack(alignment: .top, spacing: 28) {
-                formSummary.frame(width: 272).frame(minHeight: 550)
+                formSummary.frame(minWidth: 232, maxWidth: 272).frame(minHeight: 0, idealHeight: 550)
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if kind == "plugin" {
@@ -860,7 +864,7 @@ struct CareerForm: View {
                     }
                     if let error { Text(error).font(.system(size: 13)).foregroundStyle(.red).textSelection(.enabled) }
                 }.disabled(busy || frozenStage != nil && !staged || frozenSession != nil || frozenOffer != nil)
-            }.frame(width: 516) } .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 32)
+            }.frame(maxWidth: 516).layoutPriority(1) } .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 32)
             Spacer(minLength: 0)
             HStack(spacing: 10) {
                 Text(current != nil && creation ? "岗位已保存；后续步骤可继续重试。" : footerHint).font(V3.sans(11.5)).foregroundStyle(V3.fnt).lineLimit(1)

@@ -99,8 +99,7 @@ struct DrawOfferApp: App {
                     ContentUnavailableView("无法连接服务", systemImage: "network.slash",
                         description: Text(configurationError ?? "配置无效"))
                 }
-            }.frame(minWidth: compact ? MainWindowSize.loginMinimum.width : MainWindowSize.workspaceMinimum.width,
-                    minHeight: compact ? MainWindowSize.loginMinimum.height : MainWindowSize.workspaceMinimum.height)
+            }.frame(minWidth: MainWindowSize.contentMinimum(compact: compact).width, minHeight: MainWindowSize.contentMinimum(compact: compact).height)
                 .background(MainWindowFitter(compact: compact))
                 .onChange(of: session?.phase) { _, phase in
                     switch phase {
@@ -117,7 +116,7 @@ struct DrawOfferApp: App {
                     }
                 }
         }
-        // 单层窗口：隐藏标题栏，红绿灯浮在侧栏 / 编辑器工具栏左上，内容铺到窗口顶边。
+        // 单层窗口：隐藏标题栏，红绿灯浮在侧栏 / 编辑器工具栏左上，内容铺到窗口顶边；顶行 52 高，见 `MainWindowSize.titleRow`。
         .windowStyle(.hiddenTitleBar)
         .defaultSize(MainWindowSize.login)
         .commands {

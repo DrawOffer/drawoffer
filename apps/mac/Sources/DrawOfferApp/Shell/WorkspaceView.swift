@@ -23,8 +23,13 @@ struct WorkspaceView: View {
     @State private var flight = XiaohuiFlight()
     /// 首页“选择文件”导入简历：我的简历页收到后打开导入。
     @State private var importRequest: UUID?
-    /// 第 17 页：侧栏可以收起（⌃⌘S 或左上角开关），收起后开关浮在内容区同一位置。
+    /// 第 17 页：侧栏可以收起（⌃⌘S 或左上角开关），收起后开关浮在内容区同一位置。这里只记用户自己的选择，
+    /// 窗口窄时的自动收起不改它，拉宽后侧栏照旧回来。
     @AppStorage("sidebarVisible") private var sidebarVisible = true
+    /// 窗口宽到放得下侧栏（`SidebarLayout`）
+    @State private var roomy = true
+    /// 窗口没法再变宽（全屏分屏）时，侧栏浮在内容上面，点外面或选了栏目就收
+    @State private var floating = false
 
     private var user: User? {
         if case .signedIn(let user) = session.phase { return user }
@@ -44,36 +49,76 @@ struct WorkspaceView: View {
     /// 编辑器铺满窗口（工具栏与红绿灯同一行）；模拟面试的场次画面只是不显示侧栏。
     private var edge: Bool { bare && router.section == .resumes }
 
+    private static let sidebarMotion = Animation.easeOut(duration: 0.18)
+
+    private var sidebar: some View {
+        WorkspaceSidebar(selection: Binding(get: { router.section }, set: { if let next = $0 { router.select(next); closeFloating() } }),
+                         activeChatID: router.section == .assistant ? router.chat?.sessionID : nil, sessions: agentSessions,
+                         openChat: { router.jump(.chat($0)); closeFloating() },
+                         newChat: { router.jump(.chat(nil)); closeFloating() },
+                         openPlans: { router.jump(.plans); closeFloating() },
+                         openCareerProfile: { router.jump(.careerProfile); closeFloating() },
+                         chatDeleted: { router.chatDeleted($0) },
+                         toggleSidebar: { if floating { closeFloating() } else { withAnimation(Self.sidebarMotion) { sidebarVisible = false } } })
+    }
+
+    private func closeFloating() {
+        if floating { withAnimation(Self.sidebarMotion) { floating = false } }
+    }
+
+    /// 打开侧栏：放得下就直接出来；窗口窄时像系统侧栏那样把窗口往左变宽，内容不动。
+    private func showSidebar() {
+        if roomy { withAnimation(Self.sidebarMotion) { sidebarVisible = true }; return }
+        guard let window = MainWindowFitter.window, !window.styleMask.contains(.fullScreen),
+              let screen = (window.screen ?? NSScreen.main)?.visibleFrame, let frame = SidebarLayout.grown(window.frame, in: screen) else {
+            withAnimation(Self.sidebarMotion) { floating = true }
+            return
+        }
+        sidebarVisible = true; roomy = true
+        window.setFrame(frame, display: true)
+    }
+
     var body: some View {
         @Bindable var router = router
+        let inline = !bare && sidebarVisible && roomy
         return HStack(spacing: 0) {
             if account == nil { Color.white } else {
-            if !bare && sidebarVisible {
-            WorkspaceSidebar(selection: Binding(get: { router.section }, set: { if let next = $0 { router.select(next) } }),
-                             activeChatID: router.section == .assistant ? router.chat?.sessionID : nil, sessions: agentSessions,
-                             openChat: { router.jump(.chat($0)) },
-                             newChat: { router.jump(.chat(nil)) },
-                             openPlans: { router.jump(.plans) },
-                             openCareerProfile: { router.jump(.careerProfile) },
-                             chatDeleted: { router.chatDeleted($0) },
-                             toggleSidebar: { withAnimation(.easeOut(duration: 0.18)) { sidebarVisible = false } })
-                    .transition(.move(edge: .leading))
+            if inline {
+                sidebar.transition(.move(edge: .leading))
                 // 单层窗口（NavigationSplitView 观感）：侧栏贴满左侧到顶，和内容之间只留 1px 分隔线。
-                Rectangle().fill(.black.opacity(0.08)).frame(width: 1).accessibilityHidden(true)
+                Rectangle().fill(.black.opacity(0.07)).frame(width: 1).accessibilityHidden(true)
             }
             VStack(spacing: 0) {
-                mainContent
+                mainContent.environment(\.titleRowTaken, !bare && !inline)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.white)
+                .overlayPreferenceValue(TitleRowOwnedKey.self, alignment: .top) { owned in
+                    if !bare && !inline && !owned { TitleRowFade() }
+                }
                 // 模拟面试场次画面不显示侧栏、直接铺满窗口：顶行和红绿灯同一行（Figma 09 · 05），左边从 x 80 起让开红绿灯。
+                // 侧栏收起后，开关和铃铛留在内容区左上（17 页 03 · A4）
                 .overlay(alignment: .topLeading) {
-                    if !bare && !sidebarVisible {
-                        SidebarToggleButton { withAnimation(.easeOut(duration: 0.18)) { sidebarVisible = true } }
-                            .padding(.leading, 88).padding(.top, 2)
+                    if !bare && !inline {
+                        HStack(spacing: 4) {
+                            SidebarToggleButton(action: showSidebar)
+                            AnnouncementBell(surface: .white)
+                        }.frame(height: MainWindowSize.titleRow).padding(.leading, 88)
                     }
                 }
             }
-        }.background(.white).ignoresSafeArea(.container, edges: .top)
+        }.background(.white)
+        .overlay(alignment: .leading) {
+            if floating && !bare && account != nil {
+                ZStack(alignment: .leading) {
+                    Color.black.opacity(0.001).onTapGesture(perform: closeFloating).accessibilityHidden(true)
+                    sidebar.shadow(color: .black.opacity(0.16), radius: 24, x: 6)
+                }.transition(.move(edge: .leading)).onExitCommand(perform: closeFloating)
+            }
+        }
+        .onGeometryChange(for: Bool.self, of: { SidebarLayout.fits(window: $0.size.width) }) { fits in
+            guard fits != roomy else { return }
+            withAnimation(Self.sidebarMotion) { roomy = fits; if fits { floating = false } }
+        }
         .centeredAlert("安装浏览器插件", isPresented: $pluginNotice) {
             Button("在浏览器打开") { WebBridge.open("/career/applications", api: session.api) }
             Button("知道了", role: .cancel) {}
@@ -90,13 +135,13 @@ struct WorkspaceView: View {
             AnnouncementDetailSheet().environment(announcements)
         }
         .centeredSheet(isPresented: $router.plansPresented) { PlansSheet(initialTab: router.plansTab) }
-        // 断网时窗口顶部 20pt 常驻一枚警告胶囊（第 16 页 E 组 / Web `PageUpdateNotice`），网络恢复自动消失。
+        // 断网时窗口顶行下面常驻一枚警告胶囊（第 16 页 E 组 / Web `PageUpdateNotice`），网络恢复自动消失。
         // 恢复后换成一闪而过的「网络已恢复」（E2 → A1）。
         .overlay(alignment: .top) {
             VStack(spacing: 12) {
                 if network.offline { StatusPill(tone: .warn, title: "网络断开了").transition(.opacity) }
                 NoticeToast(item: $networkNotice)
-            }.padding(.top, 20)
+            }.padding(.top, MainWindowSize.titleRow)
         }
         .animation(.easeOut(duration: 0.18), value: network.offline)
         .onChange(of: network.offline) { wasOffline, offline in
@@ -105,10 +150,14 @@ struct WorkspaceView: View {
             if !offline, case .restoring = session.phase, session.errorMessage != nil { Task { await session.restore() } }
         }
         .overlay { XiaohuiFlightLayer(flight: flight) }
+        // 通知面板与账户菜单：窗口内浮层，在弹窗下面
+        .anchoredPanelHost()
         // 所有弹窗与确认框画在整个窗口正中（设计稿 11-16）；浮层也要拿到 router 与公告，所以宿主放在这两个 environment 里面
-        .modalHost()
+        .modalHost(margin: 42)
         // 新手引导的压暗蒙层盖住整个窗口（含侧栏）；各页自己的 host 见到外层宿主后只登记目标、不重复绘制
         .environment(\.coachMarkExternalHost, true).coachMarkHost()
+        // 放在所有浮层之后：内容和浮层都从窗口顶边算起，弹窗才真正在窗口正中
+        .ignoresSafeArea(.container, edges: .top)
         .environment(router)
         .environment(flight)
         .environment(announcements)

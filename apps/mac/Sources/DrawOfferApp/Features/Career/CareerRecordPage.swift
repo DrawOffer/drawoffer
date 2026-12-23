@@ -225,14 +225,16 @@ private struct CareerRecordIndexRow: View {
 /// 投递详情下级页（05.03 笔试题、07.04 粘贴、07.05 记录）共用的外框：左右留白与投递详情一致，高度撑满窗口。
 struct CareerSubpageFrame<Content: View>: View {
     @ViewBuilder let content: (CGFloat) -> Content
+    @Environment(\.titleRowTaken) private var taken
     var body: some View {
+        let top = TitleRow.top(40, taken: taken)
         GeometryReader { geometry in
             // 稿：内容区 1178 宽时左右各 63
             let gutter = max(max(40, geometry.size.width * 0.0535), (geometry.size.width - 1200) / 2)
             let width = max(0, geometry.size.width - gutter * 2)
             content(width)
-                .frame(width: width, height: max(0, geometry.size.height - 40), alignment: .topLeading)
-                .padding(.horizontal, gutter).padding(.top, 40)
+                .frame(width: width, height: max(0, geometry.size.height - top), alignment: .topLeading)
+                .padding(.horizontal, gutter).padding(.top, top)
         }
         .background(.white)
     }

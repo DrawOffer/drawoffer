@@ -75,7 +75,7 @@ struct MockQuestionDetail<Crumb: View>: View {
                     }
                     .padding(.top, 24)
                 }
-                .frame(width: page, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 38).padding(.bottom, 60)
+                .frame(width: page, alignment: .leading).frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 60)
             }
         }
         .background(.white)

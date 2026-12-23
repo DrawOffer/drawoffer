@@ -23,35 +23,18 @@ struct NewUserHome: View {
     private static let parts = ["基本信息", "教育经历", "实习经历", "项目经历", "技能"]
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.white
-            HStack(spacing: 10) {
-                BrandMark().frame(width: 28, height: 28)
-                Text("欢迎来到职绘").font(V3.sans(18, weight: .medium)).foregroundStyle(V3.txt)
-            }.offset(x: 120, y: 210)
-            Text(readingID != nil ? "正在读你的简历" : "从第一份简历开始")
-                .font(V3.sans(52, weight: .medium)).foregroundStyle(V3.txt).slot(120, 261.8, size: 52)
-            Text(readingID != nil ? "读完以后，经历和技术都会记下来，" : "职绘会记住你写过的经历、练过的题、面过的每一场，")
-                .font(V3.sans(17)).foregroundStyle(V3.sub).slot(120, 350.8, size: 17)
-            Text(readingID != nil ? "可以先去别处看看，这里会自动更新。" : "之后改简历、练面试、复盘，都接着这些往下帮你。")
-                .font(V3.sans(17)).foregroundStyle(V3.sub).slot(120, 380.8, size: 17)
-            if readingID == nil {
-                // Web `.nuh-btn`：内边距 24 / 20，字和箭头间距 8；`.nuh-textlink`：间距 3
-                HStack(spacing: 24) {
-                    Button(action: pickFile) {
-                        HStack(spacing: 8) { Text("导入简历"); Image(systemName: "arrow.right").font(.system(size: 13, weight: .medium)) }
-                    }.buttonStyle(HomePillStyle(leading: 24, trailing: 20))
-                    Button(action: writeOne) {
-                        HStack(spacing: 3) { Text("没有现成的，写一份"); Image(systemName: "chevron.right").font(.system(size: 11, weight: .medium)) }
-                    }.buttonStyle(HomeTextLinkStyle()).disabled(busy)
-                }.frame(height: 44).offset(x: 120, y: 446)
+        let reading = readingID != nil
+        HomeHero(greeting: "欢迎来到职绘", title: reading ? "正在读你的简历" : "从第一份简历开始",
+                 intro: reading ? ["读完以后，经历和技术都会记下来，", "可以先去别处看看，这里会自动更新。"]
+                     : ["职绘会记住你写过的经历、练过的题、面过的每一场，", "之后改简历、练面试、复盘，都接着这些往下帮你。"],
+                 notice: notice) { layout in
+            if !reading {
+                Button("导入简历", action: pickFile).buttonStyle(HomePillStyle(height: layout.buttonHeight, font: 14, leading: 22, trailing: 22))
+                Button(action: writeOne) {
+                    HStack(spacing: 3) { Text("没有现成的，写一份"); Image(systemName: "chevron.right").font(.system(size: 11, weight: .medium)) }
+                }.buttonStyle(HomeTextLinkStyle()).disabled(busy)
             }
-            stack.frame(width: 460, height: 600, alignment: .topLeading).offset(x: 600, y: 100)
-            if let notice {
-                Text(notice).font(V3.sans(13)).foregroundStyle(V3.sub).slot(120, 510, size: 13)
-            }
-        }
-        .frame(width: 1151, height: 828, alignment: .topLeading)
+        } papers: { layout in stack(layout) }
         .centeredSheet(isPresented: $importOpen) {
             ResumeImportSheet(initialFile: importFile, close: { importOpen = false }, accepted: { _ in
                 importOpen = false
@@ -62,31 +45,36 @@ struct NewUserHome: View {
         .task(id: readingID) { await pollReading() }
     }
 
-    // 右边的纸（Web `.nuh-stack`，画布坐标减去 (600,100)）：默认后面一张反向倾 5°、前面一张顺时针 4°（都绕纸的中心）；
-    // 悬停、拖文件进来、正在读时前一张摆正抬起、后一张收起。点纸和“导入简历”一样直接选文件。纸 360×480，圆角 6。
-    private var stack: some View {
+    // 右边的纸（Web `.nuh-stack`）：默认后面一张反向倾 5°、前面一张顺时针 4°（都绕纸的中心）；
+    // 悬停、拖文件进来、正在读时前一张摆正抬起、后一张收起。点纸和“导入简历”一样直接选文件。
+    private func stack(_ layout: HomeHeroLayout) -> some View {
         let flat = mode != .idle || hovering || readingID != nil
         let lifted = flat && readingID == nil
-        return ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0xF6F5F0))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: 0xE7E5DE)))
-                .frame(width: 360, height: 480)
+        let k: CGFloat = layout.large ? 1 : 286 / 360, width = 360 * k, height = (480 * k).rounded()
+        let shape = RoundedRectangle(cornerRadius: 6)
+        // 位置都从内容区竖直中线、纸的水平中心算起
+        let rest: CGFloat = layout.large ? 0 : 13
+        return ZStack {
+            shape.fill(Color(hex: 0xF6F5F0)).overlay(shape.strokeBorder(HomePaper.edge))
+                .frame(width: width, height: height)
                 .shadow(color: .black.opacity(0.05), radius: 9, y: 6)
                 .rotationEffect(.degrees(flat ? -2 : -5))
                 .opacity(flat ? 0 : 1)
-                .offset(x: 30.2, y: 33.4)
-            paper
-                .frame(width: 360, height: 480)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(mode == .drag ? V3.blue : Color(hex: 0xE7E5DE), style: StrokeStyle(lineWidth: mode == .drag ? 1.5 : 1, dash: mode == .drag ? [5, 4] : [])))
+                .offset(x: layout.large ? -33 : -15, y: rest - 4)
+            paper(scale: k)
+                .frame(width: width, height: height)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(mode == .drag ? V3.blue : HomePaper.edge, style: StrokeStyle(lineWidth: mode == .drag ? 1.5 : 1, dash: mode == .drag ? [5, 4] : [])))
                 .shadow(color: .black.opacity(lifted ? 0.12 : 0.08), radius: lifted ? 22 : 14, y: lifted ? 22 : 10)
                 .rotationEffect(.degrees(flat ? 0 : 4))
-                .offset(x: flat ? 40 : 62.8, y: flat ? (readingID != nil ? 20 : 10) : 32)
+                .offset(y: rest - (flat ? (readingID != nil ? 12 : 20) * k : 0))
             if let hint {
-                Text(hint).font(V3.sans(13)).foregroundStyle(readingID != nil ? V3.blue : Color(hex: 0xA5A39B))
-                    .slotC(40, flat ? 551 : 563, size: 13, width: 360, center: true)
+                Text(hint).font(V3.sans(13)).foregroundStyle(readingID != nil ? V3.blue : V3.fnt).fixedSize()
+                    .offset(y: layout.hintY - layout.size.height / 2 - (flat ? 8 : 0))
             }
         }
+        .frame(width: width + 100, height: (layout.hintY + 16 - layout.size.height / 2) * 2)
+        .position(x: layout.paperCenterX, y: layout.size.height / 2)
         .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.32), value: flat)
         .onDrop(of: [.fileURL], isTargeted: Binding(get: { mode == .drag }, set: { targeted in
             guard readingID == nil else { return }
@@ -109,9 +97,9 @@ struct NewUserHome: View {
         }
     }
 
-    @ViewBuilder private var paper: some View {
+    @ViewBuilder private func paper(scale: CGFloat) -> some View {
         if readingID != nil {
-            PaperSkeleton(read: read).background(Color(hex: 0xFCFBF8))
+            PaperSkeleton(read: read, scale: scale).background(HomePaper.fill)
         } else if mode == .drag {
             VStack(spacing: 14) {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 30, weight: .light))
@@ -120,12 +108,12 @@ struct NewUserHome: View {
         } else {
             Button(action: pickFile) {
                 ZStack {
-                    PaperSkeleton(read: -1)
+                    PaperSkeleton(read: -1, scale: scale)
                     if hovering {
                         Color.white.opacity(0.6)
                         Text("点一下，放进你的简历").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt)
                     }
-                }.background(Color(hex: 0xFCFBF8)).contentShape(Rectangle())
+                }.background(HomePaper.fill).contentShape(Rectangle())
             }.buttonStyle(.plain).onHover { hovering = $0 }.accessibilityLabel("放进你的简历")
         }
     }
@@ -197,6 +185,8 @@ struct NewUserHome: View {
 /// 纸面骨架（Web `PaperSkeleton`，取自 02A·01 P2）；part：0 抬头 1 教育 2 实习 3 项目 4 技能，“正在读”按 part 依次变深。
 private struct PaperSkeleton: View {
     let read: Int
+    /// 相对 360 × 480 的比例：只有色块，没有字
+    var scale: CGFloat = 1
     private enum Kind { case name, role, dot, contact, rule, brand, head, unit, date, bullet, line, tag, avatar }
     private struct Bar { let kind: Kind; let x, y, w, h: CGFloat; let part: Int }
     private static func entry(_ y: CGFloat, _ lines: [CGFloat], _ part: Int) -> [Bar] {
@@ -221,9 +211,9 @@ private struct PaperSkeleton: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(Self.bars.enumerated()), id: \.offset) { _, bar in
-                shape(bar).frame(width: bar.w, height: bar.h).offset(x: bar.x, y: bar.y)
+                shape(bar).frame(width: bar.w * scale, height: max(1, bar.h * scale)).offset(x: bar.x * scale, y: bar.y * scale)
             }
-        }.frame(width: 360, height: 480, alignment: .topLeading).accessibilityHidden(true)
+        }.frame(width: 360 * scale, height: 480 * scale, alignment: .topLeading).accessibilityHidden(true)
     }
 
     @ViewBuilder private func shape(_ bar: Bar) -> some View {

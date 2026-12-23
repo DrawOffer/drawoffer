@@ -40,16 +40,14 @@ struct HomeMemoryView: View {
             } else if let graph, loaded, graph.resumeID == nil || CoachGuide.shared.ready {
                 switch HomeStage.pick(graph: graph, mocks: mocks, reportSeen: UserDefaults.standard.bool(forKey: reportSeenKey), guideOn: CoachGuide.shared.enabled) {
                 case .newUser:
-                    HomeCanvas { NewUserHome(reload: { Task { await load() } }, editResume: { id in HomePaperHandoff.armed = true; editResume(id) }) }
+                    NewUserHome(reload: { Task { await load() } }, editResume: { id in HomePaperHandoff.armed = true; editResume(id) })
                 case .firstSteps(let mode):
-                    HomeCanvas {
-                        FirstStepsHome(graph: graph, mode: mode, mockID: mocks?.firstID,
-                                       open: { id in
-                                           if mode == .report { UserDefaults.standard.set(true, forKey: reportSeenKey) }
-                                           if let id { openMock(id, mode == .report) } else { practice(nil) }
-                                       },
-                                       jobs: { navigate(.opportunities) }, changed: { Task { await load() } })
-                    }
+                    FirstStepsHome(graph: graph, mode: mode, mockID: mocks?.firstID,
+                                   open: { id in
+                                       if mode == .report { UserDefaults.standard.set(true, forKey: reportSeenKey) }
+                                       if let id { openMock(id, mode == .report) } else { practice(nil) }
+                                   },
+                                   jobs: { navigate(.opportunities) }, changed: { Task { await load() } })
                 case .daily: daily(graph)
                 }
             } else {

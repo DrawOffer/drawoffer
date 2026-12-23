@@ -83,7 +83,7 @@ struct MockReviewOverview<Crumb: View, Actions: View, Memory: View, Footnote: Vi
                     }
                     .frame(width: page, alignment: .leading).padding(.top, 26)
                 }
-                .frame(maxWidth: .infinity).padding(.top, 38).padding(.bottom, 60)
+                .frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 60)
             }
         }
         .background(.white)
@@ -373,7 +373,7 @@ struct MockReviewRecord<Crumb: View>: View {
                     .scrollTargetLayout()
                     .frame(maxWidth: 640, alignment: .leading)
                 }
-                .frame(width: page, alignment: .leading).frame(maxWidth: .infinity).padding(.top, 38).padding(.bottom, 20)
+                .frame(width: page, alignment: .leading).frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 20)
             }
             .scrollPosition(id: $visible, anchor: .top)
             .overlay(alignment: .topLeading) {
