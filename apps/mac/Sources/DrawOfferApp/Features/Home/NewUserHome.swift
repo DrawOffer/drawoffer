@@ -9,8 +9,6 @@ struct NewUserHome: View {
     @Environment(SessionStore.self) private var session
     let reload: () -> Void
     let editResume: (String) -> Void
-    /// 游客：所有入口先登录，不读接口
-    var guest: (() -> Void)? = nil
 
     private enum Mode { case idle, drag }
     @State private var mode: Mode = .idle
@@ -60,7 +58,7 @@ struct NewUserHome: View {
                 Task { await findReading() }
             })
         }
-        .task { if guest == nil { await findReading() } }
+        .task { await findReading() }
         .task(id: readingID) { await pollReading() }
     }
 
@@ -94,7 +92,6 @@ struct NewUserHome: View {
             guard readingID == nil else { return }
             mode = targeted ? .drag : .idle
         })) { providers in
-            if let guest { guest(); return false }
             guard readingID == nil, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
@@ -133,15 +130,13 @@ struct NewUserHome: View {
         }
     }
 
-    /// “导入简历”和点纸：打开导入窗口选文件（游客先登录）。Web 2026-12-01 起点纸不再展开“上传 / 从空白写”两个选项。
+    /// “导入简历”和点纸：打开导入窗口选文件。Web 2026-12-01 起点纸不再展开“上传 / 从空白写”两个选项。
     private func pickFile() {
-        if let guest { guest(); return }
         importFile = nil; importOpen = true
     }
 
     /// 首页“写一份”：用默认模板新建（固定名字，重名加序号）并进编辑器引导。
     private func writeOne() {
-        if let guest { guest(); return }
         guard !busy else { return }
         busy = true; notice = nil
         Task {

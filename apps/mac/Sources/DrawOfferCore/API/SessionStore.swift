@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// 登录态。整个 App 共享一个实例；工作区始终开放，`phase` 控制账号操作与登录弹窗。
+/// 登录态。整个 App 共享一个实例；只有 `signedIn` 时才显示工作区，其余时候整窗是登录页。
 @MainActor
 @Observable
 public final class SessionStore {
@@ -59,23 +59,10 @@ public final class SessionStore {
         }
     }
 
-    public func signIn(email: String, password: String) async {
-        operation += 1
-        let current = operation
-        errorMessage = nil
-        do {
-            let user = try await api.signIn(email: email, password: password)
-            guard current == operation else { return }
-            phase = .signedIn(user)
-        } catch {
-            guard current == operation else { return }
-            errorMessage = "登录失败，请检查邮箱和密码。"
-        }
-    }
-
     public func signOut() async {
         operation += 1
         let current = operation
+        browserLoginURL = nil
         phase = .signedOut
         errorMessage = nil
         do {
@@ -86,14 +73,6 @@ public final class SessionStore {
         }
     }
 
-    public func completeDesktopLogin(_ challenge: DesktopLoginChallenge) async throws {
-        let current = operation
-        let user = try await api.completeLogin(challenge)
-        guard current == operation else { throw APIError.unauthorized }
-        errorMessage = nil
-        phase = .signedIn(user)
-    }
-
     /// 账号页换头像后同步侧栏。
     public func updateAvatar(_ path: String?) {
         guard case .signedIn(let user) = phase else { return }
@@ -101,15 +80,29 @@ public final class SessionStore {
     }
 
     /// 浏览器登录：打开授权页后等待 URL Scheme 回调；`browserLoginPending` 用于界面显示等待状态。
-    public private(set) var browserLoginPending = false
+    public var browserLoginPending: Bool { browserLoginURL != nil }
+    private var browserLoginURL: URL?
 
+    /// 返回要在浏览器打开的授权页。还在等回调时再点仍是同一个地址，先后打开的几个标签页都能完成登录。
     public func beginBrowserLogin(clientVersion: String) async throws -> URL {
+        if let browserLoginURL {
+            errorMessage = nil
+            return browserLoginURL
+        }
         operation += 1
         errorMessage = nil
-        let challenge = try await api.beginBrowserLogin(clientVersion: clientVersion)
+        // 旧会话从这里起就作废（协调器先清本机凭据），打不开网页时也停在登录页。
         phase = .signedOut
-        browserLoginPending = true
+        let challenge = try await api.beginBrowserLogin(clientVersion: clientVersion)
+        browserLoginURL = challenge.authorizeURL
         return challenge.authorizeURL
+    }
+
+    /// 等待页点“返回”：不再等这次授权，下次登录用新的地址。
+    /// 授权码已经在领取时不作废它：领取成功凭据就已存到本机，照常进入，界面和凭据才一致。
+    public func cancelBrowserLogin() {
+        browserLoginURL = nil
+        errorMessage = nil
     }
 
     public func completeBrowserLogin(callback: URL) async {
@@ -120,14 +113,18 @@ public final class SessionStore {
             let user = try await api.completeBrowserLogin(callback: callback)
             guard current == operation else { return }
             errorMessage = nil
-            browserLoginPending = false
+            browserLoginURL = nil
             phase = .signedIn(user)
+        } catch APIError.server(status: 400, code: "LOGIN_CALLBACK_INVALID") {
+            // 不是这次请求的回调（例如客户端重启前打开的旧网页）：这次登录仍然有效，继续等。
+            guard current == operation, browserLoginPending else { return }
+            errorMessage = "这个网页不是本次打开的登录页，请点“重新打开登录页”再试。"
         } catch {
-            guard current == operation else { return }
-            browserLoginPending = false
+            guard current == operation, browserLoginPending else { return }
+            browserLoginURL = nil
             errorMessage = switch error {
             case APIError.server(status: 410, code: _): "授权已过期，请重新登录。"
-            case APIError.server(status: 400, code: "LOGIN_CALLBACK_INVALID"), APIError.unauthorized: "登录回调与本次请求不匹配，请从客户端重新点击登录。"
+            case APIError.unauthorized: "登录回调与本次请求不匹配，请从客户端重新点击登录。"
             default: "登录未完成，请检查网络后重新登录。"
             }
         }

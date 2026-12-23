@@ -29,13 +29,6 @@ public protocol TokenStore: Sendable {
     func clear(scope: String) throws
 }
 
-public struct DesktopLoginChallenge: Sendable {
-    public let qrcode: DesktopQRCode
-    fileprivate let verifier: String
-    fileprivate let requestID: String
-    fileprivate let generation: UUID
-}
-
 /// 浏览器登录的一次挑战：verifier 只留在本进程内存，浏览器只拿到 S256 challenge 与随机 state。
 public struct BrowserLoginChallenge: Sendable {
     public let authorizeURL: URL
@@ -102,61 +95,6 @@ public actor SessionCoordinator {
         try await transport.send(JSONValue.self, path: "/api/auth/capabilities")
     }
 
-    public func beginLogin(clientVersion: String) async throws -> DesktopLoginChallenge {
-        let current = UUID()
-        try await signOut(generation: current)
-        guard generation == current else { throw APIError.unauthorized }
-        disabled = false
-        var random = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, random.count, &random) == errSecSuccess else { throw APIError.invalidResponse }
-        let verifier = base64url(Data(random))
-        let challenge = base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
-        let qr = try await transport.send(DesktopQRCode.self, path: "/api/auth/desktop/wechat/qrcode", body: [
-            "platform": "macos", "client_version": clientVersion,
-            "code_challenge": challenge, "code_challenge_method": "S256",
-        ])
-        guard current == generation, !disabled else { throw APIError.unauthorized }
-        return DesktopLoginChallenge(qrcode: qr, verifier: verifier, requestID: UUID().uuidString, generation: current)
-    }
-
-    public func loginStatus(_ challenge: DesktopLoginChallenge) async throws -> String {
-        guard challenge.generation == generation, !disabled else { throw APIError.unauthorized }
-        struct Status: Decodable, Sendable { let status: String }
-        let result = try await transport.send(Status.self, path: "/api/auth/desktop/wechat/status", body: [
-            "scene": challenge.qrcode.scene, "poll_token": challenge.qrcode.poll_token,
-        ])
-        guard challenge.generation == generation, !disabled else { throw APIError.unauthorized }
-        return result.status
-    }
-
-    public func completeLogin(_ challenge: DesktopLoginChallenge) async throws -> User {
-        guard challenge.generation == generation, !disabled else { throw APIError.unauthorized }
-        guard exchange == nil || exchange?.requestID == challenge.requestID else { throw APIError.unauthorized }
-        if exchange == nil {
-            exchange = (challenge.requestID, Task {
-                try await transport.send(DesktopTokens.self, path: "/api/auth/desktop/wechat/exchange", body: [
-                    "scene": challenge.qrcode.scene, "poll_token": challenge.qrcode.poll_token,
-                    "code_verifier": challenge.verifier, "request_id": challenge.requestID,
-                ])
-            })
-        }
-        let shared = exchange!
-        let result: DesktopTokens
-        do { result = try await sharedTaskValue(shared.task) }
-        catch is CancellationError { throw CancellationError() }
-        catch {
-            if exchange?.requestID == shared.requestID { exchange = nil }
-            throw error
-        }
-        try Task.checkCancellation()
-        guard challenge.generation == generation, !disabled else { throw APIError.unauthorized }
-        if exchange?.requestID == shared.requestID {
-            try persist(result, expectedAccount: nil)
-            exchange = nil
-        }
-        return result.user
-    }
-
     /// 生成浏览器授权地址；新的挑战会先退出旧会话，并使之前的挑战失效。
     public func beginBrowserLogin(clientVersion: String) async throws -> BrowserLoginChallenge {
         let current = UUID()
@@ -178,6 +116,7 @@ public actor SessionCoordinator {
     }
 
     /// 处理 `drawoffer://auth/callback?code&state`：state 必须与当前挑战一致，授权码只换取一次。
+    /// 网页会自动跳转，用户又可能再点一次“打开 DrawOffer”，同时到的回调共用一次领取。
     public func completeBrowserLogin(callback: URL) async throws -> User {
         guard let challenge = browserChallenge, challenge.generation == generation, !disabled else { throw APIError.unauthorized }
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -186,36 +125,29 @@ public actor SessionCoordinator {
               let code = items.first(where: { $0.name == "code" })?.value, code.count <= 128 else {
             throw APIError.server(status: 400, code: "LOGIN_CALLBACK_INVALID")
         }
-        let result = try await transport.send(DesktopTokens.self, path: "/api/auth/desktop/browser/exchange", body: [
-            "code": code, "code_verifier": challenge.verifier, "request_id": challenge.requestID,
-        ])
+        if exchange == nil {
+            exchange = (challenge.requestID, Task {
+                try await transport.send(DesktopTokens.self, path: "/api/auth/desktop/browser/exchange", body: [
+                    "code": code, "code_verifier": challenge.verifier, "request_id": challenge.requestID,
+                ])
+            })
+        }
+        let shared = exchange!
+        let result: DesktopTokens
+        do { result = try await sharedTaskValue(shared.task) }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            if exchange?.requestID == shared.requestID { exchange = nil }
+            throw error
+        }
         try Task.checkCancellation()
-        guard challenge.generation == generation, !disabled, browserChallenge?.state == challenge.state else { throw APIError.unauthorized }
-        try persist(result, expectedAccount: nil)
-        browserChallenge = nil
-        return result.user
-    }
-
-    /// 开发/本地环境的邮箱密码登录：服务端校验后返回一次性授权码，再用本地 PKCE verifier 走 browser/exchange 换会话。
-    public func passwordLogin(email: String, password: String, clientVersion: String) async throws -> User {
-        let current = UUID()
-        try await signOut(generation: current)
-        guard generation == current else { throw APIError.unauthorized }
-        disabled = false
-        let verifier = try randomToken(32)
-        let challenge = base64url(Data(SHA256.hash(data: Data(verifier.utf8))))
-        struct Code: Decodable, Sendable { let code: String }
-        let code = try await transport.send(Code.self, path: "/api/auth/desktop/password", body: [
-            "platform": "macos", "client_version": clientVersion, "code_challenge": challenge,
-            "code_challenge_method": "S256", "email": email, "password": password,
-        ])
-        guard generation == current, !disabled else { throw APIError.unauthorized }
-        let result = try await transport.send(DesktopTokens.self, path: "/api/auth/desktop/browser/exchange", body: [
-            "code": code.code, "code_verifier": verifier, "request_id": UUID().uuidString.lowercased(),
-        ])
-        try Task.checkCancellation()
-        guard generation == current, !disabled else { throw APIError.unauthorized }
-        try persist(result, expectedAccount: nil)
+        guard challenge.generation == generation, !disabled else { throw APIError.unauthorized }
+        // 同一次领取的几个等待者里只有第一个落盘；保存失败时留着领取结果，可以直接重试，退出时也能撤销。
+        if exchange?.requestID == shared.requestID {
+            try persist(result, expectedAccount: nil)
+            exchange = nil
+            browserChallenge = nil
+        }
         return result.user
     }
 
@@ -358,11 +290,23 @@ public actor SessionCoordinator {
         if logoutRecovery?.id == recovery.id { logoutRecovery = nil }
     }
 
+    private static func nothingToRevoke(_ error: APIError) -> Bool {
+        switch error {
+        case .unauthorized: true
+        case .server(let status, _): (400..<500).contains(status) && status != 408 && status != 429
+        default: false
+        }
+    }
+
     private func revoke(_ recovery: LogoutRecovery) async throws {
         let saved = recovery.saved
         var refresh = saved?.refreshToken ?? ""
         do {
-            if let pendingExchange = recovery.exchange { refresh = try await pendingExchange.value.refresh_token }
+            if let pendingExchange = recovery.exchange {
+                // 领取没成功就没有拿到凭据，无从撤销，重试也不会有别的结果
+                guard let issued = try? await pendingExchange.value else { return }
+                refresh = issued.refresh_token
+            }
             else if let shared = recovery.refresh {
                 do { refresh = try await shared.value.refresh_token }
                 catch {
@@ -382,6 +326,8 @@ public actor SessionCoordinator {
             struct Result: Decodable, Sendable { let ok: Bool }
             let result = try await transport.send(Result.self, path: "/api/auth/desktop/logout", body: ["refresh_token": refresh])
             guard result.ok else { throw APIError.invalidResponse }
+        } catch let error as APIError where Self.nothingToRevoke(error) {
+            // 服务端明确拒绝了旧凭据：会话已经不在，算撤销完成；否则会一直重试，挡住之后的登录。
         } catch {
             throw APIError.server(status: 503, code: "REMOTE_LOGOUT_UNCONFIRMED")
         }

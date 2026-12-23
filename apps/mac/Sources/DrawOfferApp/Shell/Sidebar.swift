@@ -12,7 +12,6 @@ struct WorkspaceSidebar: View {
     let sessions: AgentSessionsModel
     let openChat: (String) -> Void
     let newChat: () -> Void
-    let requestLogin: () -> Void
     let openPlans: () -> Void
     let openCareerProfile: () -> Void
     let chatDeleted: (String) -> Void
@@ -48,9 +47,6 @@ struct WorkspaceSidebar: View {
                     if user != nil {
                         group("pin")
                         group("recent")
-                    } else {
-                        groupHeader("recent", label: "最近对话")
-                        muted("登录后读取对话")
                     }
                 }.padding(.horizontal, 8)
             }.scrollIndicators(.never)
@@ -125,7 +121,7 @@ struct WorkspaceSidebar: View {
             }.buttonStyle(.plain).accessibilityLabel(isCollapsed ? "展开\(label)" : "收起\(label)")
             Spacer()
             if key == "recent" {
-                Button(action: user == nil ? requestLogin : newChat) {
+                Button(action: newChat) {
                     HStack(spacing: 4) {
                         SideIconView(icon: .pen)
                         Text("新对话")
@@ -160,17 +156,6 @@ struct WorkspaceSidebar: View {
                              openCareerProfile: { userMenu = false; openCareerProfile() },
                              close: { userMenu = false })
                 }
-        } else {
-            Button(action: requestLogin) {
-                HStack(spacing: 8) {
-                    Text("我").font(.system(size: 12, weight: .medium)).foregroundStyle(.white).frame(width: 24, height: 24).background(Color(hex: 0x1D1D1B), in: Circle())
-                    Text("游客模式").font(.system(size: 14)).foregroundStyle(V3.txt)
-                    Text("· 登录").font(.system(size: 13)).foregroundStyle(Color(hex: 0x8A8A82))
-                    Spacer(minLength: 0)
-                }.padding(.horizontal, 8).frame(height: 40).contentShape(Rectangle())
-                    .background(userHover ? .black.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .onHover { userHover = $0 }
-            }.buttonStyle(.plain).accessibilityLabel("登录或恢复登录")
         }
     }
 }

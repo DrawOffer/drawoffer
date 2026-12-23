@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 struct FeedbackPage: View {
     @Environment(SessionStore.self) private var session
     let back: () -> Void
-    let login: () -> Void
     @State private var sent = false
     @State private var formKey = UUID()
 
@@ -34,7 +33,7 @@ struct FeedbackPage: View {
                 GeometryReader { geometry in
                     ScrollView {
                         FeedbackLayout(width: geometry.size.width) {
-                            FeedbackForm(user: user, login: login, sent: { sent = true }).id(formKey)
+                            FeedbackForm(user: user, sent: { sent = true }).id(formKey)
                         } aside: {
                             FeedbackCommunity()
                         }.padding(.top, 64).padding(.bottom, 96)
@@ -80,7 +79,6 @@ private let fbFocus = Color(hex: 0xB3B3AD)
 private struct FeedbackForm: View {
     @Environment(SessionStore.self) private var session
     let user: User?
-    let login: () -> Void
     let sent: () -> Void
     @State private var draft = FeedbackDraft()
     @State private var shots: [FeedbackShot] = []
@@ -133,7 +131,6 @@ private struct FeedbackForm: View {
             HStack(spacing: 12) {
                 HStack(spacing: 8) {
                     Text(FeedbackDraft.footnote(signedIn: signedIn, nickname: user.map { $0.nickname.isEmpty ? ($0.email ?? "") : $0.nickname } ?? ""))
-                    if !signedIn { Button("登录后提交", action: login).buttonStyle(.plain).foregroundStyle(V3.blue).pointingHandCursor() }
                 }.font(V3.sans(12)).foregroundStyle(fbHint)
                 Spacer()
                 Button(busy ? "提交中…" : "提交") { Task { await submit() } }

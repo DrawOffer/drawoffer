@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// 工作区的导航状态与规则：当前在哪一栏、整窗页面和弹窗是否打开、带去目标页的一次性意图。
-/// 视图只读它、调它的方法，不自己拼「先设 id 再切栏目」；规则（未登录只开放首页、换账号清空）都在这里，可单测。
+/// 视图只读它、调它的方法，不自己拼「先设 id 再切栏目」；规则（未登录哪也去不了、换账号清空）都在这里，可单测。
 ///
 /// 一次性意图（`openApplication`、`mockFocus` 等）由目标页读取后清空；目标页拿到的是它们的 Binding。
 @MainActor @Observable
@@ -36,12 +36,11 @@ public final class WorkspaceRouter {
 
     // MARK: 状态
 
-    /// 只经 `select` / `jump` 改：未登录时不能离开首页。
+    /// 只经 `select` / `jump` 改：未登录时停在首页（整窗是登录页）。
     public private(set) var section: WorkspaceSection = .home
     public private(set) var chat: ChatTarget?
 
-    /// 整窗登录页、整窗反馈页、额度弹窗（`plansTab` 为 "credits" 时停在积分页）。
-    public var loginShown = false
+    /// 整窗反馈页、额度弹窗（`plansTab` 为 "credits" 时停在积分页）。
     public var feedbackShown = false
     public var plansPresented = false
     public private(set) var plansTab: String?
@@ -73,12 +72,11 @@ public final class WorkspaceRouter {
     // MARK: 动作
 
     /// 登录状态变了就调：退出或换了账号，回首页并清掉上一个账号留下的对话、简历和待打开的内容。
-    /// 反馈页游客也能用，登录失效时留着（里面可能有没写完的反馈），登录成另一个账号才关。
+    /// 反馈页在登录失效时留着（里面可能有没写完的反馈），登录成另一个账号才关。
     public func update(account next: String?) {
         guard next != account else { return }
         let hadAccount = account != nil
         account = next
-        loginShown = false
         if let next {
             if let lastAccount, lastAccount != next { feedbackShown = false }
             lastAccount = next
@@ -87,16 +85,16 @@ public final class WorkspaceRouter {
         reset()
     }
 
-    /// 切到一栏。未登录只开放首页：点其他栏目留在原处，直接弹出整窗登录页。返回是否切过去了。
+    /// 切到一栏。未登录时留在原处。返回是否切过去了。
     @discardableResult
     public func select(_ target: WorkspaceSection) -> Bool {
-        guard account != nil || target == .home else { loginShown = true; return false }
+        guard account != nil || target == .home else { return false }
         section = target
         if target != .account { careerProfile = false }
         return true
     }
 
-    /// 打开一处内容。未登录时只弹登录页，不留下意图，免得登录后在别的页面突然冒出来。
+    /// 打开一处内容。未登录时不留下意图，免得登录后在别的页面突然冒出来。
     public func jump(_ target: Jump) {
         switch target {
         case .plans: plansTab = nil; plansPresented = true

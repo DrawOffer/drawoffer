@@ -71,7 +71,6 @@ private actor DelayedIdentityAPI: APIClient {
         else { result?.resume(returning: MockAPIClient.previewUser) }
         result = nil
     }
-    func signIn(email: String, password: String) async throws -> User { MockAPIClient.previewUser }
     func signOut() async throws {}
     func listResumeTemplates() async throws -> [ResumeTemplate] { [] }
 }
@@ -111,6 +110,11 @@ private actor DelayedIdentityAPI: APIClient {
     #expect(DesktopRoutes.allowed(path: "/api/job-pool/companies/12", method: "GET"))
     #expect(DesktopRoutes.allowed(path: "/api/job-pool/34/join", method: "POST"))
     #expect(!DesktopRoutes.allowed(path: "/api/admin/job-pool/sources", method: "GET"))
+    // 登录只走网页授权，客户端内的密码和扫码登录接口都不放行。
+    #expect(DesktopRoutes.allowed(path: "/api/auth/desktop/browser/exchange", method: "POST"))
+    for path in ["password", "wechat/qrcode", "wechat/status", "wechat/exchange"] {
+        #expect(!DesktopRoutes.allowed(path: "/api/auth/desktop/" + path, method: "POST"))
+    }
     #expect(!DesktopRoutes.allowed(path: "/api/job-pool/abc", method: "GET"))
     #expect(DesktopRoutes.allowed(path: "/api/job-pool/count", method: "GET"))
     #expect(DesktopRoutes.allowed(path: "/api/job-pool/by-company", method: "GET"))

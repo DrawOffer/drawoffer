@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local parity checks only: completes the browser login for the running bundled app with a
-# fictional Dev account. Needs a running Web dev server and password login (Local/Development).
+# fictional Dev account, signing in on the Web side. Needs a running Web dev server (Local/Development).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SNAP="${DRAWOFFER_SNAPSHOT_DIR:-$PWD/../../.runtime/snap}"
@@ -9,8 +9,7 @@ EMAIL="${DRAWOFFER_TEST_EMAIL:-mac-parity-test@example.com}"
 PASSWORD="${DRAWOFFER_TEST_PASSWORD:-$(cat "$PWD/../../.runtime/test-password")}"
 rm -f "$SNAP/browser-url.txt"
 sleep 4
-if ! bash scripts/snap.sh shot pre-login | grep -q "登录 / 恢复登录"; then echo "already signed in"; exit 0; fi
-bash scripts/snap.sh press "登录 / 恢复登录" 1 >/dev/null
+if ! bash scripts/snap.sh shot pre-login | grep -q "在浏览器中登录"; then echo "already signed in"; exit 0; fi
 bash scripts/snap.sh press "在浏览器中登录" 1 >/dev/null
 for _ in $(seq 1 20); do [ -f "$SNAP/browser-url.txt" ] && break; sleep 0.5; done
 URL="$(cat "$SNAP/browser-url.txt")"

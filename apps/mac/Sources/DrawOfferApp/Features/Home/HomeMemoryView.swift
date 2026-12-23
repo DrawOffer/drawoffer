@@ -93,11 +93,3 @@ struct HomeMemoryView: View {
         loaded = true
     }
 }
-
-/// 未登录时的首页：同一张新用户首页，点任何入口先登录。
-struct GuestHomeView: View {
-    let requireAccount: () -> Void
-    var body: some View {
-        HomeCanvas { NewUserHome(reload: {}, editResume: { _ in }, guest: requireAccount) }.background(.white)
-    }
-}

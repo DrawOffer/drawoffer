@@ -3,12 +3,13 @@ import DrawOfferCore
 import DrawOfferRender
 import SwiftUI
 
+/// 主窗口。没登录时整窗只有登录页（`SignInView`），登录后才出现侧栏和各页；
+/// 外壳本身一直在，退出登录时清草稿、停上传、断开实时事件这些收尾都挂在这里。
 struct WorkspaceView: View {
     @Environment(SessionStore.self) private var session
     /// 当前栏目、整窗页面与带去各页的意图都在这里（规则见 `WorkspaceRouter`）；本视图只负责画。
     @State private var router = WorkspaceRouter()
     @State private var agentSessions = AgentSessionsModel()
-    @State private var featureNotice = false
     @State private var pluginNotice = false
     @State private var network = NetworkStatus()
     @State private var networkNotice: NoticeToastItem?
@@ -46,12 +47,12 @@ struct WorkspaceView: View {
     var body: some View {
         @Bindable var router = router
         return HStack(spacing: 0) {
+            if account == nil { Color.white } else {
             if !bare && sidebarVisible {
             WorkspaceSidebar(selection: Binding(get: { router.section }, set: { if let next = $0 { router.select(next) } }),
                              activeChatID: router.section == .assistant ? router.chat?.sessionID : nil, sessions: agentSessions,
                              openChat: { router.jump(.chat($0)) },
                              newChat: { router.jump(.chat(nil)) },
-                             requestLogin: { requestLogin() },
                              openPlans: { router.jump(.plans) },
                              openCareerProfile: { router.jump(.careerProfile) },
                              chatDeleted: { router.chatDeleted($0) },
@@ -61,14 +62,6 @@ struct WorkspaceView: View {
                 Rectangle().fill(.black.opacity(0.08)).frame(width: 1).accessibilityHidden(true)
             }
             VStack(spacing: 0) {
-                if let message = session.errorMessage {
-                    HStack {
-                        Text(message).font(.callout)
-                        if case .restoring = session.phase {
-                            Button("重试恢复") { Task { await session.restore() } }
-                        }
-                    }.padding(12).frame(maxWidth: .infinity).background(.yellow.opacity(0.1))
-                }
                 mainContent
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.white)
@@ -79,26 +72,20 @@ struct WorkspaceView: View {
                             .padding(.leading, 88).padding(.top, 2)
                     }
                 }
+            }
         }.background(.white).ignoresSafeArea(.container, edges: .top)
         .centeredAlert("安装浏览器插件", isPresented: $pluginNotice) {
             Button("在浏览器打开") { WebBridge.open("/career/applications", api: session.api) }
             Button("知道了", role: .cancel) {}
         } message: { Text("浏览器插件在 Chrome / Edge 中使用，安装包与安装说明在 Web 的岗位看板页面提供。") }
-        .centeredAlert("此功能尚未开放", isPresented: $featureNotice) {
-            Button("知道了", role: .cancel) {}
-        } message: { Text("此功能将在后续版本开放。你已输入的内容会保留，可以继续浏览模板。") }
-        // 反馈得积分（10.03–10.05）：整窗页面盖住侧栏，右上角「← 返回」回到原处；未登录时「登录后提交」叠出登录页
+        // 反馈得积分（10.03–10.05）：整窗页面盖住侧栏，右上角「← 返回」回到原处；登录失效时压在登录页下面，写到一半的反馈还在
         .overlay {
             if router.feedbackShown {
-                FeedbackPage(back: { router.feedbackShown = false }, login: { router.loginShown = true }).transition(.opacity)
+                FeedbackPage(back: { router.feedbackShown = false }).transition(.opacity)
+                    .disabled(account == nil).accessibilityHidden(account == nil)
             }
         }
-        // 登录按 macOS 稿 01 页「02 · 登录页」做成整窗页面（盖住侧栏），右上角「暂不登录」回到游客模式
-        .overlay {
-            if router.loginShown {
-                SignInView(fullPage: true, dismiss: { router.loginShown = false }).transition(.opacity)
-            }
-        }
+        .overlay { if account == nil { SignInView() } }
         .centeredSheet(isPresented: Binding(get: { announcements.detail != nil }, set: { if !$0 { announcements.detail = nil } })) {
             AnnouncementDetailSheet().environment(announcements)
         }
@@ -114,6 +101,8 @@ struct WorkspaceView: View {
         .animation(.easeOut(duration: 0.18), value: network.offline)
         .onChange(of: network.offline) { wasOffline, offline in
             networkNotice = wasOffline && !offline ? .done("网络已恢复") : nil
+            // 断网时打开的 App 停在「暂时连不上」：网络回来自己再试一次
+            if !offline, case .restoring = session.phase, session.errorMessage != nil { Task { await session.restore() } }
         }
         .overlay { XiaohuiFlightLayer(flight: flight) }
         // 所有弹窗与确认框画在整个窗口正中（设计稿 11-16）；浮层也要拿到 router 与公告，所以宿主放在这两个 environment 里面
@@ -152,7 +141,7 @@ struct WorkspaceView: View {
         @Bindable var router = router
         switch router.section {
         case .home:
-            if user != nil {
+            if user != nil { // 离线示例没有账号，不读首页接口
                 // macOS 设计稿 02A：新用户 / 练第一场 / 有记忆三种首页，按长期记忆和模拟面试场次自动选
                 HomeMemoryView(editResume: { router.jump(.editResume($0)) },
                                practice: { router.jump(.mock($0)) },
@@ -163,9 +152,7 @@ struct WorkspaceView: View {
                                // 知识图谱「聊一聊」侧栏：↗ 在对话页接着聊同一条；新建对话后刷新侧栏「最近对话」
                                openChat: { router.jump(.chat($0)) },
                                chatsChanged: reloadChats)
-            } else {
-                GuestHomeView(requireAccount: { requestLogin() })
-            }
+            } else { Color.white }
         case .datasets: DatasetLibraryView(openDataset: $router.openDataset)
         case .mock:
             MockInterviewView(showSchedule: { router.select(.schedule) }, navigate: { router.select($0) }, incomingFocus: $router.mockFocus,
@@ -198,11 +185,6 @@ struct WorkspaceView: View {
 
     private func reloadChats() {
         Task { await agentSessions.load(api: session.api, account: user?.id ?? "") }
-    }
-
-    private func requestLogin() {
-        if user != nil { featureNotice = true; return }
-        router.loginShown = true
     }
 }
 

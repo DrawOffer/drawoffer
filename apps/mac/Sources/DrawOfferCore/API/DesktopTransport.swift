@@ -381,18 +381,8 @@ struct MultipartForm {
 }
 
 public struct DesktopCapabilities: Decodable, Sendable {
-    public let wechat_login_enabled: Bool
     public let browser_login_enabled: Bool?
-    public let password_login_enabled: Bool?
     public let session_protocol: Int
-}
-
-public struct DesktopQRCode: Decodable, Sendable {
-    public let scene: String
-    public let poll_token: String
-    public let qr_base64: String
-    public let expires_in: Int
-    public let poll_interval_seconds: Int
 }
 
 struct DesktopTokens: Decodable, Sendable {

@@ -13,9 +13,6 @@ public protocol APIClient: Sendable {
     func authCapabilities() async throws -> JSONValue
     /// 未登录也能用的接口（匿名反馈、交流群链接）。
     func anonymousRequest(path: String, method: String, body: JSONValue?) async throws -> JSONValue
-    func beginLogin(clientVersion: String) async throws -> DesktopLoginChallenge
-    func loginStatus(_ challenge: DesktopLoginChallenge) async throws -> String
-    func completeLogin(_ challenge: DesktopLoginChallenge) async throws -> User
     func beginBrowserLogin(clientVersion: String) async throws -> BrowserLoginChallenge
     func completeBrowserLogin(callback: URL) async throws -> User
     /// 上传资料，进度是已发送字节与总字节；超过 4 MiB 走分片通道。
@@ -29,7 +26,6 @@ public protocol APIClient: Sendable {
     func downloadDataset(id: String, limit: Int64) async throws -> DatasetFile
     func careerRequest(path: String, method: String, query: [String: String], body: JSONValue?) async throws -> JSONValue
     func currentUser() async throws -> User?
-    func signIn(email: String, password: String) async throws -> User
     func signOut() async throws
     func preparePaper(_ request: ResumeRenderRequest) async throws -> PaperPreparation
     func listResumeTemplates() async throws -> [ResumeTemplate]
@@ -58,7 +54,6 @@ public enum APIError: Error, Equatable {
 }
 
 /// 离线 mock：客户端不携带模板，登录后模板列表为空，真实目录只来自 `GET /api/resume-templates`。
-/// 需后端：登录目前不校验密码，任意邮箱都能进。
 public actor MockAPIClient: APIClient {
     private var user: User?
 
@@ -69,13 +64,6 @@ public actor MockAPIClient: APIClient {
     public static let previewUser = User(id: "1", email: "v3-preview@example.com", nickname: "预览用户", isAdmin: false)
 
     public func currentUser() async throws -> User? { user }
-
-    public func signIn(email: String, password: String) async throws -> User {
-        guard !email.isEmpty, !password.isEmpty else { throw APIError.server(status: 400, code: "INVALID_CREDENTIALS") }
-        let signedIn = User(id: "1", email: email, nickname: email.split(separator: "@").first.map(String.init) ?? "用户", isAdmin: false)
-        user = signedIn
-        return signedIn
-    }
 
     public func signOut() async throws { user = nil }
 
@@ -93,9 +81,6 @@ extension APIClient {
     public func capabilities() async throws -> DesktopCapabilities { throw APIError.invalidResponse }
     public func authCapabilities() async throws -> JSONValue { throw APIError.invalidResponse }
     public func anonymousRequest(path: String, method: String, body: JSONValue?) async throws -> JSONValue { throw APIError.invalidResponse }
-    public func beginLogin(clientVersion: String) async throws -> DesktopLoginChallenge { throw APIError.invalidResponse }
-    public func loginStatus(_ challenge: DesktopLoginChallenge) async throws -> String { throw APIError.invalidResponse }
-    public func completeLogin(_ challenge: DesktopLoginChallenge) async throws -> User { throw APIError.invalidResponse }
     public func beginBrowserLogin(clientVersion: String) async throws -> BrowserLoginChallenge { throw APIError.invalidResponse }
     public func completeBrowserLogin(callback: URL) async throws -> User { throw APIError.invalidResponse }
     public func listResumePage() async throws -> (resumes: [ResumeSummary], defaultID: String?) { throw APIError.unauthorized }
