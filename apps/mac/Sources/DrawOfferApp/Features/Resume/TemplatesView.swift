@@ -4,7 +4,7 @@ import DrawOfferRender
 import SwiftUI
 
 /// 简历模板（Web `features/templates/ResumeTemplatesPage.tsx`）。
-/// 读取 `GET /api/resume-templates` 的真实启用模板与使用次数，并可直接创建简历；游客由外壳拦在首页，进不来这一页。
+/// 读取 `GET /api/resume-templates` 的真实启用模板与使用次数，并可直接创建简历。
 struct TemplatesView: View {
     @Environment(SessionStore.self) private var session
     @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?

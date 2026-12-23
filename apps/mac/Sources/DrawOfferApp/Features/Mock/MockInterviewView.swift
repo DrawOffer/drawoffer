@@ -36,7 +36,7 @@ struct MockInterviewView: View {
 
     var body: some View {
         Group {
-            // 游客进不来这一页；退出登录的一瞬间账号已清空，先留白等外壳切回首页
+            // 退出登录的一瞬间账号已清空，先留白等外壳换成登录页
             if account.isEmpty {
                 Color.white
             } else {

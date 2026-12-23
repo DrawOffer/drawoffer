@@ -15,7 +15,6 @@ private actor FixedAPI: APIClient {
     func currentUser() async throws -> User? { nil }
     func listResumes() async throws -> [ResumeSummary] { [] }
     func listResumeTemplates() async throws -> [ResumeTemplate] { [] }
-    func signIn(email: String, password: String) async throws -> User { throw APIError.invalidResponse }
     func signOut() async throws {}
 }
 

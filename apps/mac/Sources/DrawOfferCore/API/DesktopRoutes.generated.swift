@@ -70,11 +70,7 @@ extension DesktopRoutes {
     GET /api/auth/desktop/capabilities
     POST /api/auth/desktop/logout
     GET /api/auth/desktop/me
-    POST /api/auth/desktop/password
     POST /api/auth/desktop/refresh
-    POST /api/auth/desktop/wechat/exchange
-    POST /api/auth/desktop/wechat/qrcode
-    POST /api/auth/desktop/wechat/status
     GET /api/billing/feature-prices
     GET /api/billing/invite-code
     GET /api/billing/invite-code/miniprogram-code

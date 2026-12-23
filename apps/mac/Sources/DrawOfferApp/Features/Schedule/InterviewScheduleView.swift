@@ -65,7 +65,7 @@ struct InterviewScheduleView: View {
     private func format(_ date: Date, _ pattern: String) -> String { ScheduleInk.format(date, pattern) }
     private func at(_ day: Date, minute: Int) -> Date { calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day)! }
     private var heading: String { SchedulePage.title(month: mode == "month", anchor: anchor) }
-    private var subtitle: String { account.isEmpty ? "游客模式 · 登录后管理面试安排" : SchedulePage.subtitle(interviews, now: Date()) }
+    private var subtitle: String { SchedulePage.subtitle(interviews, now: Date()) }
     /// 首次加载、还没有任何日程数据。
     private var firstLoad: Bool { !account.isEmpty && loading && loadedAccount != account }
     /// 场次能否改期 / 改作答计划：仍为 scheduled。

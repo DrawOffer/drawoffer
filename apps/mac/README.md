@@ -23,7 +23,7 @@ SwiftPM 工程，Swift 6，macOS 14+。
 
 ## 导航
 
-`WorkspaceRouter`（`DrawOfferCore/Navigation`）管当前栏目、整窗页面、额度弹窗和带去目标页的意图。跳转只写 `router.jump(.application(id))`；未登录只开放首页、换账号清空等规则都在里面，有单测。
+`WorkspaceRouter`（`DrawOfferCore/Navigation`）管当前栏目、整窗页面、额度弹窗和带去目标页的意图。跳转只写 `router.jump(.application(id))`；换账号清空等规则都在里面，有单测。没登录时整窗只有登录页 `SignInView`，登录后才出现侧栏和各页；`WorkspaceView` 外壳一直挂着，退出时的清理（草稿、上传、实时事件）都在它上面。
 
 ## 页面
 

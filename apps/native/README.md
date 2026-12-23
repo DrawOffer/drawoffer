@@ -2,7 +2,7 @@
 
 `apps/mac` 是 SwiftUI 客户端，`apps/windows` 是 WinUI 3 客户端。界面使用系统控件，仅简历纸面嵌入离线网页视图，复用 Web 的 `renderResumePrintDocument`；`apps/desktop` 的 Electron 壳是独立线路。
 
-正式 App 注入 desktop Bearer HTTP 客户端，支持启动恢复、续期与退出。Mac 登录不再在客户端内扫码：点击登录打开浏览器 `/desktop-login`，在网页登录并点击“授权并打开客户端”后经 `drawoffer://auth/callback` 回到客户端完成领取（见[桌面会话契约](../../docs/api/http-contracts.md#桌面-bearer-会话)），Windows 仍为微信扫码。Mac 与 Windows 均直接进入工作区首页：未登录或恢复失败时只开放首页，不请求账号资源，不显示未经查询的个人数量，点其他栏目直接弹出登录。客户端不携带任何模板副本，模板只来自登录后的 `GET /api/resume-templates`（过滤已退役 `blank-cn`，显示使用次数）。Mac 简历管理与原生编辑器见下文“Mac 我的简历”；Windows 仍只读。退出后清理准备状态并返回游客首页。Mac 的首页、我的简历、模板、岗位看板与岗位详情、面试排期、文字与语音模拟面试、资料库、账号设置与 AI 对话均已使用原生页面接入现有接口，简历编辑覆盖文字格式、版式与模板切换；桌面端不提供注销账号、密码与微信绑定。Windows 仍以看板、排期、模拟面试与资料库为主。Mock 只用于 Core 测试。协议与权限边界见 [桌面会话契约](../../docs/api/http-contracts.md#桌面-bearer-会话)。
+正式 App 注入 desktop Bearer HTTP 客户端，支持启动恢复、续期与退出。Mac 只有网页登录这一种方式，客户端内没有扫码或邮箱密码登录（开发环境也一样）：没登录时整窗只有登录页，点“在浏览器中登录”打开网页 `/desktop-login`，在网页登录并点击“授权并打开客户端”后经 `drawoffer://auth/callback` 回到客户端完成领取（见[桌面会话契约](../../docs/api/http-contracts.md#桌面-bearer-会话)），Windows 仍为微信扫码。Mac 登录后才进入工作区，恢复登录失败时停在“暂时连不上”，可重试或重新登录；Windows 直接进入工作区首页，未登录或恢复失败时只开放首页，不请求账号资源，不显示未经查询的个人数量，点其他栏目直接弹出登录。客户端不携带任何模板副本，模板只来自登录后的 `GET /api/resume-templates`（过滤已退役 `blank-cn`，显示使用次数）。Mac 简历管理与原生编辑器见下文“Mac 我的简历”；Windows 仍只读。退出后清理准备状态，Mac 回到登录页，Windows 返回游客首页。Mac 的首页、我的简历、模板、岗位看板与岗位详情、面试排期、文字与语音模拟面试、资料库、账号设置与 AI 对话均已使用原生页面接入现有接口，简历编辑覆盖文字格式、版式与模板切换；桌面端不提供注销账号、密码与微信绑定。Windows 仍以看板、排期、模拟面试与资料库为主。Mock 只用于 Core 测试。协议与权限边界见 [桌面会话契约](../../docs/api/http-contracts.md#桌面-bearer-会话)。
 
 ## 界面与 Web 对齐
 
@@ -10,7 +10,7 @@
 
 ### 首页
 
-Mac 登录后首页为 `HomeMemoryView`（macOS 设计稿 02A）：按长期记忆和模拟面试场次自动在新用户、练第一场、有记忆三种状态之间切换；游客显示 `GuestHomeView`。首页问候与对话共用的数据由 `HomeImproveModel` 并行读取本人简历、资料、面试场次、长期记忆与求职画像。
+Mac 登录后首页为 `HomeMemoryView`（macOS 设计稿 02A）：按长期记忆和模拟面试场次自动在新用户、练第一场、有记忆三种状态之间切换。首页问候与对话共用的数据由 `HomeImproveModel` 并行读取本人简历、资料、面试场次、长期记忆与求职画像。
 
 ### 应用图标
 
@@ -20,7 +20,7 @@ Mac 登录后首页为 `HomeMemoryView`（macOS 设计稿 02A）：按长期记�
 
 两端从进程环境读取 `DRAWOFFER_API_ORIGIN`，值必须是受信任的 HTTPS origin，不能包含路径、查询、用户信息或 fragment。缺失或非法时显示配置错误，不回退 Mock。仅本机 HTTP 调试可另设 `DRAWOFFER_ALLOW_LOCAL_HTTP=1`，且地址仅限 localhost、127.0.0.1 或 ::1；这不允许远程明文服务。
 
-Mac 本地运行 URL Scheme 回调需要已注册的 `.app`：`bash apps/mac/scripts/bundle.sh` 生成并注册 `apps/mac/.build/DrawOffer.app`；`apps/mac/scripts/snap.sh launch|shot|press|menu` 以 `DRAWOFFER_SNAPSHOT_DIR` 调试模式启动并导出窗口 PNG 与无障碍树、按标签按下控件，用于与 Web 逐项对照；`apps/mac/scripts/dev-login.sh` 用虚构 Dev 账号完成浏览器登录（仅 Local/Development 密码登录可用）。经系统拉起时没有自定义环境变量，App 回退到上次成功使用的 `DRAWOFFER_API_ORIGIN`。
+Mac 本地运行 URL Scheme 回调需要已注册的 `.app`：`bash apps/mac/scripts/bundle.sh` 生成并注册 `apps/mac/.build/DrawOffer.app`；`apps/mac/scripts/snap.sh launch|shot|press|menu` 以 `DRAWOFFER_SNAPSHOT_DIR` 调试模式启动并导出窗口 PNG 与无障碍树、按标签按下控件，用于与 Web 逐项对照；`apps/mac/scripts/dev-login.sh` 用虚构 Dev 账号完成网页登录（仅 Local/Development）。经系统拉起时没有自定义环境变量，App 回退到上次成功使用的 `DRAWOFFER_API_ORIGIN`。
 
 ```bash
 npm ci --prefix apps/web
@@ -124,7 +124,7 @@ Mac 的私有图片在会话协调器内存里按路径复用（路径带上传�
 
 ## Mac 我的简历
 
-`ResumesView.swift` 按 Web `features/home/HomePage.tsx` 的 02.1 列表结构重做：页头“RESUMES · N 份”眉题、衬线标题与副标题，工具栏为“全部简历 N”与 220px 搜索框，卡片网格最小 199px，卡片显示 A4 缩略纸面、标题与“更新时间 · 已保存”，末尾为跳转模板页的“新建空白简历”虚线卡。更新时间按 Web `formatUpdatedAt` 口径显示（今天时刻、昨天、月-日、跨年年-月-日）。游客保留原新用户引导，不请求账号数据；登录后读取 `GET /api/resumes`，加载中显示骨架，失败显示重新加载，空账号显示新建引导。
+`ResumesView.swift` 按 Web `features/home/HomePage.tsx` 的 02.1 列表结构重做：页头“RESUMES · N 份”眉题、衬线标题与副标题，工具栏为“全部简历 N”与 220px 搜索框，卡片网格最小 199px，卡片显示 A4 缩略纸面、标题与“更新时间 · 已保存”，末尾为跳转模板页的“新建空白简历”虚线卡。更新时间按 Web `formatUpdatedAt` 口径显示（今天时刻、昨天、月-日、跨年年-月-日）。登录后读取 `GET /api/resumes`，加载中显示骨架，失败显示重新加载，空账号显示新建引导。
 
 缩略图与预览弹窗直接使用列表摘要中后端编译好的 `preview.data/style/layout_plan`，经 `preparePaper` 由桌面会话下载私有图片后交给离线纸面；没有预览快照时显示“预览不可用”，单张图片失败沿用私有图片链路的占位提示。导出 PDF 先由用户在系统保存面板选择位置，再以列表中的 `lock_version` 请求 `GET /api/resumes/{id}/pdf`；客户端只接受数字 ID，流式校验 `application/pdf`、声明与实际大小（单份最多 20 MiB）及 `%PDF-` 文件头，数据只在内存中写入所选文件。版本过期（`409 RESUME_PDF_SNAPSHOT_STALE`）或简历已删除时刷新列表并提示重试；鉴权失效沿登录状态路径处理；退出或切换账号清空列表、预览与提示，并用会话 generation 拒绝迟到结果。
 
@@ -134,7 +134,7 @@ Mac 的私有图片在会话协调器内存里按路径复用（路径带上传�
 
 ## 原生岗位看板
 
-Mac 的 `JobsBoardView` 与 Windows 的 `JobsBoardPage/CareerDialogForm` 使用系统控件构建，按 Figma 的 04.1 岗位看板与 04.C01 岗位投递流程 V4 定稿构建页头、统计、看板/列表、阶段与分类结构，不嵌入 React。登录后分页读取全部本人进程与周概览；游客及已登录空账号均保留看板/列表切换、搜索筛选与完整空阶段列，不以插画提示页替代看板；游客提示不代表已查询到个人零条数据，导入/排期会打开登录弹窗，取消保持当前页面。统计来自实际账号数据，不复用 Web 中的示范数值。
+Mac 的 `JobsBoardView` 与 Windows 的 `JobsBoardPage/CareerDialogForm` 使用系统控件构建，按 Figma 的 04.1 岗位看板与 04.C01 岗位投递流程 V4 定稿构建页头、统计、看板/列表、阶段与分类结构，不嵌入 React。登录后分页读取全部本人进程与周概览；空账号保留看板/列表切换（Windows 游客同样）、搜索筛选与完整空阶段列，不以插画提示页替代看板；游客提示不代表已查询到个人零条数据，导入/排期会打开登录弹窗，取消保持当前页面（以上游客行为只有 Windows 有，Mac 没登录时只有登录页）。统计来自实际账号数据，不复用 Web 中的示范数值。
 
 支持公司/岗位/阶段搜索、最近排期或最先添加排序、分类分组、隐藏阶段、列拖动与左右移动、拖动岗位后确认推进，动态面试名称独立成列。列表包含公司/岗位、分类、进度、最近安排、投递日期和更新时间。岗位支持手填或文字智能提取、现有/新岗位面试排期、分类、备注、阶段历史、终止和已结束记录的确认删除；详情提供排期改期、作答计划、完成与取消。两端支持 PNG/JPEG 截图智能提取，并可在投递时选择已保存的本人简历。浏览器插件入口展示安装说明，安装包仍从 Web 下载。
 
@@ -152,7 +152,7 @@ Mac 添加阶段弹窗按 Web `AddNextStageDialog` 重做：880×780，左侧 27
 
 ## 原生面试排期
 
-入口为 SwiftUI 的 `InterviewScheduleView` 和 WinUI 的 `InterviewSchedulePage`，复用 Dev 的月/周日历结构、日期导航、搜索、取消状态筛选和底部最近三项安排。游客显示真实日历骨架，不请求账号数据；新建面试触发登录，取消登录保留当前日期和视图。日历按可用空间伸展，月历只补齐当月所需的四至六周；周历保留全天小时网格并默认滚动至 08:00。另有原生列表视图。
+入口为 SwiftUI 的 `InterviewScheduleView` 和 WinUI 的 `InterviewSchedulePage`，复用 Dev 的月/周日历结构、日期导航、搜索、取消状态筛选和底部最近三项安排。Windows 游客显示真实日历骨架，不请求账号数据；新建面试触发登录，取消登录保留当前日期和视图。日历按可用空间伸展，月历只补齐当月所需的四至六周；周历保留全天小时网格并默认滚动至 08:00。另有原生列表视图。
 
 登录后按不透明游标读取本人排期和求职进程。跨账号、退出、离开页面清理数据并拒绝迟到加载。固定场次显示在小时网格，测评/笔试开放窗口展示在顶部；窗口内的个人作答计划单独投影到小时网格，调整时调用 answer-plan，不改变官方窗口。固定场次和个人计划支持拖动提出改期，缩放边缘以 15 分钟步进提出新时段，操作均经过确认表单而非松手即写入。双击空白时间或拖选时间段进入新建；月历溢出安排在原生轻量弹层中查看。
 
@@ -192,7 +192,7 @@ Mac `PlansSheet.swift` 与 Windows `Shell/PlansDialog*.cs` 按后端方案卡展
 
 ### 模拟面试
 
-`MockInterviewView.swift` 与 `MockInterviewPage.cs` 实现游客首页、练习记录、背景配置、文字作答与评估报告。Mac 已按 Web `MockInterviewHome`/`MockInterviewNew`/`MockInterviewSession`/`MockInterviewReport` 重做界面：首页含最近面试卡（日期卡、准备度与题型覆盖、推荐练习）、未完成场次条、首次使用引导、练习数据（平均分环、得分趋势、五维雷达）、在投岗位卡与通用练习入口；练习记录为状态分段、岗位/类型/排序筛选与六列表格；新建页为 560pt 单列表单与“更多设置”弹窗；作答页为题号进度条、按题分组的对话线程与圆角输入框（Enter 发送、Shift+Enter 换行）；报告页含总分与计算式、能力维度雷达与条形、可展开的逐题问答与分析、改进建议、简历风险与事实核验。Mac 也支持语音面试（见下文“Mac 语音面试”）。详情以真实后端状态为准；创建、题目、追问、评分和报告不在客户端模拟。准备/评估可离开后继续，回答结果不确定时保留同一 `Idempotency-Key` 安全重试；资料列表仅用于选择本人已解析的文档。流程及语音边界见 [模拟面试](../../docs/features/mock-interview.md#原生面试)。
+`MockInterviewView.swift` 与 `MockInterviewPage.cs` 实现首页（游客首页只有 Windows 有）、练习记录、背景配置、文字作答与评估报告。Mac 已按 Web `MockInterviewHome`/`MockInterviewNew`/`MockInterviewSession`/`MockInterviewReport` 重做界面：首页含最近面试卡（日期卡、准备度与题型覆盖、推荐练习）、未完成场次条、首次使用引导、练习数据（平均分环、得分趋势、五维雷达）、在投岗位卡与通用练习入口；练习记录为状态分段、岗位/类型/排序筛选与六列表格；新建页为 560pt 单列表单与“更多设置”弹窗；作答页为题号进度条、按题分组的对话线程与圆角输入框（Enter 发送、Shift+Enter 换行）；报告页含总分与计算式、能力维度雷达与条形、可展开的逐题问答与分析、改进建议、简历风险与事实核验。Mac 也支持语音面试（见下文“Mac 语音面试”）。详情以真实后端状态为准；创建、题目、追问、评分和报告不在客户端模拟。准备/评估可离开后继续，回答结果不确定时保留同一 `Idempotency-Key` 安全重试；资料列表仅用于选择本人已解析的文档。流程及语音边界见 [模拟面试](../../docs/features/mock-interview.md#原生面试)。
 
 
 ### Mac 语音面试

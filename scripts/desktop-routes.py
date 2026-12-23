@@ -14,13 +14,12 @@ SOURCES = ROOT / "apps/mac/Sources"
 OUTPUT = SOURCES / "DrawOfferCore/API/DesktopRoutes.generated.swift"
 VERBS = {"get", "post", "put", "patch", "delete", "websocket"}
 
-# 没有 client_access 标记、但桌面端可以调的接口：不要求登录的公开接口，以及桌面登录本身。后端删掉它们时同样会报错。
+# 没有 client_access 标记、但桌面端可以调的接口：不要求登录的公开接口，以及桌面登录本身（只有网页授权；后端的密码、微信扫码登录 Mac 端不用，不放行）。后端删掉它们时同样会报错。
 PUBLIC = {
     "GET /api/agent/readiness", "GET /api/community-groups", "GET /api/company-logos/{token}", "GET /api/plugin-releases/current",
     "GET /api/auth/capabilities", "GET /api/auth/default-avatar", "GET /api/auth/desktop/capabilities", "GET /api/auth/desktop/me",
-    "POST /api/auth/desktop/browser/exchange", "POST /api/auth/desktop/password", "POST /api/auth/desktop/refresh",
-    "POST /api/auth/desktop/logout", "POST /api/auth/desktop/wechat/qrcode", "POST /api/auth/desktop/wechat/status",
-    "POST /api/auth/desktop/wechat/exchange", "WEBSOCKET /api/mock-interviews/{uuid}/speech",
+    "POST /api/auth/desktop/browser/exchange", "POST /api/auth/desktop/refresh",
+    "POST /api/auth/desktop/logout", "WEBSOCKET /api/mock-interviews/{uuid}/speech",
 }
 
 # 客户端已经写好、后端还没对桌面开放的接口：不进路由表（请求会在本机直接失败并走各处的退路），开放后从这里删掉再重新生成。

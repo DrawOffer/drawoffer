@@ -26,6 +26,8 @@ struct DrawOfferApp: App {
     @State private var session: SessionStore?
     @State private var configurationError: String?
     @State private var started = false
+    /// 上次关掉时是否登录着：打开后、恢复登录有结果之前，用它决定先开小窗还是工作区大小，免得窗口跳一下。
+    @AppStorage("mainWindowSignedIn") private var wasSignedIn = false
     private let lease: DesktopInstanceLease?
 
     init() {
@@ -65,6 +67,18 @@ struct DrawOfferApp: App {
         lease = instanceLease
     }
 
+    /// 只有登录页时用小窗。
+    private var compact: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DRAWOFFER_MOCK_FIXTURE"] != nil { return false }
+        #endif
+        switch session?.phase {
+        case .signedIn: return false
+        case .restoring: return !wasSignedIn
+        case .signedOut, nil: return true
+        }
+    }
+
     var body: some Scene {
         Window("DrawOffer", id: "main") {
             Group {
@@ -85,7 +99,16 @@ struct DrawOfferApp: App {
                     ContentUnavailableView("无法连接服务", systemImage: "network.slash",
                         description: Text(configurationError ?? "配置无效"))
                 }
-            }.frame(minWidth: 1080, minHeight: 700)
+            }.frame(minWidth: compact ? MainWindowSize.loginMinimum.width : MainWindowSize.workspaceMinimum.width,
+                    minHeight: compact ? MainWindowSize.loginMinimum.height : MainWindowSize.workspaceMinimum.height)
+                .background(MainWindowFitter(compact: compact))
+                .onChange(of: session?.phase) { _, phase in
+                    switch phase {
+                    case .signedIn: wasSignedIn = true
+                    case .signedOut: wasSignedIn = false
+                    default: break
+                    }
+                }
                 .onAppear {
                     DebugSnapshot.startIfConfigured()
                     if let url = Bundle.module.url(forResource: "AppIcon", withExtension: "png"),
@@ -96,6 +119,7 @@ struct DrawOfferApp: App {
         }
         // 单层窗口：隐藏标题栏，红绿灯浮在侧栏 / 编辑器工具栏左上，内容铺到窗口顶边。
         .windowStyle(.hiddenTitleBar)
+        .defaultSize(MainWindowSize.login)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("账号") {

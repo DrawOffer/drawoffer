@@ -3,238 +3,115 @@ import Foundation
 import DrawOfferCore
 import SwiftUI
 
-/// 登录（macOS 稿 01 页「02 · 登录页 · 生产环境」37:1135）：微信扫码登录 DrawOffer。
-/// A 未勾选协议：二维码虚化，上面叠「请先勾选下方协议」；B 勾选后显示小程序码并轮询；
-/// C 手机上确认后只显示加载，不单独做「已扫码」（与 Web 一致，后端也没有扫码未确认这一态）；D 过期换成「二维码已过期 · 刷新二维码」。
-/// 后端没开微信登录（开发环境）时，二维码框里换成「在浏览器中登录」，授权码经 `drawoffer://auth/callback` 回到客户端。
+/// 登录页：没登录时整个窗口只有它，登录后才进工作区。登录只有一种方式：点「在浏览器中登录」打开网页 `/desktop-login`，在网页登录并授权后，
+/// 授权码经 `drawoffer://auth/callback` 回到客户端。账号密码、扫码和用户协议都在网页上，客户端里没有。
+/// 版式照 macOS 稿 01 页「02 · 登录页 · 浏览器登录」304:356 的 A–E。
 struct SignInView: View {
     @Environment(SessionStore.self) private var session
-    /// true：整窗登录页（左上品牌、底部版权）；默认只画中间一列，放进登录弹窗。
-    var fullPage = false
-    /// 整窗登录页右上角的「暂不登录」；为空时不显示。
-    var dismiss: (() -> Void)? = nil
-
-    @State private var agreed = false
     @State private var capabilities: DesktopCapabilities?
-    @State private var state: QRState = .idle
-    @State private var refresh = 0
     @State private var message: String?
+    /// 只在「连不上」页显示，离开那一页就不该再出现
+    @State private var offlineMessage: String?
     @State private var opening = false
-    @State private var email = ""
-    @State private var password = ""
-    @State private var submitting = false
-
-    enum QRState: Equatable { case idle, loading, ready(NSImage), confirming, expired, failed }
-
-    private var wechat: Bool { capabilities?.wechat_login_enabled ?? true }
-    /// 与 Web 一致：开发/本地环境（服务端 password_login_enabled）在客户端内用邮箱密码登录，不再跳浏览器。
-    private var passwordMode: Bool { !wechat && capabilities?.password_login_enabled == true }
+    @State private var retrying = false
 
     var body: some View {
-        ZStack {
-            column
-            if fullPage {
-                VStack(spacing: 0) {
-                    // 左上品牌（Brand/Lockup，Web drawoffer-lockup.png 高 22）+ 求职工作台 12，距左 35.5、距顶 34。
-                    HStack(spacing: 8) {
-                        SignInLockup()
-                        Text("求职工作台").font(V3.sans(12)).foregroundStyle(V3.fnt)
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 35.5).padding(.top, 34)
-                    .overlay(alignment: .topTrailing) {
-                        // 右上「暂不登录」（稿 E 125:445）。生产稿 A/B/D 此处是界面语言，Mac 端还没有英文文案，暂不放。
-                        if let dismiss {
-                            Button("暂不登录", action: dismiss).buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.sub)
-                                .padding(.trailing, 35.5).padding(.top, 33).keyboardShortcut(.cancelAction)
-                        }
-                    }
-                    Spacer()
-                    Text("© 2026 DrawOffer").font(V3.sans(12)).foregroundStyle(V3.fnt2).padding(.bottom, 16)
-                }
-            }
+        Group {
+            if case .restoring = session.phase {
+                if session.errorMessage == nil && !retrying { RestoringMark() } else { unreachablePage }
+            } else if session.browserLoginPending { waitingPage }
+            else if capabilities?.browser_login_enabled == false { unavailablePage }
+            else { welcomePage }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.white)
-        .task { capabilities = try? await session.api.capabilities() }
-        .task(id: "\(agreed)|\(refresh)|\(wechat)") { await runQR() }
+        .background(SignInPalette.page)
+        // 按整个窗口居中，不让隐藏的标题栏把内容往下推
+        .ignoresSafeArea()
+        // 登录页会一直停着，状态变了（例如连上了）就重读一次
+        .task(id: session.phase) { if let value = try? await session.api.capabilities() { capabilities = value } }
     }
 
-    /// 登录列：标题 30 宋体 → 说明 14（距 7）→ 240 方框（距 38）→ 提示 13（距 18）→ 协议（距 36）。
-    @ViewBuilder private var column: some View {
-        if passwordMode { passwordColumn } else { wechatColumn }
-    }
+    // MARK: 浏览器登录
 
-    /// 开发环境邮箱登录（稿 E 125:419）：仅开发环境标签 → 标题 → 说明 → 邮箱 / 密码 → 协议 → 320×40 墨黑胶囊「登录 →」。
-    /// 稿里协议只有文字；与 Web AuthPage 一致保留复选框，未勾选不能登录。
-    private var passwordColumn: some View {
+    /// 稿 A / C：标识 88 → 手写字标（距 32）→ 一句话（距 20）→ 按钮（距 36），整组居中。错误挂在按钮下面，不挤动上面。
+    private var welcomePage: some View {
         VStack(spacing: 0) {
-            Text("仅开发环境").font(V3.sans(11)).foregroundStyle(V3.sub)
-                .padding(.horizontal, 8).padding(.vertical, 3).background(Color(hex: 0xF3F3F1), in: RoundedRectangle(cornerRadius: 10))
-            Text("登录 DrawOffer。").font(V3.serif(30)).foregroundStyle(V3.txt).frame(height: 43).padding(.top, 14)
-            Text("开发环境支持使用邮箱和密码进入工作台。").font(V3.sans(14)).foregroundStyle(V3.sub).frame(height: 17).padding(.top, 7)
-            VStack(alignment: .leading, spacing: 16) {
-                passwordField("邮箱") { TextField("邮箱", text: $email, prompt: Text("you@example.com").foregroundStyle(V3Skeleton.faint)).textContentType(.username) }
-                passwordField("密码") { SecureField("密码", text: $password, prompt: Text("至少 8 位").foregroundStyle(V3Skeleton.faint)).textContentType(.password) }
-            }.frame(width: 320).padding(.top, 34)
-            agreement.padding(.top, 22)
-            if let error = message ?? session.errorMessage {
-                Text(error).font(V3.sans(12)).foregroundStyle(V3.red).multilineTextAlignment(.center).frame(maxWidth: 320).padding(.top, 12)
+            BrandMark().frame(width: 88, height: 88).accessibilityHidden(true)
+            SignInWordmark().padding(.top, 32)
+            Text("下一场面试，会比这一场更好").font(V3.sans(16)).foregroundStyle(SignInPalette.sub).frame(height: 24).padding(.top, 20)
+            Button { openBrowser() } label: {
+                Text("在浏览器中登录")
+                Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).frame(width: 16, height: 16).accessibilityHidden(true)
             }
-            Button { submitPassword() } label: { Text(submitting ? "登录中…" : "登录  →") }
-                .buttonStyle(SignInSubmitStyle()).keyboardShortcut(.defaultAction)
-                .disabled(submitting || !agreed || email.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty).padding(.top, 20)
+            .buttonStyle(SignInPrimaryStyle()).keyboardShortcut(.defaultAction).disabled(opening)
+            .overlay(alignment: .top) { errorLine(message ?? session.errorMessage).offset(y: 54) }
+            .padding(.top, 36)
         }
     }
 
-    /// 字段：12 号 sub 标签，下距 6 是 320×40 白底、圆角 8、#E4E4E0 描边的输入框（左右 12，无图标）。
-    private func passwordField<Field: View>(_ label: String, @ViewBuilder field: () -> Field) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(V3.sans(12)).foregroundStyle(V3.sub)
-            field().textFieldStyle(.plain).font(V3.sans(14)).disabled(submitting).onSubmit { submitPassword() }
-                .padding(.horizontal, 12).frame(height: 40)
-                .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(V3.cl))
+    /// 稿 B：网页已经打开，等授权回来。
+    private var waitingPage: some View {
+        SignInStatusPage(title: "请在浏览器中继续", note: "在网页登录并点“授权并打开客户端”，\n完成后会自动回到这里。") {
+            Button("返回") { message = nil; session.cancelBrowserLogin() }.buttonStyle(SignInSmallStyle(quiet: true)).keyboardShortcut(.cancelAction)
+            Button("重新打开登录页") { openBrowser() }.buttonStyle(SignInSmallStyle()).keyboardShortcut(.defaultAction).disabled(opening)
+        } footer: { errorLine(message ?? session.errorMessage) }
+    }
+
+    /// 稿 D：本机有登录凭据，但这次没连上。凭据还在，先重试；也可以直接重新登录。
+    private var unreachablePage: some View {
+        SignInStatusPage(title: "暂时连不上 DrawOffer", note: "你的登录还保留着，检查网络后再试一次。") {
+            Button("重新登录") { signInAgain() }.buttonStyle(SignInSmallStyle(quiet: true)).disabled(opening || retrying)
+            Button(retrying ? "重试中…" : "重试") { retryRestore() }.buttonStyle(SignInSmallStyle()).keyboardShortcut(.defaultAction).disabled(opening || retrying)
+        } footer: { errorLine(offlineMessage) }
+    }
+
+    /// 服务端没开浏览器登录（通常是没配 AUTH_DESKTOP_RETRY_ENCRYPTION_KEY）：同 Web，提示暂不可用并可重试。稿里没有这一状态，沿用 D 的版式。
+    private var unavailablePage: some View {
+        SignInStatusPage(title: "登录服务暂时不可用", note: "请稍后再试一次。") {
+            Button("重试") { recheckService() }.buttonStyle(SignInSmallStyle()).keyboardShortcut(.defaultAction)
+        } footer: { errorLine(message ?? session.errorMessage) }
+    }
+
+    @ViewBuilder private func errorLine(_ text: String?) -> some View {
+        if let text {
+            Text(text).font(V3.sans(13)).foregroundStyle(V3.red).multilineTextAlignment(.center).lineSpacing(3)
+                .frame(width: 384).fixedSize()
         }
-    }
-
-    private func submitPassword() {
-        let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard agreed, !submitting, !address.isEmpty, !password.isEmpty else { return }
-        submitting = true
-        message = nil
-        Task { @MainActor in
-            await session.signIn(email: address, password: password)
-            submitting = false
-            if case .signedIn = session.phase { password = "" }
-        }
-    }
-
-    private var wechatColumn: some View {
-        VStack(spacing: 0) {
-            Text("微信扫码登录 DrawOffer").font(V3.serif(30)).foregroundStyle(V3.txt).frame(height: 43)
-            Text("首次扫码会自动创建账号，无需填写表单。").font(V3.sans(14)).foregroundStyle(V3.sub).frame(height: 17).padding(.top, 7)
-            box.padding(.top, 38)
-            hint.frame(height: 16).padding(.top, 18)
-            agreement.padding(.top, 36)
-            if let error = message ?? session.errorMessage {
-                Text(error).font(V3.sans(12)).foregroundStyle(V3.red).multilineTextAlignment(.center).frame(maxWidth: 320).padding(.top, 14)
-            }
-            if case .restoring = session.phase {
-                Button("重试恢复登录") { Task { await session.restore() } }.buttonStyle(.link).font(V3.sans(12)).padding(.top, 8)
-            }
-        }
-    }
-
-    /// 240×240 白底、圆角 16、#E4E4E0 描边的二维码框。
-    private var box: some View {
-        ZStack {
-            if !wechat, capabilities?.browser_login_enabled == true { browserLogin }
-            else if !wechat { loginUnavailable }
-            else if !agreed {
-                // A（36:6726）：示意码上整块盖 82% 白，中间 157×61 白卡（圆角 9.5、#E4E4E0 描边、无阴影）。
-                AccountSignInQRPlaceholder()
-                Color.white.opacity(0.82)
-                VStack(spacing: 2) {
-                    Text("请先勾选下方协议").font(V3.sans(15, weight: .medium)).foregroundStyle(V3.txt)
-                    Text("勾选后即可扫码登录").font(V3.sans(12)).foregroundStyle(V3.fnt)
-                }
-                .frame(width: 157, height: 61)
-                .background(.white, in: RoundedRectangle(cornerRadius: 9.5))
-                .overlay(RoundedRectangle(cornerRadius: 9.5).stroke(V3.cl))
-            } else {
-                switch state {
-                case .ready(let image): Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(width: 200, height: 200).accessibilityLabel("微信登录二维码")
-                case .expired, .failed:
-                    // D（36:5932）：整框白底，「二维码已过期」15 中黑，下距 8 是 32 高墨黑主按钮。
-                    VStack(spacing: 8) {
-                        Text(state == .expired ? "二维码已过期" : "暂时无法获取二维码").font(V3.sans(15, weight: .medium)).foregroundStyle(V3.txt)
-                        Button(state == .expired ? "刷新二维码" : "重试") { refresh += 1 }.buttonStyle(SignInProminentStyle())
-                    }
-                case .idle, .loading, .confirming: ProgressView().controlSize(.small)
-                }
-            }
-        }
-        .frame(width: 240, height: 240)
-        .background(.white, in: RoundedRectangle(cornerRadius: 14))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(V3.cl))
-    }
-
-    /// 服务端扫码、浏览器、邮箱三种桌面登录都没开（通常是没配 AUTH_DESKTOP_RETRY_ENCRYPTION_KEY）：同 Web，提示暂不可用并可重试。
-    private var loginUnavailable: some View {
-        VStack(spacing: 12) {
-            if capabilities == nil { ProgressView().controlSize(.small) }
-            else {
-                Text("登录服务暂时不可用，请稍后重试。").font(V3.sans(13)).foregroundStyle(V3.sub).multilineTextAlignment(.center)
-                Button("重试") { Task { capabilities = try? await session.api.capabilities() } }
-                    .buttonStyle(V3ButtonStyle(kind: .ghost, height: 30))
-            }
-        }.padding(20)
-    }
-
-    /// 开发环境没有微信登录：框里放「在浏览器中登录」，同样要先勾选协议。
-    private var browserLogin: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "safari").font(.system(size: 28, weight: .light)).foregroundStyle(V3.fnt)
-            Text(session.browserLoginPending ? "已在浏览器打开登录页" : "在浏览器中完成登录").font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt)
-            Button(session.browserLoginPending ? "重新打开" : "在浏览器中登录") { openBrowser() }
-                .buttonStyle(V3ButtonStyle(kind: .dark, height: 32)).disabled(opening || !agreed)
-        }.padding(20)
-    }
-
-    @ViewBuilder private var hint: some View {
-        Text(wechat ? "打开微信扫一扫，在手机上确认登录" : capabilities?.browser_login_enabled == true ? "登录后会自动回到客户端" : " ").font(V3.sans(13)).foregroundStyle(V3.fnt)
-    }
-
-    /// 协议：原生复选框 + 13 号 sub 文字，《用户协议》《隐私政策》用 #2E53AA 文字链。
-    private var agreement: some View {
-        HStack(spacing: 8) {
-            Toggle("", isOn: $agreed).toggleStyle(.checkbox).labelsHidden().accessibilityLabel("我已阅读并同意用户协议和隐私政策")
-            HStack(spacing: 0) {
-                Text("我已阅读并同意").foregroundStyle(V3.sub).onTapGesture { agreed.toggle() }
-                Button("《用户协议》") { WebBridge.open("/terms", api: session.api) }.buttonStyle(.plain).foregroundStyle(V3.link)
-                Text("和").foregroundStyle(V3.sub)
-                Button("《隐私政策》") { WebBridge.open("/privacy", api: session.api) }.buttonStyle(.plain).foregroundStyle(V3.link)
-            }.font(V3.sans(13))
-        }.frame(height: 20)
     }
 
     // MARK: 动作
 
-    /// 勾选后取码并按后端给的间隔轮询；确认后换取令牌，过期或取消就停在 D 态等用户刷新。
-    private func runQR() async {
-        let client = session.api
-        guard wechat, agreed else { state = .idle; return }
+    /// 没读到就留在「暂时不可用」页说明原因，不当成已经恢复。
+    private func recheckService() {
         message = nil
-        state = .loading
-        let challenge: DesktopLoginChallenge
-        do { challenge = try await client.beginLogin(clientVersion: DesktopClient.version) }
-        catch is CancellationError { return }
-        catch {
-            if Task.isCancelled { return }
-            state = .failed; return
+        Task { @MainActor in
+            do { capabilities = try await session.api.capabilities() }
+            catch { message = "还是连不上，请检查网络后再试。" }
         }
-        guard let data = Data(base64Encoded: challenge.qrcode.qr_base64), let image = NSImage(data: data) else { state = .failed; return }
-        state = .ready(image)
-        let deadline = Date().addingTimeInterval(TimeInterval(max(30, challenge.qrcode.expires_in)))
-        let interval = max(1, challenge.qrcode.poll_interval_seconds)
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(interval))
-            if Task.isCancelled { return }
-            if Date() >= deadline { state = .expired; return }
-            guard let status = try? await client.loginStatus(challenge) else { continue }
-            switch status {
-            case "confirmed", "consumed":
-                state = .confirming
-                do { try await session.completeDesktopLogin(challenge) }
-                catch is CancellationError { return }
-                catch {
-                    if Task.isCancelled { return }
-                    message = "登录未完成，请刷新二维码后重新扫码。"
-                    state = .expired
-                }
-                return
-            case "expired", "cancelled": state = .expired; return
-            default: continue
-            }
+    }
+
+    /// 重试时停在这一页（`restore()` 会先清掉错误），连不上也不会来回闪。
+    private func retryRestore() {
+        retrying = true
+        offlineMessage = nil
+        Task { @MainActor in
+            await session.restore()
+            retrying = false
+        }
+    }
+
+    /// 重新登录会清掉本机保留的凭据，所以先确认连得上服务端，连不上就什么都不动。
+    private func signInAgain() {
+        opening = true
+        message = nil
+        offlineMessage = nil
+        Task { @MainActor in
+            defer { opening = false }
+            do { capabilities = try await session.api.capabilities() }
+            catch { offlineMessage = "还是连不上，请检查网络后再试。"; return }
+            // 网络恢复时会自动恢复登录：已经成功，或正在进行（错误已清空），都不要把凭据清掉
+            guard case .restoring = session.phase, session.errorMessage != nil else { return }
+            await startBrowserLogin()
         }
     }
 
@@ -243,101 +120,103 @@ struct SignInView: View {
         message = nil
         Task { @MainActor in
             defer { opening = false }
-            do {
-                let url = try await session.beginBrowserLogin(clientVersion: DesktopClient.version)
-                if !DebugSnapshot.recordBrowserURL(url) { NSWorkspace.shared.open(url) }
-            } catch {
-                message = "暂时无法打开登录页，请检查网络后重试。"
-            }
+            await startBrowserLogin()
+        }
+    }
+
+    private func startBrowserLogin() async {
+        do {
+            let url = try await session.beginBrowserLogin(clientVersion: DesktopClient.version)
+            if !DebugSnapshot.recordBrowserURL(url) { NSWorkspace.shared.open(url) }
+        } catch {
+            message = "暂时无法打开登录页，请检查网络后重试。"
         }
     }
 }
 
-/// 左上品牌字标（Web `assets/drawoffer-lockup.png`，稿 Brand/Lockup 高 22）。
-private struct SignInLockup: View {
-    private static let image: NSImage? = Bundle.module.url(forResource: "lockup", withExtension: "png", subdirectory: "Branding").flatMap(NSImage.init(contentsOf:))
+/// 登录页专用色（Web 新登录页 `auth.css`）。
+private enum SignInPalette {
+    static let page = Color(hex: 0xFAF9F5)
+    static let ink = Color(hex: 0x141413)
+    static let sub = Color(hex: 0x5E5D59)
+    static let line = Color(hex: 0xD9D6CB)
+}
+
+/// 稿 B / D 共用：标识 48 → 标题 24 宋体（距 16）→ 说明 15（距 16）→ 一排按钮（距 16，行高 40）。footer 挂在下面，不挤动上面。
+private struct SignInStatusPage<Actions: View, Footer: View>: View {
+    let title: String
+    let note: String
+    @ViewBuilder let actions: Actions
+    @ViewBuilder let footer: Footer
     var body: some View {
-        if let image = Self.image {
-            Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(height: 22).accessibilityLabel("DrawOffer")
+        VStack(spacing: 0) {
+            BrandMark().frame(width: 48, height: 48).accessibilityHidden(true)
+            Text(title).font(V3.serif(24)).foregroundStyle(SignInPalette.ink).frame(height: 34).padding(.top, 16)
+            // 稿的行高是 24；SwiftUI 只给行间距，用系统字体 15 号的自然行高（约 18）补到 24
+            Text(note).font(V3.sans(15)).foregroundStyle(SignInPalette.sub).multilineTextAlignment(.center).lineSpacing(6).padding(.vertical, 3).padding(.top, 16)
+            HStack(spacing: 8) { actions }.frame(height: 40).padding(.top, 16)
+                .overlay(alignment: .bottom) { footer.alignmentGuide(.bottom) { $0[.top] - 10 } }
+        }
+    }
+}
+
+/// 稿 E：打开时正在恢复登录，只有居中的标识。网慢时过 2 秒在下面补一行字，免得像卡住。
+private struct RestoringMark: View {
+    @State private var slow = false
+    var body: some View {
+        BrandMark().frame(width: 48, height: 48)
+            .overlay(alignment: .bottom) {
+                Text("正在恢复登录…").font(V3.sans(13)).foregroundStyle(SignInPalette.sub).fixedSize()
+                    .opacity(slow ? 1 : 0).alignmentGuide(.bottom) { $0[.top] - 16 }
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("正在恢复登录")
+            .task {
+                guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                withAnimation(.easeOut(duration: 0.2)) { slow = true }
+            }
+    }
+}
+
+/// 手写字标（Web `assets/drawoffer-wordmark-hand.svg`，稿 Wordmark 高 40）。
+private struct SignInWordmark: View {
+    var body: some View {
+        if let image = BundledImage.named("wordmark-hand", "svg", in: "Branding") {
+            Image(nsImage: image).resizable().interpolation(.high).scaledToFit().frame(height: 40).accessibilityLabel("DrawOffer")
         } else {
-            Text("DrawOffer").font(.system(size: 19, weight: .bold)).foregroundStyle(V3.txt)
+            Text("DrawOffer").font(.system(size: 34, weight: .bold)).foregroundStyle(SignInPalette.ink).frame(height: 40)
         }
     }
 }
 
-/// D 态「刷新二维码」（macOS / Button / Prominent）：32 高、左右 16、圆角 8 的墨黑按钮，13 中黑白字。
-private struct SignInProminentStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(V3.sans(13, weight: .medium)).foregroundStyle(.white)
-            .padding(.horizontal, 16).frame(height: 32)
-            .background(configuration.isPressed ? Color(hex: 0x0E0E0D) : V3.txt, in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-/// 稿 E「登录 →」：320×40 #1C1C1B 胶囊，14 号白字。
-private struct SignInSubmitStyle: ButtonStyle {
+/// 稿 Login Button / Primary：40 高、圆角 10、#141413，14 号中粗白字，后面跟一个 16 的箭头。
+private struct SignInPrimaryStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(V3.sans(14)).foregroundStyle(.white)
-            .frame(width: 320, height: 40)
-            .background(configuration.isPressed ? Color(hex: 0x0E0E0D) : Color(hex: 0x1C1C1B), in: Capsule())
-            .opacity(enabled ? 1 : 0.38)
-            .contentShape(Capsule())
+        let shape = RoundedRectangle(cornerRadius: 10)
+        return HStack(spacing: 6) { configuration.label }
+            .font(V3.sans(14, weight: .medium)).foregroundStyle(.white).lineLimit(1).fixedSize()
+            .padding(.leading, 20).padding(.trailing, 16).frame(height: 40)
+            .background(configuration.isPressed ? Color.black : hovering ? Color(hex: 0x30302E) : SignInPalette.ink, in: shape)
+            .opacity(enabled ? 1 : 0.38).contentShape(shape).onHover { hovering = $0 }
     }
 }
 
-/// A 态的示意二维码（稿 Login/QR 36:6513）：200×200、距框 20；三个定位角 56/40/24（圆角 10/6/3），
-/// 其余 8×8 圆角 1.5 的 #1D1D1B 方块照稿逐格排布，中间 40×40 白底圆角 8 的「D」。真码在勾选后才取。
-private struct AccountSignInQRPlaceholder: View {
-    /// 25×25 格，`#` 为方块（定位角另画）。
-    private static let modules = [
-        ".........#......#........",
-        ".........##.####.........",
-        "...........#.##.#........",
-        ".........##..............",
-        "........###.##.#.........",
-        ".........##.##..#........",
-        "..........#.##..#........",
-        "........###.##...........",
-        ".###..##.##..##.##.#.#..#",
-        "#.###.####.#.....####....",
-        "..#..##........#####..#.#",
-        "#....#.#.#.....#.#.##.#..",
-        "#.#..#...#......##..#.###",
-        "#...##.###.....#..#.#.#.#",
-        "##.#.#####.....#.#####...",
-        ".##..##..#####......#....",
-        "....#.#.....#.#.#.#..###.",
-        "........####...#...#..###",
-        "........###.........###..",
-        "........##....###..#.###.",
-        ".........###..###.#..#...",
-        "................##....#.#",
-        "..........#..#.###..#...#",
-        "........###.###.....#.###",
-        ".........####...#.###.#..",
-    ]
-
-    var body: some View {
-        Canvas { context, _ in
-            let ink = GraphicsContext.Shading.color(V3.txt), paper = GraphicsContext.Shading.color(.white)
-            let origin = CGPoint(x: 20, y: 20), cell: CGFloat = 8
-            func box(_ x: CGFloat, _ y: CGFloat, _ side: CGFloat, _ radius: CGFloat, _ shading: GraphicsContext.Shading) {
-                context.fill(Path(roundedRect: CGRect(x: origin.x + x, y: origin.y + y, width: side, height: side), cornerRadius: radius), with: shading)
+/// 稿 Login Button / Ghost：32 高、圆角 8、14 号字；默认白底描边，`quiet` 没有底和边。
+private struct SignInSmallStyle: ButtonStyle {
+    var quiet = false
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        let active = hovering || configuration.isPressed
+        return configuration.label.font(V3.sans(14)).foregroundStyle(quiet && !active ? SignInPalette.sub : SignInPalette.ink).lineLimit(1).fixedSize()
+            .padding(.horizontal, quiet ? 16 : 17).frame(height: 32)
+            .background {
+                if quiet { shape.fill(SignInPalette.ink.opacity(configuration.isPressed ? 0.09 : hovering ? 0.05 : 0)) }
+                else { shape.fill(configuration.isPressed ? Color(hex: 0xF0EEE6) : hovering ? SignInPalette.page : .white).overlay(shape.strokeBorder(SignInPalette.line)) }
             }
-            for (x, y) in [(CGFloat(0), CGFloat(0)), (144, 0), (0, 144)] {
-                box(x, y, 56, 10, ink); box(x + 8, y + 8, 40, 6, paper); box(x + 16, y + 16, 24, 3, ink)
-            }
-            for (row, line) in Self.modules.enumerated() {
-                for (col, mark) in line.enumerated() where mark == "#" {
-                    box(CGFloat(col) * cell, CGFloat(row) * cell, cell, 1.5, ink)
-                }
-            }
-            box(80, 80, 40, 8, paper)
-            context.draw(Text("D").font(.system(size: 20, weight: .bold)).foregroundStyle(V3.txt), at: CGPoint(x: origin.x + 100, y: origin.y + 100))
-        }
-        .frame(width: 240, height: 240).accessibilityHidden(true)
+            .opacity(enabled ? 1 : 0.38).contentShape(shape).onHover { hovering = $0 }
     }
 }
 

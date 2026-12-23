@@ -4,10 +4,6 @@ import Foundation
 extension SessionCoordinator: APIClient {
     public func currentUser() async throws -> User? { try await restore() }
 
-    public func signIn(email: String, password: String) async throws -> User {
-        try await passwordLogin(email: email, password: password, clientVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0")
-    }
-
     public nonisolated func authenticationFailures() -> AsyncStream<Void> { invalidations }
 
     public func listResumeTemplates() async throws -> [ResumeTemplate] {

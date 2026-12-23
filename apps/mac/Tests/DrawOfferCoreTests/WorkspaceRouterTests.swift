@@ -1,18 +1,14 @@
 import Testing
 @testable import DrawOfferCore
 
-@MainActor @Test func guestsStayOnHomeAndAreAskedToSignIn() {
+@MainActor @Test func signedOutJumpsLeaveNoIntentBehind() {
     let router = WorkspaceRouter()
     router.jump(.application("12"))
-    #expect(router.section == .home && router.loginShown)
-    // 没去成就不留意图，免得登录后在看板上突然打开
-    #expect(router.openApplication == nil)
-    router.loginShown = false
     router.jump(.draft("帮我改简历"))
-    #expect(router.chat == nil && router.loginShown)
-    // 额度与反馈不要求登录
-    router.jump(.feedback); router.jump(.credits)
-    #expect(router.feedbackShown && router.plansPresented && router.plansTab == "credits")
+    // 没去成就不留意图，免得登录后在看板上突然打开
+    #expect(router.section == .home && router.openApplication == nil && router.chat == nil)
+    router.update(account: "1")
+    #expect(router.section == .home && router.openApplication == nil && router.chat == nil)
 }
 
 @MainActor @Test func jumpsCarryTheirIntentToTheRightSection() {
@@ -60,9 +56,7 @@ import Testing
 
 @MainActor @Test func switchingAccountsLeavesNothingBehind() {
     let router = WorkspaceRouter()
-    router.loginShown = true
     router.update(account: "1")
-    #expect(!router.loginShown && router.section == .home)
     router.jump(.application("12")); router.jump(.dataset("5")); router.jump(.mockSession("m1")); router.jump(.editResume("9"))
     router.update(account: "1")
     #expect(router.section == .resumes, "同一个账号刷新资料不动页面")

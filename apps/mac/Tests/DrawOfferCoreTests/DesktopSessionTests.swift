@@ -42,6 +42,10 @@ private final class CredentialStore: TokenStore, @unchecked Sendable {
     func prepareForClear() { lock.withLock { cleared = false } }
 }
 
+private func callback(for challenge: BrowserLoginChallenge) -> URL {
+    URL(string: "drawoffer://auth/callback?code=desktop:0123456789abcdef.fixture&state=\(challenge.state)")!
+}
+
 private actor SessionTransport: DesktopRequesting {
     nonisolated let origin = URL(string: "https://api.example.test/")!
     struct Call: Sendable {
@@ -102,15 +106,11 @@ private actor SessionTransport: DesktopRequesting {
         if let failure { throw failure }
         if rejectBusiness && path == "/api/resume-templates" { throw APIError.unauthorized }
         let json: String
-        if path == "/api/auth/desktop/refresh" || path == "/api/auth/desktop/wechat/exchange" || path == "/api/auth/desktop/browser/exchange" {
+        if path == "/api/auth/desktop/refresh" || path == "/api/auth/desktop/browser/exchange" {
             json = """
             {"user":{"id":"1","email":null,"nickname":"张三","is_admin":false},
              "access_token":"fixture-access","refresh_token":"fixture-session.new-secret","expires_in":600,"session_protocol":1}
             """
-        } else if path == "/api/auth/desktop/wechat/qrcode" {
-            json = "{\"scene\":\"desktop:0123456789abcdef\",\"poll_token\":\"fixture-poll\",\"qr_base64\":\"Zml4dHVyZQ==\",\"expires_in\":300,\"poll_interval_seconds\":2}"
-        } else if path == "/api/auth/desktop/wechat/status" {
-            json = "{\"status\":\"confirmed\"}"
         } else if path == "/api/auth/desktop/logout" {
             json = "{\"ok\":true}"
         } else if path == "/api/auth/desktop/me" {
@@ -223,7 +223,7 @@ private actor SessionTransport: DesktopRequesting {
     let transport = SessionTransport()
     await transport.holdRequest(path: "/api/auth/desktop/logout")
     let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let login = Task { try await coordinator.beginLogin(clientVersion: "1.0.0") }
+    let login = Task { try await coordinator.beginBrowserLogin(clientVersion: "1.0.0") }
     await transport.waitForRequest()
     store.prepareForClear()
     let logout = Task { try await coordinator.signOut() }
@@ -231,25 +231,8 @@ private actor SessionTransport: DesktopRequesting {
     await transport.releaseRequest()
     try await logout.value
     await #expect(throws: APIError.unauthorized) { try await login.value }
-    #expect(await transport.calls.allSatisfy { $0.path != "/api/auth/desktop/wechat/qrcode" })
     #expect(try await coordinator.restore() == nil)
     #expect(await transport.calls.filter { $0.path == "/api/auth/desktop/logout" }.count == 1)
-}
-
-@Test func desktopSignOutRejectsLateLoginStatus() async throws {
-    let store = CredentialStore()
-    try store.clear(scope: "fixture")
-    let transport = SessionTransport()
-    let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let challenge = try await coordinator.beginLogin(clientVersion: "1.0.0")
-    await transport.holdRequest(path: "/api/auth/desktop/wechat/status")
-    let status = Task { try await coordinator.loginStatus(challenge) }
-    await transport.waitForRequest()
-    try await coordinator.signOut()
-    await transport.releaseRequest()
-    await #expect(throws: APIError.unauthorized) { try await status.value }
-    #expect(try store.load(scope: "fixture") == nil)
-    #expect(try await coordinator.restore() == nil)
 }
 
 @Test func desktopRejectsUntrustedOrigins() {
@@ -263,15 +246,15 @@ private actor SessionTransport: DesktopRequesting {
     try store.clear(scope: "fixture")
     let transport = SessionTransport()
     let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let challenge = try await coordinator.beginLogin(clientVersion: "1.0.0")
+    let challenge = try await coordinator.beginBrowserLogin(clientVersion: "1.0.0")
     store.setFailCommit(true)
-    await #expect(throws: APIError.invalidResponse) { try await coordinator.completeLogin(challenge) }
+    await #expect(throws: APIError.invalidResponse) { try await coordinator.completeBrowserLogin(callback: callback(for: challenge)) }
     #expect(try store.load(scope: "fixture") == nil)
     await #expect(throws: APIError.unauthorized) { try await coordinator.request([String: JSONValue].self, path: "/api/resume-templates") }
     store.setFailCommit(false)
-    let user = try await coordinator.completeLogin(challenge)
+    let user = try await coordinator.completeBrowserLogin(callback: callback(for: challenge))
     #expect(user.id == "1")
-    #expect(await transport.calls.filter { $0.path == "/api/auth/desktop/wechat/exchange" }.count == 1)
+    #expect(await transport.calls.filter { $0.path == "/api/auth/desktop/browser/exchange" }.count == 1)
     #expect(try store.load(scope: "fixture")?.refreshToken == "fixture-session.new-secret")
 }
 
@@ -280,16 +263,16 @@ private actor SessionTransport: DesktopRequesting {
     try store.clear(scope: "fixture")
     let transport = SessionTransport()
     let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let challenge = try await coordinator.beginLogin(clientVersion: "1.0.0")
-    await transport.holdRequest(path: "/api/auth/desktop/wechat/exchange")
-    let waiter = Task { try await coordinator.completeLogin(challenge) }
+    let challenge = try await coordinator.beginBrowserLogin(clientVersion: "1.0.0")
+    await transport.holdRequest(path: "/api/auth/desktop/browser/exchange")
+    let waiter = Task { try await coordinator.completeBrowserLogin(callback: callback(for: challenge)) }
     await transport.waitForRequest()
     waiter.cancel()
     await #expect(throws: CancellationError.self) { try await waiter.value }
     #expect(try store.load(scope: "fixture") == nil)
     await transport.releaseRequest()
-    #expect(try await coordinator.completeLogin(challenge).id == "1")
-    #expect(await transport.calls.filter { $0.path == "/api/auth/desktop/wechat/exchange" }.count == 1)
+    #expect(try await coordinator.completeBrowserLogin(callback: callback(for: challenge)).id == "1")
+    #expect(await transport.calls.filter { $0.path == "/api/auth/desktop/browser/exchange" }.count == 1)
 }
 
 @Test func desktopSignOutRejectsLateExchangeAndRevokesIssuedToken() async throws {
@@ -297,9 +280,9 @@ private actor SessionTransport: DesktopRequesting {
     try store.clear(scope: "fixture")
     let transport = SessionTransport()
     let coordinator = SessionCoordinator(transport: transport, tokens: store)
-    let challenge = try await coordinator.beginLogin(clientVersion: "1.0.0")
-    await transport.holdRequest(path: "/api/auth/desktop/wechat/exchange")
-    let waiter = Task { try await coordinator.completeLogin(challenge) }
+    let challenge = try await coordinator.beginBrowserLogin(clientVersion: "1.0.0")
+    await transport.holdRequest(path: "/api/auth/desktop/browser/exchange")
+    let waiter = Task { try await coordinator.completeBrowserLogin(callback: callback(for: challenge)) }
     await transport.waitForRequest()
     store.prepareForClear()
     let logout = Task { try await coordinator.signOut() }
@@ -480,6 +463,147 @@ private func imagePaper(_ file: String = "a.png") -> ResumeRenderRequest {
     let callback = URL(string: "drawoffer://auth/callback?code=desktop:0123456789abcdef.fixture&state=\(challenge.state)")!
     await #expect(throws: APIError.unauthorized) { try await coordinator.completeBrowserLogin(callback: callback) }
     #expect(await transport.calls.contains { $0.path == "/api/auth/desktop/browser/exchange" } == false)
+}
+
+/// 网页自动跳转的同时用户又点了“打开 DrawOffer”：两次回调共用一次领取，都算成功。
+@Test func desktopBrowserLoginSharesOneExchangeBetweenRepeatedCallbacks() async throws {
+    let store = CredentialStore()
+    try store.clear(scope: "fixture")
+    let transport = SessionTransport()
+    let coordinator = SessionCoordinator(transport: transport, tokens: store)
+    let challenge = try await coordinator.beginBrowserLogin(clientVersion: "1.0.0")
+    await transport.holdRequest(path: "/api/auth/desktop/browser/exchange")
+    let first = Task { try await coordinator.completeBrowserLogin(callback: callback(for: challenge)) }
+    await transport.waitForRequest()
+    let second = Task { try await coordinator.completeBrowserLogin(callback: callback(for: challenge)) }
+    try await Task.sleep(for: .milliseconds(50))
+    await transport.releaseRequest()
+    #expect(try await first.value.id == "1")
+    #expect(try await second.value.id == "1")
+    #expect(await transport.calls.filter { $0.path == "/api/auth/desktop/browser/exchange" }.count == 1)
+}
+
+@MainActor private func guestStore(_ transport: SessionTransport) async throws -> SessionStore {
+    let tokens = CredentialStore()
+    try tokens.clear(scope: "fixture")
+    let session = SessionStore(api: SessionCoordinator(transport: transport, tokens: tokens))
+    await session.restore()
+    return session
+}
+
+private func callback(for page: URL) -> URL {
+    let state = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value ?? ""
+    return URL(string: "drawoffer://auth/callback?code=desktop:0123456789abcdef.fixture&state=\(state)")!
+}
+
+@MainActor @Test func reopeningTheLoginPageKeepsEarlierTabsValid() async throws {
+    let session = try await guestStore(SessionTransport())
+    let first = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    let reopened = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    #expect(first == reopened && session.browserLoginPending)
+    await session.completeBrowserLogin(callback: callback(for: first))
+    guard case .signedIn = session.phase else { Issue.record("先打开的标签页应能完成登录"); return }
+    #expect(!session.browserLoginPending && session.errorMessage == nil)
+}
+
+@MainActor @Test func strayCallbackDoesNotCancelTheLogin() async throws {
+    let session = try await guestStore(SessionTransport())
+    let page = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    await session.completeBrowserLogin(callback: URL(string: "drawoffer://auth/callback?code=stale&state=stale")!)
+    #expect(session.browserLoginPending && session.errorMessage != nil && session.phase == .signedOut)
+    await session.completeBrowserLogin(callback: callback(for: page))
+    guard case .signedIn = session.phase else { Issue.record("正确的回调应能完成登录"); return }
+    #expect(session.errorMessage == nil)
+}
+
+@MainActor @Test func failedOrAbandonedLoginStartsOverWithANewPage() async throws {
+    let transport = SessionTransport()
+    let session = try await guestStore(transport)
+    let expired = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    await transport.setFailure(.server(status: 410, code: "LOGIN_CHALLENGE_EXPIRED"))
+    await session.completeBrowserLogin(callback: callback(for: expired))
+    #expect(!session.browserLoginPending && session.errorMessage != nil)
+    await transport.setFailure(nil)
+    let next = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    #expect(next != expired)
+    await session.signOut()
+    #expect(!session.browserLoginPending)
+    #expect(try await session.beginBrowserLogin(clientVersion: "1.0.0") != next)
+}
+
+/// 等待页点“返回”：回到登录页，旧网页的回调不再起作用，再点登录是新地址。
+@MainActor @Test func goingBackStopsWaitingAndTheNextLoginIsFresh() async throws {
+    let session = try await guestStore(SessionTransport())
+    let old = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    session.cancelBrowserLogin()
+    #expect(!session.browserLoginPending && session.errorMessage == nil && session.phase == .signedOut)
+    await session.completeBrowserLogin(callback: callback(for: old))
+    #expect(session.phase == .signedOut && session.errorMessage == nil)
+    let next = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    #expect(next != old)
+    await session.completeBrowserLogin(callback: callback(for: next))
+    guard case .signedIn = session.phase else { Issue.record("返回后重新登录应能完成"); return }
+}
+
+/// 授权码正在领取时点“返回”：领取成功就照常进入，不留下“界面没登录、本机有凭据”。
+@MainActor @Test func goingBackWhileTheCodeIsExchangedStillSignsIn() async throws {
+    let transport = SessionTransport()
+    let session = try await guestStore(transport)
+    let page = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    await transport.holdRequest(path: "/api/auth/desktop/browser/exchange")
+    let finishing = Task { await session.completeBrowserLogin(callback: callback(for: page)) }
+    await transport.waitForRequest()
+    session.cancelBrowserLogin()
+    await transport.releaseRequest()
+    await finishing.value
+    guard case .signedIn = session.phase else { Issue.record("已领取的登录应照常进入"); return }
+}
+
+/// 旧会话在服务端已经失效（401）时算撤销完成，不能一直挡住重新登录。
+@MainActor @Test func deadSavedSessionDoesNotBlockSigningInAgain() async throws {
+    let transport = SessionTransport(), tokens = CredentialStore()
+    let session = SessionStore(api: SessionCoordinator(transport: transport, tokens: tokens))
+    await transport.setFailure(.server(status: 503, code: "FIXTURE_OFFLINE"))
+    await session.restore()
+    #expect(session.phase == .restoring && session.errorMessage != nil)
+    #expect(try tokens.load(scope: "fixture")?.pending != nil, "没连上时凭据还在")
+    await transport.setFailure(.unauthorized)
+    _ = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    #expect(session.browserLoginPending && session.phase == .signedOut)
+}
+
+/// 撤销旧会话时断网：停在登录页，网络好了再点就能打开。
+@MainActor @Test func openingTheLoginPageRecoversAfterANetworkFailure() async throws {
+    let transport = SessionTransport()
+    let session = SessionStore(api: SessionCoordinator(transport: transport, tokens: CredentialStore()))
+    await transport.setFailure(.server(status: 503, code: "FIXTURE_OFFLINE"))
+    await #expect(throws: APIError.server(status: 503, code: "REMOTE_LOGOUT_UNCONFIRMED")) { try await session.beginBrowserLogin(clientVersion: "1.0.0") }
+    #expect(session.phase == .signedOut && !session.browserLoginPending)
+    await transport.setFailure(nil)
+    let page = try await session.beginBrowserLogin(clientVersion: "1.0.0")
+    await session.completeBrowserLogin(callback: callback(for: page))
+    guard case .signedIn = session.phase else { Issue.record("网络恢复后应能登录"); return }
+}
+
+/// 领取还没回来就退出、领取随后失败：没有凭据可撤销，下一次登录照常。
+@Test func failedExchangeDuringSignOutDoesNotBlockTheNextLogin() async throws {
+    let tokens = CredentialStore()
+    try tokens.clear(scope: "fixture")
+    let transport = SessionTransport()
+    let coordinator = SessionCoordinator(transport: transport, tokens: tokens)
+    let challenge = try await coordinator.beginBrowserLogin(clientVersion: "1.0.0")
+    await transport.holdRequest(path: "/api/auth/desktop/browser/exchange")
+    let waiter = Task { try await coordinator.completeBrowserLogin(callback: callback(for: challenge)) }
+    await transport.waitForRequest()
+    tokens.prepareForClear()
+    let logout = Task { try await coordinator.signOut() }
+    await tokens.waitForClear()
+    await transport.setFailure(.server(status: 503, code: "FIXTURE_OFFLINE"))
+    await transport.releaseRequest()
+    try await logout.value
+    await #expect(throws: (any Error).self) { try await waiter.value }
+    await transport.setFailure(nil)
+    _ = try await coordinator.beginBrowserLogin(clientVersion: "1.0.0")
 }
 
 /// 通知走异步流，等状态变过来；最多等两秒。
