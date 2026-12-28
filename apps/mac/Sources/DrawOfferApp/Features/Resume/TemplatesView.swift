@@ -18,7 +18,7 @@ struct TemplatesView: View {
     @State private var preview: ResumeTemplate?
     @State private var createAfterDismiss: ResumeTemplate?
     @State private var creating: ResumeTemplate?
-    /// Web `TemplateFilterPopover`：风格与适用场景多选，同组内任一命中、两组同时满足。
+    /// Web `TemplateFilterPopover`：风格与岗位多选，同组内任一命中、两组同时满足。
     @State private var selectedStyles: [String] = []
     @State private var selectedUses: [String] = []
     @State private var page = 1
@@ -44,18 +44,17 @@ struct TemplatesView: View {
         let quote = { (values: [String]) in values.map { "「\($0)」" }.joined() }
         return switch (selectedStyles.isEmpty, selectedUses.isEmpty) {
         case (false, true): "\(quote(selectedStyles))风格下没有模板。试试换一个筛选条件。"
-        case (true, false): "\(quote(selectedUses))场景下没有模板。试试换一个筛选条件。"
-        case (false, false): "\(quote(selectedStyles))风格和\(quote(selectedUses))场景同时选中时没有模板。试试减少一个筛选条件。"
+        case (true, false): "\(quote(selectedUses))岗位下没有模板。试试换一个筛选条件。"
+        case (false, false): "\(quote(selectedStyles))风格和\(quote(selectedUses))岗位同时选中时没有模板。试试减少一个筛选条件。"
         default: "没有符合条件的模板"
         }
     }
     private var ready: Bool { !account.isEmpty && source == account }
 
     var body: some View {
-        // 05 · 简历模板 79:2093（03.1）：860 宽内容列，眉题距顶 64。
-        V3Page(top: 63) {
+        V3Page {
             VStack(alignment: .leading, spacing: 0) {
-                head
+                V3PageHead(title: "简历模板") { headActions }
                 if let loadError, !ready {
                     // 加载失败：沿用空状态排版，按钮重新加载
                     TemplatesBlank(title: "模板暂时无法加载", message: loadError, art: { TemplatesNoneArt() }) {
@@ -63,9 +62,7 @@ struct TemplatesView: View {
                             .buttonStyle(V3ButtonStyle(kind: .ghost, height: 28)).disabled(loading)
                     }
                 } else if !ready {
-                    // Web：工具条照常显示（数量写「–」），下方画模板网格骨架（SkeletonGrid）
-                    toolbar
-                    V3SkeletonTemplateGrid().padding(.top, 24)
+                    V3SkeletonTemplateGrid().padding(.top, V3PageMetrics.grid)
                 } else if templates.isEmpty {
                     // 79:2375 ③ 当前没有可用模板
                     TemplatesBlank(title: "当前没有可用模板", message: "模板启用后会显示在这里，你仍可以从已有简历继续编辑。", art: { TemplatesNoneArt() }) {
@@ -101,30 +98,13 @@ struct TemplatesView: View {
         }
     }
 
-    /// 页头：11px 眉题「TEMPLATES · N 套」、28px 衬线标题、13px 说明。
-    private var head: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Text("TEMPLATES · ")
-                // Web：数量没到时是一条 16 宽的文字占位，失败时写「–」
-                if ready { Text("\(templates.count)") } else if loadError == nil { V3LoadingText(width: 16, size: 11) } else { Text("–") }
-                Text(" 套")
-            }.font(V3.sans(11)).foregroundStyle(TemplatesStyle.hint).frame(height: 14)
-            Text("简历模板").font(V3.serif(28)).foregroundStyle(V3.txt).frame(height: 40).padding(.top, 12)
-            Text("浏览当前可用版式，选择后填写简历名称并进入编辑器。").font(V3.sans(13)).foregroundStyle(V3.sub).lineLimit(1)
-                .frame(height: 16).padding(.top, 2)
-        }
-    }
-
-    /// 工具条：距说明 29、高 29；左摘要与清除筛选，右排序说明与筛选 PopUpButton。加载中数量写「–」。
-    private var toolbar: some View {
-        HStack(spacing: 0) {
-            Text("找到 \(ready ? "\(filtered.count)" : "–") 套模板").font(V3.sans(12)).foregroundStyle(V3.sub)
+    /// 页头右侧（Web `.tpl-toolbar`）：清除筛选、排序、筛选，和标题同一行。
+    private var headActions: some View {
+        HStack(spacing: 16) {
             if filterCount > 0 {
                 Button("清除筛选") { selectedStyles = []; selectedUses = [] }.buttonStyle(.plain)
-                    .font(V3.sans(12, weight: .medium)).foregroundStyle(V3.txt).padding(.leading, 23)
+                    .font(V3.sans(12, weight: .medium)).foregroundStyle(V3.txt)
             }
-            Spacer()
             Menu {
                 Picker("排序", selection: $byPopularity) {
                     Text("按热度排序").tag(true)
@@ -132,15 +112,15 @@ struct TemplatesView: View {
                 }.pickerStyle(.inline).labelsHidden()
             } label: {
                 Text(byPopularity ? "按热度排序" : "按展示顺序").font(V3.sans(12)).foregroundStyle(TemplatesStyle.hint)
+                    .frame(height: 32).contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().padding(.trailing, 16).accessibilityLabel("模板排序")
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("模板排序")
             TemplateFilter(styles: $selectedStyles, uses: $selectedUses)
-        }.frame(height: 29).padding(.top, 29)
+        }
     }
 
     private var grid: some View {
         VStack(alignment: .leading, spacing: 0) {
-            toolbar
             if filtered.isEmpty {
                 // 79:2375 ② 没有符合条件的模板
                 TemplatesBlank(title: "没有符合条件的模板", message: emptyMessage, art: { TemplatesFilterArt(count: filterCount) }) {
@@ -149,12 +129,11 @@ struct TemplatesView: View {
                     }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 28))
                 }
             } else {
-                // 卡片 200 宽、列距 20、行距 32：灰底缩略纸面 → 名称 → 标签与使用次数
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 20, alignment: .top)], alignment: .leading, spacing: 32) {
+                PaperGrid {
                     ForEach(pageItems) { template in
                         TemplatesCard(template: template) { preview = template }
                     }
-                }.padding(.top, 24)
+                }.padding(.top, V3PageMetrics.grid)
                 if pageCount > 1 { V3Pagination(page: min(page, pageCount), total: filtered.count, pageSize: Self.pageSize) { page = $0 }.padding(.top, 12) }
             }
         }
@@ -190,12 +169,10 @@ struct TemplatesView: View {
     }
 }
 
-/// 缩略纸面。
+/// 编辑器、弹窗里的小缩略纸面；模板页的卡片用 `TemplatesCard`。
 struct TemplateThumbnail: View {
     let template: ResumeTemplate
-    /// 模板页灰底卡片里的纸面用小圆角（稿 2px），编辑器与弹窗沿用 6。
     var radius: CGFloat = 6
-    /// 模板页卡片不描边，纸面本身就是卡片。
     var bordered = true
     var body: some View {
         PaperThumbnail(key: "template|" + template.id, source: template.previewRequest()) {
@@ -379,32 +356,20 @@ private struct CreateResumeSheet: View {
 }
 
 
-/// 筛选按钮：79:2093 的 macOS PopUpButton（91×29、白底、#E4E4E0 描边、圆角 7.5，漏斗图标 + 「筛选」+ 上下箭头）；
-/// 有筛选时写成「筛选 · N」并加深描边（79:2375 ②）。弹层 300 宽（79:346）：标题与重置，风格、适用场景两组 ScopeButton 多选。
-/// 模板页与编辑器模板面板共用。
+/// 筛选按钮与投递看板同一个样子（32 高、圆角 8），选了条件写成「筛选 · N」并换成浅蓝底。
+/// 弹层 300 宽：标题与重置，风格、岗位两组胶囊多选，一行放不下时整颗换行（Web `V3TemplateFilter`）。
 struct TemplateFilter: View {
     @Binding var styles: [String]
     @Binding var uses: [String]
-    var height: CGFloat = 29
     @State private var open = false
     static let styleOptions = ["简约", "经典", "现代", "创意"]
-    static let useOptions = ["实习", "校招", "社招"]
     private var count: Int { styles.count + uses.count }
 
     var body: some View {
         Button { open.toggle() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10)).foregroundStyle(V3.sub)
-                Text(count > 0 ? "筛选 · \(count)" : "筛选").font(V3.sans(12, weight: .medium)).foregroundStyle(V3.txt)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .medium)).foregroundStyle(V3.sub)
-            }
-            .padding(.leading, 12).padding(.trailing, 9).frame(minWidth: 91).frame(height: height).fixedSize()
-            .background(open ? V3.field : .white, in: RoundedRectangle(cornerRadius: 7.5))
-            .overlay(RoundedRectangle(cornerRadius: 7.5).stroke(count > 0 ? V3.txt : V3.cl))
-            .contentShape(Rectangle())
+            CareerMenuPill(title: count > 0 ? "筛选 · \(count)" : "筛选", open: open, active: count > 0) { SideIconView(icon: .funnel, size: 14) }
         }.buttonStyle(.plain).accessibilityLabel("筛选简历模板")
-            .popover(isPresented: $open, arrowEdge: .bottom) { popover }
+            .anchoredPanel(isPresented: $open, placement: .below, trailing: true, width: 300, corner: 12) { _ in popover }
     }
 
     private var popover: some View {
@@ -417,20 +382,26 @@ struct TemplateFilter: View {
                     .help("重置筛选").accessibilityLabel("重置筛选")
             }.frame(height: 16)
             group("风格", Self.styleOptions, $styles).padding(.top, 20)
-            group("适用场景", Self.useOptions, $uses).padding(.top, 22)
-        }.padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 22).frame(width: 300)
+            group("岗位", ResumeCreatePicker.useCases, $uses).padding(.top, 18)
+        }.padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 18).frame(width: 300)
             .accessibilityElement(children: .contain).accessibilityLabel("筛选简历模板")
     }
 
     private func group(_ title: String, _ options: [String], _ values: Binding<[String]>) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 9) {
             Text(title).font(V3.sans(11)).foregroundStyle(TemplatesStyle.hint).frame(height: 13)
-            HStack(spacing: 4) {
+            FlowLayout(spacing: 8) {
                 ForEach(options, id: \.self) { option in
                     let on = values.wrappedValue.contains(option)
-                    V3ScopeButton(label: option, selected: on) {
+                    Button {
                         if on { values.wrappedValue.removeAll { $0 == option } } else { values.wrappedValue.append(option) }
-                    }
+                    } label: {
+                        HoverRegion { hover in
+                            Text(option).font(V3.sans(12, weight: .medium)).lineLimit(1).fixedSize().foregroundStyle(on ? V3.blue : V3.sub)
+                                .padding(.horizontal, 12).frame(height: 28)
+                                .background(on ? V3.blueSoft : hover ? V3.hl : V3.field, in: Capsule()).contentShape(Capsule())
+                        }
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }
@@ -445,8 +416,8 @@ enum TemplatesStyle {
     static let hint = Color(hex: 0x96968F)
 }
 
-/// 模板卡片：A4 纸面铺满卡片宽度（圆角 10，不加灰底和描边，按用户要求偏离 79:2093 的灰底卡）；
-/// 名称 13 中粗距纸面 14；标签（10px、20 高、圆角 5）与「N 使用」一行，距名称 4。只靠很淡的投影和页面分开，悬停时投影加深。
+/// 模板卡片：A4 纸面铺满卡片宽度（纸面样式见 `paperCard`，不加灰底和描边，按用户要求偏离 79:2093 的灰底卡）；
+/// 下面是名称，再下面一行是标签（10px、20 高、圆角 5）与「N 使用」。
 struct TemplatesCard: View {
     let template: ResumeTemplate
     let open: () -> Void
@@ -454,17 +425,17 @@ struct TemplatesCard: View {
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
-                TemplateThumbnail(template: template, radius: 10, bordered: false)
-                    .shadow(color: .black.opacity(hover ? 0.14 : 0.07), radius: hover ? 10 : 6, y: hover ? 4 : 2)
-                Text(template.name).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.tail)
-                    .frame(height: 16).padding(.top, 14)
+                PaperThumbnail(key: "template|" + template.id, source: template.previewRequest()) {
+                    Text("预览不可用").font(V3.sans(11)).foregroundStyle(V3.fnt).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }.paperCard(hover: hover)
+                Text(template.name).paperCardName()
                 HStack(spacing: 6) {
                     ForEach(template.styleCategories + template.useCases, id: \.self) { V3Chip(label: $0, height: 20, size: 10) }
                     Spacer(minLength: 0)
                     if let count = template.useCount {
                         Text("\(TemplatesView.formatUses(count)) 使用").font(V3.sans(10.5)).foregroundStyle(TemplatesStyle.hint).lineLimit(1)
                     }
-                }.frame(height: 20).padding(.top, 4)
+                }.paperCardMeta()
             }.contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hover = $0 }.animation(.easeOut(duration: 0.15), value: hover)
@@ -485,7 +456,7 @@ struct TemplatesBlank<Art: View, Actions: View>: View {
             Text(message).font(V3.sans(12)).foregroundStyle(V3.sub).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             HStack(spacing: 10) { actions() }.padding(.top, 26)
-        }.frame(maxWidth: .infinity).padding(.top, 96).padding(.bottom, 40)
+        }.pageCentered()
     }
 }
 

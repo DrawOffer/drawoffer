@@ -134,7 +134,7 @@ struct CareerProfileView: View {
     private var crumb: some View {
         Button(action: back) {
             HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 10, weight: .medium)); Text("账号设置") }.contentShape(Rectangle())
-        }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.fnt).frame(height: 18).accessibilityLabel("返回账号设置")
+        }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.fnt).frame(height: 18).accessibilityLabel("返回账号设置").titleRowControl()
     }
 
     /// 03.02 页头：宋体 28 标题、14 sub 说明；右侧「网申常问的还差 N 项 · 已保存」（N 项 #C9711C）；下边线距说明 30。

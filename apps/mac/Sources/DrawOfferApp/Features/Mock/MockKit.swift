@@ -119,15 +119,16 @@ struct MockConfirmCard<Extra: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: title).font(V3.sans(17, weight: .medium)).foregroundStyle(MockPalette.ink).frame(height: 24, alignment: .leading)
             Text(verbatim: desc).font(V3.sans(14)).foregroundStyle(MockPalette.sub).lineHeight(14, 22)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
             extra()
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
-                Button(cancel, action: onCancel).buttonStyle(MockPillStyle(kind: .ghost, height: 32, padding: 23, size: 12)).disabled(busy).keyboardShortcut(.cancelAction)
-                Button(busy ? busyLabel ?? confirm : confirm, action: onConfirm).buttonStyle(MockPillStyle(height: 38, padding: 24)).disabled(busy)
-            }.padding(.top, 30)
+                Button(cancel, action: onCancel).buttonStyle(.mock(false)).disabled(busy).keyboardShortcut(.cancelAction)
+                Button(busy ? busyLabel ?? confirm : confirm, action: onConfirm).buttonStyle(.mock()).disabled(busy)
+            }.padding(.top, 24)
         }
-        .padding(.horizontal, 33).padding(.top, 30).padding(.bottom, 23)
+        .environment(\.sketchScale, 1)
+        .padding(.horizontal, 33).padding(.top, 29).padding(.bottom, 28)
         .frame(width: 460, alignment: .leading)
     }
 }
@@ -194,6 +195,7 @@ struct MockLiveVoiceprint: View {
     let tone: Tone
     var values: [Double] = []
     @Environment(\.mockLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var still
     private static let bars = 150, step = 6.0, barW = 3.0, waveH = 100.0, minH = 3.0, maxH = 80.0
 
     private static func envelope(_ index: Int) -> Double { pow(sin(Double.pi * (Double(index) + 0.5) / Double(bars)), 0.6) }
@@ -212,15 +214,15 @@ struct MockLiveVoiceprint: View {
 
     var body: some View {
         Group {
-            if tone == .interviewer {
+            if tone == .interviewer && !still {
                 TimelineView(.periodic(from: .now, by: 0.12)) { timeline in
                     canvas(Self.speech(Int(timeline.date.timeIntervalSinceReferenceDate / 0.12)))
                 }
             } else {
-                canvas(tone == .you ? mic : tone == .rest ? Self.resting : Array(repeating: Self.minH, count: Self.bars))
+                canvas(tone == .you ? mic : tone == .interviewer ? Self.speech(0) : tone == .rest ? Self.resting : Array(repeating: Self.minH, count: Self.bars))
             }
         }
-        .frame(width: 900, height: Self.waveH).frame(width: min(900, layout.wide)).clipped().accessibilityHidden(true)
+        .frame(width: 900 * layout.k, height: Self.waveH * layout.k).accessibilityHidden(true)
     }
 
     private var mic: [Double] {
@@ -234,7 +236,8 @@ struct MockLiveVoiceprint: View {
 
     private func canvas(_ heights: [Double]) -> some View {
         let fill = tone == .you ? MockPalette.blue : tone == .interviewer ? MockPalette.fnt : MockPalette.faint
-        return Canvas { context, _ in
+        return Canvas { [k = layout.k] context, _ in
+            context.scaleBy(x: k, y: k)
             for (index, height) in heights.enumerated() {
                 context.fill(Path(roundedRect: CGRect(x: Double(index) * Self.step + 1, y: (Self.waveH - height) / 2, width: Self.barW, height: height), cornerRadius: 1.5), with: .color(fill))
             }

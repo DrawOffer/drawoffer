@@ -3,23 +3,23 @@ import Foundation
 /// 岗位广场（Web `features/jobs/OpportunitiesPage.tsx`、`PoolFilterPanel.tsx` 与 `jobPoolPresentation.ts`）的展示规则：
 /// 招聘类型、列表时间、筛选条件与查询参数、筛选弹层的城市与方向、意向说明、投递截止与岗位正文分段。
 public enum JobPool {
-    /// 岗位广场只提供校招和实习（后端 `OFFERED_BUCKETS`）。
-    public static let types: [(value: String, label: String)] = [("campus", "校招"), ("internship", "实习")]
+    public static let types: [(value: String, label: String)] = [("campus", "校招"), ("internship", "实习"), ("experienced", "社招")]
     public static let withins: [(value: String, label: String)] = [("", "不限"), ("today", "今日新增"), ("3d", "近 3 天"), ("7d", "近 7 天"), ("30d", "近 30 天")]
     public static let sorts: [(value: String, label: String)] = [("recommend", "综合"), ("published", "最新发布")]
-    public static let keywordError = "关键词需要包含 2～100 个字符。"
-    /// 筛选弹层默认露出的城市与方向个数，其余收在「更多」里。
-    public static let hotCities = 9
-    public static let shownCategories = 9
+    public static let keywordError = "关键词需要包含 1～100 个字符。"
+    /// 收不进任何方向的岗位都归在这里：弹层里不提供，也不算「同方向」。
+    public static let catchAllCategory = "其他"
     /// 按公司看时每页的公司数（Web `COMPANY_PAGE_SIZE`）。
     public static let companyPageSize = 21
-    /// 方向按常见程度排，其余按名称跟在后面。
-    static let categoryOrder = ["研发", "技术", "产品", "设计", "运营", "市场与销售", "职能", "生产与制造", "质量", "供应链"]
 
     /// `poolRecruitment`.
     public static func recruitment(_ job: JSONValue) -> String {
-        if job.text("employment_type") == "internship" { return "实习" }
-        switch job.text("recruitment_channel") {
+        recruitment(employment: job.text("employment_type"), channel: job.text("recruitment_channel"))
+    }
+
+    static func recruitment(employment: String, channel: String) -> String {
+        if employment == "internship" { return "实习" }
+        switch channel {
         case "campus": return "校招"
         case "experienced": return "社招"
         default: return "招聘类型未标明"
@@ -65,16 +65,6 @@ public enum JobPool {
         return "\(year)\(parts.month ?? 0)月\(parts.day ?? 0)日"
     }
 
-    /// 今天 / 昨天 / 2026/10/29，后接 24 小时制时间（公司页「HH:mm 同步」用）。
-    public static func date(_ value: String, now: Date = Date(), calendar: Calendar = Beijing.calendar) -> String {
-        guard let date = CareerApplication.date(value) else { return "尚无记录" }
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        let day = calendar.isDate(date, inSameDayAs: now) ? "今天"
-            : calendar.date(byAdding: .day, value: -1, to: now).map { calendar.isDate(date, inSameDayAs: $0) } == true ? "昨天"
-            : "\(parts.year ?? 0)/\(parts.month ?? 0)/\(parts.day ?? 0)"
-        return "\(day) \(CareerDeckFormat.clock(date, calendar: calendar))"
-    }
-
     public static func host(_ url: String) -> String { URL(string: url)?.host() ?? url }
 
     /// 千分位（Web `toLocaleString("zh-CN")`）。
@@ -88,7 +78,7 @@ public enum JobPool {
         [
             "JOB_POOL_CLOSED": "该岗位已下线，无法新加入求职进程。",
             "JOB_POOL_NOT_FOUND": "未找到该岗位。",
-            "JOB_POOL_INVALID_QUERY": "关键词需要包含 2～100 个字符。",
+            "JOB_POOL_INVALID_QUERY": keywordError,
             "JOB_POOL_INVALID_CURSOR": "筛选条件已变化，请重新搜索。",
             "JOB_POOL_SOURCE_CONFLICT": "同一官网岗位已关联其他共享岗位，请打开现有求职记录。",
         ][code] ?? "操作未完成，请重试。"
@@ -122,33 +112,39 @@ public enum JobPool {
     public static func nextPage(_ page: Int, pageSize: Int, total: Int) -> Int? { page * pageSize < total ? page + 1 : nil }
 
     public static func sortCategories(_ names: [String]) -> [String] {
-        func rank(_ name: String) -> Int { categoryOrder.firstIndex(of: name) ?? categoryOrder.count }
-        return names.filter { !$0.isEmpty }.sorted {
-            rank($0) != rank($1) ? rank($0) < rank($1) : $0.compare($1, locale: Locale(identifier: "zh-Hans-CN")) == .orderedAscending
-        }
+        names.filter { !$0.isEmpty }.sorted { $0.compare($1, locale: Locale(identifier: "zh-Hans-CN")) == .orderedAscending }
     }
 
     // MARK: 筛选弹层
 
-    /// 弹层里的城市：搜索时只列名字含输入的；展开时全部；平时列出最热的 9 个，已选但不在其中的排在前面。
-    /// `order` 是弹层打开后第一次拿到的城市顺序，之后换方向、时间只改数字，城市不跳动、不消失。
-    public static func panelCities(order: [String]?, counted: [String], picked: [String], needle: String, all: Bool) -> [String] {
-        let fixed = order ?? []
-        let known = fixed + counted.filter { !fixed.contains($0) }
-        var named: [String] = []
-        for name in known + picked where !named.contains(name) { named.append(name) }
-        if !needle.isEmpty { return named.filter { $0.contains(needle) } }
-        if all { return named }
-        let hot = Array(fixed.prefix(hotCities))
-        return picked.filter { !hot.contains($0) } + hot
+    /// 弹层里的城市：打开前就选了的排最前，其余照第一次拿到的顺序（`order`）；之后换方向、时间只改数字，城市不跳动、不消失。
+    public static func panelCities(pinned: [String], order: [String], counted: [String], picked: [String], needle: String) -> [String] {
+        let named = unique(pinned + order + counted + picked)
+        return needle.isEmpty ? named : named.filter { $0.contains(needle) }
     }
 
-    public static func hasMoreCities(order: [String]?, needle: String) -> Bool { needle.isEmpty && (order?.count ?? 0) > hotCities }
+    /// 弹层里的方向，顺序规则同城市。`fallback` 是全站方向，数字里没有的补在后面（公司页不补）。「其他」只有打开前就选了才出现。
+    public static func panelCategories(pinned: [String], order: [String], counted: [String], fallback: [String], picked: [String]) -> [String] {
+        unique(pinned + order + counted + fallback + picked).filter { $0 != catchAllCategory || pinned.contains($0) }
+    }
 
-    public static func panelCategories(_ categories: [String], picked: [String], all: Bool) -> [String] {
-        if all { return categories }
-        let head = Array(categories.prefix(shownCategories))
-        return head + picked.filter { !head.contains($0) }
+    /// 方向按大类分行，大类与方向都照后端给的顺序，没归进大类的放「更多」；打开前就选了方向的行排最前。没有大类时返回空，界面平铺。
+    public static func directionRows(_ groups: [PoolCategoryGroup], names: [String], pinned: [String]) -> [PoolCategoryGroup] {
+        guard !groups.isEmpty else { return [] }
+        var placed = Set<String>()
+        var rows = groups.compactMap { group -> PoolCategoryGroup? in
+            let shown = group.categories.filter { names.contains($0) && placed.insert($0).inserted }
+            return shown.isEmpty ? nil : PoolCategoryGroup(name: group.name, categories: shown)
+        }
+        let rest = names.filter { !placed.contains($0) }
+        if !rest.isEmpty { rows.append(PoolCategoryGroup(name: "更多", categories: rest)) }
+        let chosen = { (row: PoolCategoryGroup) in row.categories.contains { pinned.contains($0) } }
+        return rows.filter(chosen) + rows.filter { !chosen($0) }
+    }
+
+    private static func unique(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     // MARK: 关键词高亮
@@ -200,7 +196,12 @@ public enum JobPool {
 
     public enum Block: Equatable, Sendable {
         case paragraph(String)
-        case points([String])
+        /// 要点列表；`from` 是第一条的编号，同一段里隔着小标题或段落也接着数。
+        case points([String], from: Int = 1)
+        /// 段内小标题
+        case heading(String)
+
+        public var isHeading: Bool { if case .heading = self { true } else { false } }
         case pairs([Pair])
     }
 
@@ -212,19 +213,20 @@ public enum JobPool {
     private static let headings = ["团队介绍", "部门介绍", "工作职责", "岗位职责", "职位描述", "岗位描述", "任职要求", "岗位要求", "职位要求", "加分项", "工作地点"]
     private static let point = try! NSRegularExpression(pattern: #"^\s*(?:\d{1,2}\s*[.、．)）]|[-•·*])\s*"#)
 
-    /// `JobBody`：有 `description_sections` 时按它分段（要点、键值行、段落），否则从正文文本里按已知小标题拆；没有正文时返回空数组。
+    /// `JobBody`：有 `description_sections` 时按它分段（要点、键值行、小标题、段落），否则从正文文本里按已知小标题拆；没有正文时返回空数组。
     public static func body(_ job: JSONValue) -> [Section] {
         guard case .object = job["description_sections"] ?? .null else { return sections(job.text("description")) }
         return (job["description_sections"]?["sections"]?.items ?? []).compactMap { section in
             let items = section["items"]?.items ?? []
             guard !items.isEmpty else { return nil }
-            var blocks: [Block] = [], points: [String] = [], pairs: [Pair] = []
-            func flushPoints() { if !points.isEmpty { blocks.append(.points(points)); points = [] } }
+            var blocks: [Block] = [], points: [String] = [], pairs: [Pair] = [], next = 1
+            func flushPoints() { if !points.isEmpty { blocks.append(.points(points, from: next)); next += points.count; points = [] } }
             func flushPairs() { if !pairs.isEmpty { blocks.append(.pairs(pairs)); pairs = [] } }
             for item in items {
                 switch item.text("type") {
                 case "list": flushPairs(); points.append(item.text("text"))
                 case "kv": flushPoints(); pairs.append(Pair(item.text("label"), item.text("value")))
+                case "subhead": flushPoints(); flushPairs(); blocks.append(.heading(item.text("text")))
                 default: flushPoints(); flushPairs(); blocks.append(.paragraph(item.text("text")))
                 }
             }
@@ -248,8 +250,8 @@ public enum JobPool {
             if !line.isEmpty { raw[raw.count - 1].lines.append(line) }
         }
         return raw.filter { !$0.lines.isEmpty }.map { section in
-            var blocks: [Block] = [], points: [String] = []
-            func flush() { if !points.isEmpty { blocks.append(.points(points)); points = [] } }
+            var blocks: [Block] = [], points: [String] = [], next = 1
+            func flush() { if !points.isEmpty { blocks.append(.points(points, from: next)); next += points.count; points = [] } }
             for line in section.lines {
                 let range = NSRange(line.startIndex..., in: line)
                 if let match = point.firstMatch(in: line, range: range), let end = Range(match.range, in: line) {
@@ -259,6 +261,16 @@ public enum JobPool {
             flush()
             return Section(title: section.title, blocks: blocks)
         }
+    }
+}
+
+/// 方向的大类（`/api/job-pool/filters` 的 `category_groups`）。
+public struct PoolCategoryGroup: Hashable, Sendable {
+    public let name: String
+    public let categories: [String]
+    public init(name: String, categories: [String]) { self.name = name; self.categories = categories }
+    public init(_ value: JSONValue) {
+        self.init(name: value.text("name"), categories: (value["categories"]?.items ?? []).compactMap(\.stringValue))
     }
 }
 
@@ -283,31 +295,38 @@ public struct PoolPanel: Hashable, Sendable {
         return query
     }
 
+    /// 和默认不同的条件个数，每个城市、每个方向各算一个。
+    public var count: Int {
+        cities.count + categories.count + [!within.isEmpty, sort != "recommend", excludeJoined].filter { $0 }.count
+    }
+
     public func toggled(city: String) -> PoolPanel { var next = self; next.cities = Self.toggle(cities, city); return next }
     public func toggled(category: String) -> PoolPanel { var next = self; next.categories = Self.toggle(categories, category); return next }
     static func toggle(_ list: [String], _ item: String) -> [String] { list.contains(item) ? list.filter { $0 != item } : list + [item] }
 }
 
-/// 岗位广场当前的全部条件（Web `PlazaState`）：类型、弹层条件、关键词、意向与看法；两种看法共用同一组筛选。
+/// 岗位广场当前的全部条件（Web `PlazaState`）：类型、弹层条件、关键词、智能推荐与看法；两种看法共用同一组筛选，公司页也用它。
 public struct PoolPlaza: Hashable, Sendable {
     public enum Mode: String, Hashable, Sendable { case job, company }
     public var panel = PoolPanel()
-    /// "" / campus / internship
+    /// 公司页只看这一家；广场为空
+    public var companyID = ""
+    /// "" / campus / internship / experienced；公司页还可能是 unclassified
     public var type = ""
     public var q = ""
     public var intent = false
     public var mode: Mode = .job
     public init() {}
 
-    /// 一个字还在输入中：服务端只搜两个字以上，最多 100 字。
+    /// 服务端最多收 100 字。
     public static func keyword(_ typed: String) -> String {
-        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.count >= 2 ? String(text.prefix(100)) : ""
+        String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
     }
 
-    /// 弹层之外、计数仍要遵守的条件：关键词、类型 tab 与意向。
+    /// 弹层之外、计数仍要遵守的条件：公司、关键词、类型 tab 与智能推荐。
     public func base(keyword: String) -> [String: String] {
         var query: [String: String] = [:]
+        if !companyID.isEmpty { query["company_ids"] = companyID }
         if !keyword.isEmpty { query["keyword"] = keyword }
         if !type.isEmpty { query["recruitment_type"] = type }
         if intent { query["intent"] = "true" }
@@ -335,15 +354,8 @@ public struct PoolPlaza: Hashable, Sendable {
             || !q.trimmingCharacters(in: .whitespaces).isEmpty || !type.isEmpty || intent
     }
 
-    /// 筛选按钮上的字：「北京、上海 · 研发、产品」；只选了时间、排序等时为「筛选 · N 项」。
-    public var filterLabel: String {
-        func short(_ list: [String], _ unit: String) -> String {
-            list.count > 2 ? "\(list.prefix(2).joined(separator: "、")) 等 \(list.count) \(unit)" : list.joined(separator: "、")
-        }
-        let named = [short(panel.cities, "城"), short(panel.categories, "个方向")].filter { !$0.isEmpty }.joined(separator: " · ")
-        let others = [!panel.within.isEmpty, panel.sort != "recommend", panel.excludeJoined].filter { $0 }.count
-        return !named.isEmpty ? named : others > 0 ? "筛选 · \(others) 项" : "筛选"
-    }
+    /// 筛选按钮上的字：「筛选」/「筛选 · 3」。
+    public var filterLabel: String { panel.count > 0 ? "筛选 · \(panel.count)" : "筛选" }
 
     /// 空结果插图里搜索框的字。
     public var emptySummary: String {
@@ -351,38 +363,41 @@ public struct PoolPlaza: Hashable, Sendable {
         return ([q.trimmingCharacters(in: .whitespaces)] + panel.cities + panel.categories + [type]).filter { !$0.isEmpty }.joined(separator: " · ").nonEmptyValue ?? "筛选"
     }
 
-    /// 清除筛选：类型、关键词、意向和弹层条件都回到默认，看法不变。
-    public func cleared() -> PoolPlaza { var next = PoolPlaza(); next.mode = mode; return next }
+    /// 清除筛选：类型、关键词、智能推荐和弹层条件都回到默认，看法与公司不变。
+    public func cleared() -> PoolPlaza { var next = PoolPlaza(); next.mode = mode; next.companyID = companyID; return next }
 
-    /// 从按公司看点进公司页时带过去的条件：公司页只按一个城市、一个方向筛，恰好选了一个时才带。
-    public func carry(keyword: String) -> (keyword: String, city: String, category: String, type: String) {
-        (keyword, panel.cities.count == 1 ? panel.cities[0] : "", panel.categories.count == 1 ? panel.categories[0] : "", type)
+    /// 从按公司看点进公司页：广场的条件全部带过去。
+    public func carried(to company: String, keyword: String) -> PoolPlaza {
+        var next = self; next.companyID = company; next.mode = .job; next.q = keyword; return next
     }
 }
 
-/// 「只看符合我意向的」读到的求职画像（`/api/job-pool/count` 的 `intent`）。
+/// 「智能推荐」读到的求职画像（`/api/job-pool/count` 的 `intent`）与说明卡的字。
 public struct PoolIntent: Equatable, Sendable {
     /// ready / signed_out / missing_role
     public let state: String
-    /// 「研发 · 上海、杭州 · 校招」：方向、期望城市、求职类型，都没有时写目标岗位。
-    public let summary: String
-    /// 画像是否完整可按匹配度排序的说明；服务端没给时为 nil。
-    public let tip: String?
+    public let tip: String
+    /// 说明卡里去求职画像的链接；未登录时没有。
+    public let link: String?
 
     public init(_ value: JSONValue?) {
-        let value = value ?? .object(["state": .string("signed_out")])
-        state = value.text("state").nonEmptyValue ?? "signed_out"
-        guard state == "ready" else { summary = ""; tip = nil; return }
-        let strings = { (key: String) in (value[key]?.items ?? []).compactMap(\.stringValue) }
-        let types = strings("types").map { ["campus": "校招", "internship": "实习"][$0] ?? $0 }
-        summary = [value.text("category"), strings("cities").joined(separator: "、"), types.joined(separator: "、")]
-            .filter { !$0.isEmpty }.joined(separator: " · ").nonEmptyValue ?? value.text("target_role")
-        switch value["profile_ready"] {
-        case .bool(true)?: tip = "已结合求职画像优先展示最匹配岗位"
-        case .bool(false)?:
-            let missing = (value["missing"]?.items ?? []).map { $0.text("label") }.filter { !$0.isEmpty }
-            tip = missing.isEmpty ? "补全求职画像后可按匹配度优先排序" : "补全\(missing.joined(separator: "、"))后可按匹配度优先排序"
-        default: tip = nil
+        state = value?.text("state").nonEmptyValue ?? "signed_out"
+        switch state {
+        case "ready":
+            if case .bool(false)? = value?["profile_ready"] {
+                let missing = (value?["missing"]?.items ?? []).map { $0.text("label") }.filter { !$0.isEmpty }.joined(separator: "、")
+                tip = "当前按已有信息推荐；完善求职画像\(missing.isEmpty ? "" : "（补全\(missing)）")后，推荐定位会更准确。"
+                link = "去完善求职画像"
+            } else {
+                tip = "结合你的求职画像、技能经历与投递偏好，按匹配度为你推荐最贴合的岗位。"
+                link = "调整求职画像"
+            }
+        case "signed_out":
+            tip = "登录后结合你的求职画像与投递偏好，为你推荐更贴合的岗位。"
+            link = nil
+        default:
+            tip = "设置求职画像后，智能推荐的岗位定位会更准确。"
+            link = "去设置求职画像"
         }
     }
 

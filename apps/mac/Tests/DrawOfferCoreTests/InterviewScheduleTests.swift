@@ -112,21 +112,11 @@ private func session(_ id: String, _ start: String, _ end: String, status: Strin
 }
 private func at(_ text: String) -> Date { CareerApplication.date(text)! }
 
-@Test func scheduleHeadTitleCountsAndSubtitle() {
+@Test func scheduleHeadTitle() {
     let now = at("2026-09-27T06:00:00Z")  // 北京 9 月 27 日（周日）14:00
     #expect(SchedulePage.title(month: true, anchor: now) == "2026 年 9 月")
     #expect(SchedulePage.title(month: false, anchor: now) == "9 月 21 日 – 27 日")
     #expect(SchedulePage.title(month: false, anchor: at("2026-09-30T06:00:00Z")) == "9 月 28 日 – 10 月 4 日")
-    let today = session("1", "2026-09-27T08:00:00Z", "2026-09-27T09:00:00Z", label: "三面", company: "字节跳动", title: "后端开发")
-    let window = session("2", "2026-09-23T00:00:00Z", "2026-09-30T15:59:00Z", window: true, label: "笔试")
-    let cancelled = session("3", "2026-09-27T10:00:00Z", "2026-09-27T11:00:00Z", status: "cancelled")
-    let later = session("4", "2026-10-09T06:00:00Z", "2026-10-09T07:00:00Z", label: "二面", company: "阿里")
-    let items = [later, window, cancelled, today]
-    #expect(SchedulePage.rangeCount(items, month: true, anchor: now) == "本月 2 个日程")
-    #expect(SchedulePage.rangeCount(items, month: false, anchor: now) == "本周 2 个日程")
-    #expect(SchedulePage.subtitle(items, now: now) == "今天 1 场面试，下一场 16:00 字节跳动 · 后端开发 三面")
-    #expect(SchedulePage.subtitle([later], now: now) == "今天没有面试，下一场 10 月 9 日 14:00 阿里 · 后端开发 二面")
-    #expect(SchedulePage.subtitle([], now: now) == "今天没有面试")
 }
 
 @Test func scheduleAddStageAllowsPendingAndAwaitingResultOnly() {

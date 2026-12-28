@@ -13,7 +13,10 @@ struct AnchoredPanelEntry {
     let id: String
     let anchor: Anchor<CGRect>
     let placement: AnchoredPanelPlacement
+    /// 右边对齐按钮（默认左边）
+    let trailing: Bool
     let width: CGFloat
+    let corner: CGFloat
     let close: () -> Void
     /// 参数是浮层最多能有多高（到窗口边留 16），内容自己决定怎么滚动
     let view: (CGFloat) -> AnyView
@@ -25,9 +28,9 @@ struct AnchoredPanelKey: PreferenceKey {
 }
 
 extension View {
-    func anchoredPanel<Content: View>(isPresented: Binding<Bool>, placement: AnchoredPanelPlacement, width: CGFloat,
+    func anchoredPanel<Content: View>(isPresented: Binding<Bool>, placement: AnchoredPanelPlacement, trailing: Bool = false, width: CGFloat, corner: CGFloat = 14,
                                       @ViewBuilder content: @escaping (CGFloat) -> Content) -> some View {
-        modifier(AnchoredPanelPresenter(isPresented: isPresented, placement: placement, width: width, panel: content))
+        modifier(AnchoredPanelPresenter(isPresented: isPresented, placement: placement, trailing: trailing, width: width, corner: corner, panel: content))
     }
 
     /// 窗口根部调用一次：本视图里登记的浮层都画在它上面。
@@ -37,7 +40,9 @@ extension View {
 private struct AnchoredPanelPresenter<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let placement: AnchoredPanelPlacement
+    let trailing: Bool
     let width: CGFloat
+    let corner: CGFloat
     let panel: (CGFloat) -> Panel
     @State private var id = UUID().uuidString
 
@@ -46,7 +51,7 @@ private struct AnchoredPanelPresenter<Panel: View>: ViewModifier {
         // 同一个按钮可以挂两个浮层（铃铛的通知和首次上传提示），所以用 transform 而不是直接覆盖
         return content.transformAnchorPreference(key: AnchoredPanelKey.self, value: .bounds) { value, anchor in
             guard shown, value == nil else { return }
-            value = AnchoredPanelEntry(id: id, anchor: anchor, placement: placement, width: width, close: { binding.wrappedValue = false },
+            value = AnchoredPanelEntry(id: id, anchor: anchor, placement: placement, trailing: trailing, width: width, corner: corner, close: { binding.wrappedValue = false },
                                        view: { AnyView(panel($0)) })
         }
     }
@@ -71,10 +76,10 @@ private struct AnchoredPanelHost: ViewModifier {
     }
 
     private func layer(_ entry: AnchoredPanelEntry, target: CGRect, in size: CGSize) -> some View {
-        let x = max(Self.margin, min(target.minX, size.width - entry.width - Self.margin))
+        let x = max(Self.margin, min(entry.trailing ? target.maxX - entry.width : target.minX, size.width - entry.width - Self.margin))
         let below = entry.placement == .below
         let room = below ? size.height - target.maxY - Self.gap - 16 : target.minY - Self.margin - 16
-        let card = entry.view(max(120, room)).frame(width: entry.width).modifier(AnchoredPanelCard())
+        let card = entry.view(max(120, room)).frame(width: entry.width).modifier(AnchoredPanelCard(corner: entry.corner))
         return ZStack(alignment: .topLeading) {
             Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture(perform: entry.close).accessibilityHidden(true)
             Button("", action: entry.close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
@@ -89,10 +94,22 @@ private struct AnchoredPanelHost: ViewModifier {
     }
 }
 
-/// 浮层外观：白底、圆角 14、10% 黑描边、两层阴影。
+/// 内容多高就占多高，最多 `limit`。`frame(maxHeight:)` 会一直撑到上限，短菜单下面会空出一大块。
+struct HeightLimit: Layout {
+    let limit: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: limit)) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: limit))
+    }
+}
+
+/// 浮层外观：白底、圆角（默认 14）、10% 黑描边、两层阴影。
 private struct AnchoredPanelCard: ViewModifier {
+    let corner: CGFloat
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         content
             .background(.white, in: shape)
             .clipShape(shape)

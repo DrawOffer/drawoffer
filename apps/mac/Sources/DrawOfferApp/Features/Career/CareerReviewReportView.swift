@@ -35,7 +35,7 @@ struct CareerReviewReportView: View {
     private var audio: JSONValue? { (detail["assets"]?.items ?? []).first { $0.text("asset_type") == "audio" } }
 
     var body: some View {
-        ScrollView {
+        GeometryReader { geometry in ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if session.text("id").isEmpty {
                     CareerBreadcrumb(back: "← 阶段记录", current: "AI 分析报告", action: back)
@@ -52,9 +52,9 @@ struct CareerReviewReportView: View {
                     else if !text.isEmpty && !session.text("review_summary").isEmpty { banner(session.text("review_summary")) }
                 }
             }
-            .pageTop(35).padding(.bottom, 64).frame(maxWidth: 860).padding(.horizontal, 32)
+            .pageTop(35).padding(.bottom, 64).padding(.horizontal, V3Page<EmptyView>.gutter(card: geometry.size.width))
             .frame(maxWidth: .infinity, alignment: .top)
-        }
+        } }
         .foregroundStyle(CareerPalette.text).font(LibraryTypography.sans(13))
         .task(id: refreshed) { await load() }
         .task(id: generating) {

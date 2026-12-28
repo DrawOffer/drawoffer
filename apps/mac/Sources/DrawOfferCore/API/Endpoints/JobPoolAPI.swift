@@ -15,7 +15,8 @@ public enum JobPoolAPI {
         .init("GET", "/api/job-pool/\(jobID)/match") { value in
             let resume = value["resume"]
             return PoolJobMatch(match: JobMatch(value["match"]), resumeID: resume?["id"]?.stringValue,
-                                resumeTitle: resume?["title"]?.stringValue ?? "", linked: resume?.text("source") == "linked")
+                                resumeTitle: resume?["title"]?.stringValue ?? "", linked: resume?.text("source") == "linked",
+                                byProfile: value.text("source") == "profile")
         }
     }
 
@@ -25,7 +26,7 @@ public enum JobPoolAPI {
     }
 }
 
-public struct PoolSummary: Decodable, Sendable, Equatable {
+public struct PoolSummary: Codable, Sendable, Equatable {
     public let companyCount: Int
     public let openCount: Int
     public let todayNew: Int
@@ -42,6 +43,21 @@ public struct PoolJobMatch: Sendable, Equatable {
     public let resumeTitle: String
     /// 用的是投递绑定的那份简历，否则是默认简历。
     public let linked: Bool
+    /// 没有简历，按求职画像算的。
+    public let byProfile: Bool
+
+    /// 右栏圆环下面的说明；有分数时为 nil。
+    public var note: String? {
+        if needsResume { return "创建第一份简历后，打开岗位就能自动算出匹配度。" }
+        guard let match, match.ready else { return "官网没有写岗位正文，暂时算不出匹配度。" }
+        return match.score == nil ? "暂未识别到可对比的专业技能，不计算匹配度。" : nil
+    }
+    public var needsResume: Bool { resumeID == nil && !byProfile }
+
+    /// 「已覆盖」「还缺」一行：最多 6 个，再多写「… 等 N 项」。
+    public static func words(_ list: [String]) -> String {
+        list.prefix(6).joined(separator: "、") + (list.count > 6 ? " 等 \(list.count) 项" : "")
+    }
 }
 
 public struct PoolSimilarJobs: Decodable, Sendable, Equatable {
@@ -76,4 +92,7 @@ public struct PoolJob: Decodable, Sendable, Equatable, Identifiable {
     public let joinedApplicationId: String?
     public let department: String?
     public let summary: String?
+
+    /// 校招 / 实习 / 社招。
+    public var recruitment: String { JobPool.recruitment(employment: employmentType.rawValue, channel: recruitmentChannel.rawValue) }
 }

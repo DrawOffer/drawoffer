@@ -1,23 +1,19 @@
 import DrawOfferCore
 import SwiftUI
 
-/// 面试复盘（模拟面试这一边，Figma 09 · 10 复盘 10.01–10.09、11 记忆变化状态；Web `mock-interview/v2/ReportV2.tsx`）：
-/// 评估报告转成统一结构（`MockRV`）交给总览、单题详情、面试记录三页，再接上模拟面试才有的东西：
-/// 回放录音、修改识别稿后重新评分、判得不对、删除录音、练这几题 / 练这一处。
+/// 面试复盘（Figma 09 · 08、09；Web `mock-interview/v2/ReportV2.tsx`）：读这一场，给复盘页和完整问答记录接上动作——
+/// 回放录音、修改识别稿后重新评分、评分申诉、改进计划打勾、删除本场和录音、再练没达标的题。
 struct MockReportV2: View {
     @Environment(SessionStore.self) private var session
     let id: String
-    let home: () -> Void
-    let records: () -> Void
-    let practice: (PracticeFocus) -> Void
-    let open: (String) -> Void
+    /// 从全部面试记录打开的回全部面试记录，其余回模拟面试首页
+    let back: (label: String, action: () -> Void)
     var changed: () -> Void = {}
     /// 「练这 N 道」「练这一处」：带着题目进面试设置（Figma 09 · 02 配置页的练习卡）。
     var practicePlan: (MockPracticePlan) -> Void = { _ in }
-    /// 完整记录里「再练一场」：按这场挂的投递开一场新的完整模拟（投递 id，可空）。
-    var restart: (String?) -> Void = { _ in }
 
     private static let maxReEvaluate = 3
+    private enum Removing: String, Identifiable { case recordings, session; var id: String { rawValue } }
 
     @State private var detail: JSONValue?
     @State private var context: JSONValue?
@@ -26,9 +22,9 @@ struct MockReportV2: View {
     @State private var reading: (at: String?, on: Bool) = (nil, false)
     @State private var judging: MockRV.Question?
     @State private var editing: MockRV.Question?
-    @State private var removing = false
+    @State private var rescoring: MockRV.Question?
+    @State private var removing: Removing?
     @State private var saving = false
-    @State private var busy = false
     @State private var notice: MockNotice?
     @State private var player = InterviewerVoice()
     @State private var playing: String?
@@ -50,7 +46,7 @@ struct MockReportV2: View {
                 VStack(spacing: 10) {
                     Text(failed.contains("不存在") ? "找不到这场模拟面试" : "模拟面试没有加载出来").font(V3.serif(22)).foregroundStyle(MockPalette.ink)
                     Text(verbatim: failed).font(V3.sans(13)).foregroundStyle(MockPalette.sub)
-                    Button("返回模拟面试", action: home).buttonStyle(MockPillStyle()).padding(.top, 6)
+                    Button("返回\(back.label)", action: back.action).buttonStyle(MockPillStyle()).padding(.top, 6)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
             } else { V3Loading("正在打开复盘…").frame(maxWidth: .infinity, maxHeight: .infinity).background(.white) }
         }
@@ -65,66 +61,60 @@ struct MockReportV2: View {
         .task(id: readinessKey) { await loadReadiness() }
         .onDisappear { player.stop() }
         .centeredSheet(item: $judging) { item in
-            MockJudgeDialog(question: item, busy: saving, save: { depth in Task { await saveJudge(item, depth) } }, close: { judging = nil })
+            MockJudgeDialog(question: item, busy: saving, save: { depth, reason in Task { await saveJudge(item, depth, reason) } }, close: { judging = nil })
         }
         .centeredSheet(item: $editing) { item in
             MockEditDialog(question: item, remaining: remaining(item), busy: saving, save: { drafts in Task { await saveEdit(item, drafts) } }, close: { editing = nil })
         }
-        .centeredSheet(isPresented: $removing) {
-            MockConfirmCard(title: "删除本场录音？", desc: "录音删除后不能恢复，识别文字和评估结果都会保留。", confirm: "删除录音", busy: saving, busyLabel: "正在删除…",
-                            onConfirm: { Task { await removeRecordings() } }, onCancel: { removing = false })
+        .centeredSheet(item: $rescoring) { item in
+            MockConfirmCard(title: "重新评估这一题？", desc: "按同一份回答重新评一次，不另扣积分。这一题还能重新评估 \(remaining(item)) 次。", confirm: "重新评估", busy: saving, busyLabel: "正在评估…",
+                            onConfirm: { Task { await rescore(item) } }, onCancel: { rescoring = nil })
+        }
+        .centeredSheet(item: $removing) { kind in
+            if kind == .recordings {
+                MockConfirmCard(title: "删除本场录音？", desc: "录音删除后不能恢复，识别文字和评估结果都会保留。", confirm: "删除录音", busy: saving, busyLabel: "正在删除…",
+                                onConfirm: { Task { await removeRecordings() } }, onCancel: { removing = nil })
+            } else {
+                MockConfirmCard(title: "删除这场模拟面试？", desc: "删除后这场的问答、录音和复盘都不能恢复。", confirm: "删除", busy: saving, busyLabel: "正在删除…",
+                                onConfirm: { Task { await removeSession() } }, onCancel: { removing = nil })
+            }
         }
     }
 
     @ViewBuilder private func content(_ detail: JSONValue, _ view: MockRV.View) -> some View {
-        let focus = MockRV.suggestions(view.questions)
-        let deleted = detail["recordings_deleted"]?.bool == true
-        let hasRecording = { (q: MockRV.Question) in !deleted && q.turns.contains(where: \.hasRecording) }
-        let canEdit = { (q: MockRV.Question) in !deleted && q.turns.contains(where: \.editable) }
-        let anyRecording = detail.text("answer_mode") == "voice" && view.questions.contains(where: hasRecording)
-        // 练这几处 / 练这一处（首页、报告里开的专项练习）：结果页按 Figma 10.23a / 10.23b
-        let layout = MockPracticeResult.layout(detail, count: view.questions.count)
-        let application = detail.display("job_application_id").nonEmptyValue
-        let opened = question.flatMap { id in view.questions.firstIndex { $0.id == id } } ?? (layout == .single && !view.questions.isEmpty ? 0 : nil)
-        if reading.on {
-            MockReviewRecord(view: view, initial: reading.at, playing: playing, play: deleted ? nil : { toggle($0, detail) },
-                             open: { id in reading = (nil, false); question = id },
-                             restart: { restart(detail.display("job_application_id").nonEmptyValue) }) {
-                MockBackCrumb(label: view.title) { reading = (nil, false) }
-            }
-        } else if let index = opened {
-            let current = view.questions[index]
-            let single = layout == .single
-            MockQuestionDetail(question: current, total: view.questions.count, prev: view.questions[safe: index - 1], next: view.questions[safe: index + 1],
-                               open: { self.question = $0 }, practice: { start([$0], detail, view) }, record: { reading = ($0.id, true) },
-                               judge: current.level != nil ? { judging = $0 } : nil,
-                               edit: canEdit(current) ? { editing = $0 } : nil,
-                               play: hasRecording(current) ? { toggle($0, detail) } : nil,
-                               playing: playing == current.id, single: single) {
-                // 练这一处没有总览可回，面包屑直接回模拟面试首页
-                if single { MockBackCrumb(label: "模拟面试", action: home) } else { MockBackCrumb(label: view.title) { self.question = nil } }
-            }
-            .id(current.id)
-        } else {
-            MockReviewOverview(view: view, open: { question = $0 }, practice: { start($0, detail, view) },
-                               full: layout == .set ? { restart(application) } : nil, readiness: readinessLine) {
-                if layout == .set { MockBackCrumb(label: "模拟面试", action: home) } else { MockBackCrumb(label: "全部记录", action: records) }
-            } actions: {
-                // 练这几处的结果右上不放按钮（Web `actions={practiceSet ? null : …}`）
-                if layout != .set {
-                    if focus.isEmpty {
-                        Button(busy ? "正在准备…" : "再练一次") { Task { await repeatSession() } }.buttonStyle(MockLinkStyle(size: 13, color: ROC.sub)).fontWeight(.medium).disabled(busy)
-                    }
-                    Button("完整面试记录") { reading = (nil, true) }.buttonStyle(MockLinkStyle(size: 13, color: ROC.sub)).fontWeight(.medium)
+        let items = MockReviewModel.items(detail, context: context)
+        let entry = { (item: MockReviewItem) in view.questions.first { $0.id == item.id } }
+        let weak = items.filter { !$0.intro && $0.outcome.weak }.compactMap(entry)
+        let anyRecording = detail.text("answer_mode") == "voice" && view.questions.contains { hasRecording($0, detail) }
+        // 记录盖在复盘上面，返回时复盘还在原来的位置
+        ZStack {
+            MockReviewPage(detail: detail, items: items, context: context, readiness: readiness, current: MockReviewModel.firstOpen(items, question), back: back,
+                           open: { question = $0 }, record: { id in stopQuestion(); reading = (id, true) }, remove: { removing = .session },
+                           actions: { item in entry(item).map { actions($0, detail, view) } ?? MockReviewActions() },
+                           again: weak.isEmpty ? nil : (min(3, weak.count), { start(weak, detail, view) }),
+                           toggle: { index, done in Task { await setDone(index, done) } }) {
+                if anyRecording {
+                    Button { removing = .recordings } label: { Text("删除本场录音").underline() }.buttonStyle(MockLinkStyle(size: 12, color: V3.fnt))
                 }
-            } memory: {
-                RRMemorySection(mockID: detail.display("id"), pastCount: view.pastCount) { target in
-                    practice(PracticeFocus(kind: target.text("kind").nonEmptyValue ?? "topic", ref: target.text("ref"), label: target.text("label")))
-                }
-            } footnote: {
-                if anyRecording { Button("删除本场录音") { removing = true }.buttonStyle(MockLinkStyle(blue: true, size: 12)) }
+            }
+            .opacity(reading.on ? 0 : 1).allowsHitTesting(!reading.on).accessibilityHidden(reading.on)
+            if reading.on {
+                MockReviewRecordPage(detail: detail, items: items, initial: reading.at, back: { reading = (nil, false) }, open: { id in reading = (nil, false); question = id },
+                                     load: { await recording($0) }, failed: { notice = MockNotice(title: "这段录音放不了") })
             }
         }
+    }
+
+    private func hasRecording(_ q: MockRV.Question, _ detail: JSONValue) -> Bool { detail["recordings_deleted"]?.bool != true && q.turns.contains(where: \.hasRecording) }
+
+    private func actions(_ q: MockRV.Question, _ detail: JSONValue, _ view: MockRV.View) -> MockReviewActions {
+        let editable = detail["recordings_deleted"]?.bool != true && q.turns.contains(where: \.editable)
+        return MockReviewActions(
+            playing: playing == q.id,
+            play: detail.text("answer_mode") == "voice" && hasRecording(q, detail) ? { toggle(q) } : nil,
+            practice: { start([q], detail, view) },
+            judge: q.level != nil ? { judging = q } : nil,
+            evaluate: remaining(q) > 0 ? { if editable { editing = q } else { rescoring = q } } : nil)
     }
 
     // MARK: 准备度
@@ -136,11 +126,11 @@ struct MockReportV2: View {
         return "\(application):\(before)"
     }
 
-    /// 「准备度 40% → 55%」：任一边没有就不写（Web `useReadiness`）。
-    private var readinessLine: String? {
+    /// 任一边没有就不写（Web `useReadiness`）。
+    private var readiness: (before: Double, after: Double)? {
         let key = readinessKey
-        guard !key.isEmpty, readinessAfter?.key == key else { return nil }
-        return MemorySummary.readinessLine(before: detail?["report"]?["readiness_before"]?.numberValue, after: readinessAfter?.value)
+        guard !key.isEmpty, readinessAfter?.key == key, let before = detail?["report"]?["readiness_before"]?.numberValue, let after = readinessAfter?.value else { return nil }
+        return (before, after)
     }
 
     private func loadReadiness() async {
@@ -181,36 +171,64 @@ struct MockReportV2: View {
         context = try? await session.api.careerRequest(path: "/api/mock-interviews/review-context", method: "GET", query: ["kind": "mock", "id": id], body: nil)
     }
 
-    private func toggle(_ item: MockRV.Question, _ detail: JSONValue) {
-        if playing == item.id { player.stop(); playing = nil; return }
-        guard let turn = item.turns.first(where: \.hasRecording) else { return }
-        player.stop(); playing = item.id
+    private func recording(_ turn: String) async -> Data? {
+        try? await session.api.mockAudio(path: "/api/mock-interviews/\(id)/questions/\(turn)/recording", method: "GET", body: nil)
+    }
+
+    private func stopQuestion() { player.stop(); playing = nil }
+
+    private func toggle(_ item: MockRV.Question) {
+        let again = playing == item.id
+        stopQuestion()
+        if again { return }
+        playing = item.id
         Task {
-            do {
-                // 一题的几轮回答按顺序接着放
-                for part in item.turns where part.hasRecording {
-                    let audio = try await session.api.mockAudio(path: "/api/mock-interviews/\(detail.display("id"))/questions/\(part.id)/recording", method: "GET", body: nil)
-                    if playing != item.id { return }
-                    player.play(audio)
-                }
-                _ = turn
-                while player.playing && playing == item.id { try? await Task.sleep(for: .milliseconds(250)) }
-                if playing == item.id { playing = nil }
-            } catch { playing = nil; notice = MockNotice(title: "这段录音放不了", message: MockInterviewText.error(error)) }
+            // 一题的几轮回答按顺序接着放；读不到的那轮跳过
+            var played = false
+            for part in item.turns where part.hasRecording {
+                let audio = await recording(part.id)
+                if playing != item.id { return }
+                if let audio { player.play(audio); played = true }
+            }
+            while player.playing && playing == item.id { try? await Task.sleep(for: .milliseconds(250)) }
+            guard playing == item.id else { return }
+            playing = nil
+            if !played { notice = MockNotice(title: "这段录音放不了") }
         }
     }
 
-    private func repeatSession() async {
-        busy = true
-        do { let result = try await call("/repeat"); busy = false; open(result["mock_interview"]?.display("id") ?? "") }
-        catch { busy = false; notice = MockNotice(title: "没能再练一次", message: MockInterviewText.error(error)) }
+    /// 改进计划打勾
+    private func setDone(_ index: Int, _ done: Bool) async {
+        do { if let next = try await call("/actions/\(index)", "PUT", .object(["done": .bool(done)]))["mock_interview"] { detail = next } }
+        catch { notice = MockNotice(title: "没有保存", message: MockInterviewText.error(error)) }
     }
 
-    private func saveJudge(_ item: MockRV.Question, _ depth: Int?) async {
+    private func reEvaluate(_ item: MockRV.Question) async throws {
+        let result = try await call("/questions/\(item.id)/re-evaluate")
+        if let next = result["mock_interview"] { detail = next }
+        notice = MockNotice(kind: .success, title: "已重新评估这一题", message: "还剩 \(result["remaining"]?.integer ?? 0) 次 · 不另扣积分")
+        changed()
+    }
+
+    private func rescore(_ item: MockRV.Question) async {
+        saving = true
+        defer { saving = false }
+        do { try await reEvaluate(item); rescoring = nil }
+        catch { notice = MockNotice(title: "没有重新评估", message: MockInterviewText.error(error)) }
+    }
+
+    private func removeSession() async {
+        saving = true
+        defer { saving = false }
+        do { _ = try await call("", "DELETE"); removing = nil; stopQuestion(); changed(); back.action() }
+        catch { notice = MockNotice(title: "没有删除", message: MockInterviewText.error(error)) }
+    }
+
+    private func saveJudge(_ item: MockRV.Question, _ depth: Int?, _ reason: String?) async {
         saving = true
         defer { saving = false }
         do {
-            let result = try await call("/questions/\(item.id)/judgement", "PUT", .object(["user_depth": depth.map { .number(Double($0)) } ?? .null]))
+            let result = try await call("/questions/\(item.id)/judgement", "PUT", .object(["user_depth": depth.map { .number(Double($0)) } ?? .null, "user_reason": reason.map { .string($0) } ?? .null]))
             if let next = result["mock_interview"] { detail = next; changed() }
             judging = nil
         } catch { notice = MockNotice(title: "没有保存", message: MockInterviewText.error(error)) }
@@ -227,12 +245,8 @@ struct MockReportV2: View {
             }
             if let latest {
                 detail = latest
-                if remaining(item) > 0 {
-                    let result = try await call("/questions/\(item.id)/re-evaluate")
-                    if let next = result["mock_interview"] { detail = next }
-                    notice = MockNotice(kind: .success, title: "已保存并重新评分这一题", message: "还剩 \(result["remaining"]?.integer ?? 0) 次 · 不另扣积分")
-                }
                 changed()
+                if remaining(item) > 0 { try await reEvaluate(item) }
             }
             editing = nil
         } catch { notice = MockNotice(title: "识别稿没有保存", message: MockInterviewText.error(error)) }
@@ -244,7 +258,7 @@ struct MockReportV2: View {
         do {
             let result = try await call("/recordings", "DELETE")
             if let next = result["mock_interview"] { detail = next }
-            removing = false; player.stop(); playing = nil
+            removing = nil; stopQuestion()
             notice = MockNotice(kind: .success, title: "本场录音已删除", message: "识别文字和评估结果都已保留。")
         } catch { notice = MockNotice(title: "录音没有删除", message: MockInterviewText.error(error)) }
     }

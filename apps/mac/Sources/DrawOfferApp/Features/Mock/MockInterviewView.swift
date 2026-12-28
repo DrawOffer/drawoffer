@@ -16,12 +16,18 @@ struct MockInterviewView: View {
     var incomingPlan: Binding<MockPracticePlan?> = .constant(nil)
     /// 求职进程或对话预览里的「模拟这场面试」：带着投递打开开始前确认并选好这一场（Web `newMockInterviewPath({ applicationId })`）。
     var incomingApplication: Binding<String?> = .constant(nil)
+    /// 面经详情的「照这份面经练一场」：打开开始前确认，题、顺序和追问都照面经（Web `notePracticePath`）。
+    var incomingNote: Binding<WorkspaceRouter.MockNoteTarget?> = .constant(nil)
+    /// 「我的投稿」空状态的「查看面试记录」：直接看全部面试记录。
+    var incomingRecords: Binding<Bool> = .constant(false)
     /// 面试中隐藏侧栏（Web `SessionFrame` 用 `V3Shell bare`）。
     var fullScreen: Binding<Bool> = .constant(false)
 
     private enum Screen: Equatable { case home, records, session, report }
     @State private var screen = Screen.home
     @State private var selectedID = ""
+    /// 这份复盘是从全部面试记录点开的，返回时回到那里
+    @State private var fromRecords = false
     /// 别处带来的「直接开始」：落到首页并打开开始前确认弹窗（原来的设置页已删，Web `/mock-interviews/new` 同样落到首页）
     @State private var startRequest: MockStartRequest?
 
@@ -42,28 +48,23 @@ struct MockInterviewView: View {
             } else {
                 switch screen {
                 case .home:
-                    MockHomeV2(request: $startRequest, open: open, openReview: openReview,
+                    MockHomeV2(request: $startRequest, open: open, openReal: openReal,
                                showRecords: { screen = .records }, showSchedule: showSchedule)
                 case .records:
-                    MockRecordsV2(back: { goHome() }, openReport: open, open: open,
-                                  openReal: openReal, startFirst: { start(MockStartRequest(plan: .full(count: MockHome.firstCount, title: "第一场"))) })
+                    MockRecordsV2(back: { goHome() }, openReport: { id in open(id); fromRecords = true }, open: open, openReal: openReal)
                 case .session:
                     // 面试中（准备、作答、结束）是无侧栏的全屏画面；完成的场次交给复盘
                     MockSessionV2(id: selectedID, home: { goHome() }, report: { _ in screen = .report }, open: open).id(selectedID)
                 case .report:
-                    // 面试复盘（Figma 09 · 10）：带侧栏
-                    MockReportV2(id: selectedID, home: { goHome() }, records: { screen = .records },
-                                 practice: { focus in start(MockStartRequest(focus: focus)) }, open: open,
-                                 practicePlan: { plan in start(MockStartRequest(practice: plan)) },
-                                 restart: { application in start(MockStartRequest(applicationID: application, plan: .full(count: nil, title: nil))) }).id(selectedID)
+                    // 面试复盘（Figma 09 · 08）：带侧栏
+                    MockReportV2(id: selectedID, back: fromRecords ? ("全部面试记录", { screen = .records }) : ("模拟面试", { goHome() }),
+                                 practicePlan: { plan in start(MockStartRequest(practice: plan)) }).id(selectedID)
                 }
             }
         }
         #if DEBUG
         .onAppear { if ProcessInfo.processInfo.environment["DRAWOFFER_MOCK_FIXTURE"] != nil { open("fixture") } }
         #endif
-        // 岗位广场「对着这个岗位练一场」：带着刚加入的岗位打开开始前确认
-        .onAppear { if !account.isEmpty, let joined = CoachGuide.shared.takePendingMockApplication() { start(MockStartRequest(applicationID: joined, plan: .full(count: nil, title: nil))) } }
         .onChange(of: screen == .session && !account.isEmpty, initial: true) { _, value in fullScreen.wrappedValue = value }
         .onDisappear { fullScreen.wrappedValue = false }
         .onChange(of: account) { _, _ in goHome() }
@@ -87,19 +88,24 @@ struct MockInterviewView: View {
             incomingApplication.wrappedValue = nil
             start(MockStartRequest(applicationID: application, plan: .full(count: nil, title: nil)))
         }
+        .onChange(of: incomingNote.wrappedValue, initial: true) { _, note in
+            guard let note else { return }
+            incomingNote.wrappedValue = nil
+            start(MockStartRequest(plan: .note(ref: note.id, label: note.label, count: note.count)))
+        }
+        .onChange(of: incomingRecords.wrappedValue, initial: true) { _, records in
+            guard records else { return }
+            incomingRecords.wrappedValue = false
+            startRequest = nil; screen = .records
+        }
     }
 
     private func open(_ id: String) {
         guard !id.isEmpty else { return }
-        selectedID = id; startRequest = nil; screen = .session
+        selectedID = id; startRequest = nil; fromRecords = false; screen = .session
     }
 
     private func start(_ request: MockStartRequest) { startRequest = request; screen = .home }
-
-    /// 首页「上一场 · 看复盘」：模拟面试进复盘，真实面试进这条投递。
-    private func openReview(_ record: JSONValue) {
-        if record.text("kind") == "mock" { open(record.display("id")) } else { openReal(record.display("id"), record.display("application_id").nonEmptyValue) }
-    }
 
     private func openReal(_ id: String, _ application: String?) {
         if let application, let router { router.jump(.application(application)) } else { navigate(.jobs) }

@@ -76,7 +76,7 @@ struct ResumeEditorView: View {
             Group {
                 if let guideFlow {
                     ResumeGuideHead(flow: guideFlow, back: leave)
-                        .padding(.leading, 88).padding(.trailing, 14).frame(height: MainWindowSize.titleRow).background(Self.canvas)
+                        .padding(.leading, TitleRow.start).padding(.trailing, 14).frame(height: MainWindowSize.titleRow).background(Self.canvas)
                 } else { toolbar }
             }.titleRowAbove()
             if !importWarnings.isEmpty { importBanner }
@@ -267,7 +267,7 @@ struct ResumeEditorView: View {
     /// 顶栏（Web DRAWOFFER2-157 I 区 `.wbs-head`，Figma 04 页 5870:2945；Mac 稿 03 页还没有这一版，照 Web）：
     /// 左上只有返回（28×28 圆形，平时透明、悬停浅灰底）；简历名在整个窗口正中、点了直接改名；
     /// 右上“保存”（无边框文字，没改动时置灰，⌘S）+ 最右“⋯”菜单（撤销 / 重做、排版 / 模板、导出 PDF）。
-    /// 整行 52 高，与红绿灯同一中线（y=26），左边让出 88。
+    /// 整行 52 高，与红绿灯同一中线（y=26），左边让开红绿灯（`TitleRow.start`）。
     private var toolbar: some View {
         ZStack {
             HStack(spacing: 6) {
@@ -283,8 +283,8 @@ struct ResumeEditorView: View {
                     .help("保存到云端（⌘S）")
                 headMenu
             }
-            .padding(.leading, 88).padding(.trailing, 14)
-            // 简历名在整个窗口正中（Web `.wbs-head-title` left:50%，最宽 360），不随左边给红绿灯让出的 88 偏右
+            .padding(.leading, TitleRow.start).padding(.trailing, 14)
+            // 简历名在整个窗口正中（Web `.wbs-head-title` left:50%，最宽 360），不随左边给红绿灯让出的位置偏右
             TitleField(title: $title).frame(maxWidth: 360).disabled(saving && panel == "template")
         }
         .frame(height: MainWindowSize.titleRow)
@@ -657,6 +657,7 @@ private struct HeadBackStyle: ButtonStyle {
             .foregroundStyle(hover || configuration.isPressed ? V3.txt : Color(hex: 0x55554F))
             .background(hover || configuration.isPressed ? Color.black.opacity(0.06) : .clear, in: Circle())
             .onHover { hover = $0 }
+            .titleRowControl()
     }
 }
 
@@ -673,6 +674,7 @@ private struct HeadSaveStyle: ButtonStyle {
             .background(enabled && (hover || configuration.isPressed) ? Color.black.opacity(0.04) : .clear, in: Capsule())
             .contentShape(Capsule())
             .onHover { hover = $0 }
+            .titleRowControl()
     }
 }
 

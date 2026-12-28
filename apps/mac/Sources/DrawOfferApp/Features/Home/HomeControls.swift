@@ -18,14 +18,6 @@ struct HomePillStyle: ButtonStyle {
     }
 }
 
-struct HomeTextLinkStyle: ButtonStyle {
-    var size: CGFloat = 15
-    @State private var hovering = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(V3.sans(size)).foregroundStyle(hovering ? V3.txt : V3.sub).onHover { hovering = $0 }
-    }
-}
-
 struct BrandMark: View {
     var body: some View {
         if let image = BundledImage.named("mark", in: "Branding") {

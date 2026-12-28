@@ -39,7 +39,7 @@ struct HomeGraphChatPanel: View {
                         iconButton("arrow.up.right", label: "在对话页打开") { expand(id) }
                     }
                     iconButton("xmark", label: "关闭对话", action: close)
-                }.padding(.top, 13).padding(.trailing, 12)
+                }.titleRowControl().padding(.top, 13).padding(.trailing, 12)
             }
             .frame(width: Self.width)
             .background(.white)

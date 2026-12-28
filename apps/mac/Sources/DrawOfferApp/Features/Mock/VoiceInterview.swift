@@ -1,6 +1,5 @@
 import AppKit
 @preconcurrency import AVFoundation
-import CoreAudio
 import DrawOfferCore
 import SwiftUI
 
@@ -11,13 +10,21 @@ import SwiftUI
 /// 实时文字来自本机，停止时随 `stop` 发出文字与逐词时间；其余情况走服务端识别。
 @MainActor @Observable
 final class VoiceRecorder {
-    enum Phase: Equatable { case idle, connecting, recording, finishing, failed(String) }
+    enum Phase: Equatable {
+        case idle, connecting, recording, finishing, failed(String)
+        /// 录到一半麦克风断开（拔掉耳机、系统收回权限）
+        case lost
+        /// 服务端进程被替换或重启，这次识别作废，可以马上重新收音
+        case restarted
+        var broken: Bool { if case .failed = self { return true }; return self == .lost || self == .restarted }
+    }
     struct Final: Sendable { let sessionID: String; let text: String; let durationMs: Int }
 
     private(set) var phase: Phase = .idle
     private(set) var partial = ""
     private(set) var level: Float = 0
     private var engine: AVAudioEngine?
+    @ObservationIgnored private var watcher: NSObjectProtocol?
     private var socket: URLSessionWebSocketTask?
     private var receiver: Task<Void, Never>?
     private var finalWaiter: CheckedContinuation<Final, Error>?
@@ -29,13 +36,12 @@ final class VoiceRecorder {
     nonisolated(unsafe) static let targetFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
 
     func start(api: any APIClient, interviewID: String, questionID: String, purpose: String = "voice_answer") async {
-        guard phase == .idle || { if case .failed = phase { return true }; return false }() else { return }
+        guard phase == .idle || phase.broken else { return }
         partial = ""; earlyFinal = nil; sentBytes = 0; phase = .connecting
         guard await Self.microphoneAllowed() else { phase = .failed("没有麦克风权限。请在“系统设置 › 隐私与安全性 › 麦克风”中允许 DrawOffer。"); return }
         do {
             let engine = AVAudioEngine()
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, let converter = AVAudioConverter(from: format, to: Self.targetFormat) else { throw APIError.invalidResponse }
+            guard let format = AudioRoute.prepare(engine), let converter = AVAudioConverter(from: format, to: Self.targetFormat) else { throw APIError.invalidResponse }
             let local = await LocalSpeech.start(inputFormat: format) { [weak self] text in
                 guard let self, self.phase == .recording || self.phase == .finishing else { return }
                 self.partial = text
@@ -45,7 +51,7 @@ final class VoiceRecorder {
             self.socket = socket
             socket.resume()
             receiver = Task { [weak self] in await self?.receive(socket) }
-            try startEngine(engine, converter: converter, socket: socket, local: local)
+            try startEngine(engine, format: format, converter: converter, socket: socket, local: local)
             phase = .recording
         } catch {
             if case APIError.unauthorized = error { phase = .failed("登录已失效，请重新登录。") }
@@ -109,6 +115,8 @@ final class VoiceRecorder {
             catch {
                 guard finalWaiter != nil || phase == .recording || phase == .connecting else { return }
                 let code = socket.closeCode.rawValue
+                // 1012 / 1001：服务端换了进程，识别作废，交给页面重新收音
+                if (code == 1012 || code == 1001) && phase == .recording && finalWaiter == nil { teardown(); phase = .restarted; return }
                 fail(code == 4401 ? "登录已失效，请重新登录。" : code == 4409 ? "面试状态已变化，请刷新后再作答。" : "语音识别连接中断，请重新录音。")
                 return
             }
@@ -131,9 +139,8 @@ final class VoiceRecorder {
         }
     }
 
-    private func startEngine(_ engine: AVAudioEngine, converter: AVAudioConverter, socket: URLSessionWebSocketTask, local: LocalSession?) throws {
+    private func startEngine(_ engine: AVAudioEngine, format: AVAudioFormat, converter: AVAudioConverter, socket: URLSessionWebSocketTask, local: LocalSession?) throws {
         let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
         let frames = AVAudioFrameCount(format.sampleRate / 10)
         let deliver: @Sendable (Data, Float) -> Void = { [weak self] data, level in
             Task { @MainActor [weak self] in self?.send(data, level: level, socket: socket) }
@@ -142,6 +149,14 @@ final class VoiceRecorder {
         engine.prepare()
         try engine.start()
         self.engine = engine
+        // 换了默认设备引擎会自己停下；只有真的停了才算断开
+        watcher = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.phase == .recording, self.engine?.isRunning != true else { return }
+                self.socket?.cancel(with: .goingAway, reason: nil)
+                self.teardown(); self.phase = .lost
+            }
+        }
     }
 
     private func send(_ data: Data, level: Float, socket: URLSessionWebSocketTask) {
@@ -160,6 +175,8 @@ final class VoiceRecorder {
     }
 
     private func stopEngine() {
+        if let watcher { NotificationCenter.default.removeObserver(watcher) }
+        watcher = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
@@ -210,26 +227,39 @@ final class VoiceRecorder {
 @MainActor @Observable
 final class InterviewerVoice: NSObject, AVAudioPlayerDelegate {
     private(set) var playing = false
-    private var queue: [Data] = []
+    private var queue: [(data: Data, chars: Int)] = []
     private var player: AVAudioPlayer?
+    /// 已经念完的字数，和正在念的这一段有几个字
+    @ObservationIgnored private var spoken = 0
+    @ObservationIgnored private var current = 0
 
     func enqueue(events: [JSONValue]) {
-        let audio = events.filter { $0.text("event") == "interviewer.audio" }
+        spoken = 0; current = 0
+        queue += events.filter { $0.text("event") == "interviewer.audio" }
             .sorted { ($0["data"]?["seq"]?.integer ?? 0) < ($1["data"]?["seq"]?.integer ?? 0) }
-            .compactMap { Data(base64Encoded: $0["data"]?.text("data") ?? "") }
-        queue += audio
+            .compactMap { event in Data(base64Encoded: event["data"]?.text("data") ?? "").map { ($0, event["data"]?.text("text").count ?? 0) } }
         if !playing { next() }
     }
 
-    func play(_ data: Data) { queue.append(data); if !playing { next() } }
+    /// `chars` 是这段声音念的字数，字幕按它跟着走
+    func play(_ data: Data, chars: Int = 0) { spoken = 0; current = 0; queue.append((data, chars)); if !playing { next() } }
 
-    func stop() { queue.removeAll(); player?.stop(); player = nil; playing = false }
+    /// 念到第几个字
+    var progress: Int {
+        guard let player, player.duration > 0 else { return spoken }
+        return spoken + Int(Double(current) * min(1, player.currentTime / player.duration))
+    }
+
+    func stop() { queue.removeAll(); player?.stop(); player = nil; playing = false; spoken = 0; current = 0 }
 
     private func next() {
+        spoken += current; current = 0
         guard !queue.isEmpty else { playing = false; player = nil; return }
-        let data = queue.removeFirst()
+        let (data, chars) = queue.removeFirst()
+        current = chars
         guard let player = try? AVAudioPlayer(data: data) else { next(); return }
         player.delegate = self
+        player.currentDevice = AudioRoute.chosen(.output)?.id
         self.player = player
         playing = player.play()
         if !playing { next() }
@@ -241,32 +271,35 @@ final class InterviewerVoice: NSObject, AVAudioPlayerDelegate {
 }
 
 /// 设备检测用的麦克风探针（Web `useMicrophone` 的取流 + 电平部分）：只读电平，不连接识别、不保存音频。
-/// macOS 的 AVAudioEngine 跟随系统默认输入设备，换麦克风在“系统设置 › 声音 › 输入”中完成。
 @MainActor @Observable
 final class MicrophoneProbe {
     enum Permission: Equatable { case idle, requesting, granted, denied, unavailable, error }
 
     private(set) var permission: Permission = .idle
     private(set) var level: Float = 0
-    private(set) var deviceName = ""
+    /// 麦克风送来过信号（哪怕只是环境底噪）：据此判断麦克风正常，不用用户开口
+    private(set) var signal = false
     private var engine: AVAudioEngine?
+    /// 每次重新开始加一：上一次还在路上的音量不算进来
+    @ObservationIgnored private var round = 0
 
     func start() async {
         stop()
+        let round = round
         permission = .requesting
-        guard await VoiceRecorder.microphoneAllowed() else {
-            let status = AVCaptureDevice.authorizationStatus(for: .audio)
-            permission = status == .denied || status == .restricted ? .denied : .unavailable
-            return
-        }
-        guard let device = AVCaptureDevice.default(for: .audio) else { permission = .unavailable; return }
-        deviceName = device.localizedName
+        guard AudioDevice.system(.input) != nil else { permission = .unavailable; return }
+        let allowed = await VoiceRecorder.microphoneAllowed()
+        guard round == self.round else { return }
+        guard allowed else { permission = .denied; return }
         let engine = AVAudioEngine()
+        guard let format = AudioRoute.prepare(engine) else { permission = .unavailable; return }
         let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0 else { permission = .unavailable; return }
         let deliver: @Sendable (Float) -> Void = { [weak self] level in
-            Task { @MainActor [weak self] in self?.level = level }
+            Task { @MainActor [weak self] in
+                guard let self, self.round == round else { return }
+                self.level = level
+                if level > 0 && !self.signal { self.signal = true }
+            }
         }
         input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 10), format: format, block: Self.tap(deliver))
         do {
@@ -280,27 +313,17 @@ final class MicrophoneProbe {
         }
     }
 
+    func select(_ id: String) async { AudioRoute.input = id; await start() }
+
     func stop() {
+        round += 1
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        level = 0
+        level = 0; signal = false
     }
 
     nonisolated static func tap(_ deliver: @escaping @Sendable (Float) -> Void) -> AVAudioNodeTapBlock {
         { buffer, _ in deliver(VoiceRecorder.rms(buffer)) }
-    }
-
-    /// 系统默认输出设备的名字（面试官的声音从这里放出来）；取不到时为 nil。
-    static func outputName() -> String? {
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        var device = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device) == noErr, device != kAudioObjectUnknown else { return nil }
-        address.mSelector = kAudioObjectPropertyName
-        var name: Unmanaged<CFString>?
-        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr, let value = name?.takeRetainedValue() else { return nil }
-        return (value as String).nonEmptyValue
     }
 }

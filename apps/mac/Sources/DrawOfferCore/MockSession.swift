@@ -26,4 +26,7 @@ public enum MockSession {
     public static func hasAnswered(_ detail: JSONValue) -> Bool {
         (detail["questions"]?.items ?? []).contains { $0.text("answer_status") == "answered" && !MockMap.isIntro(detail, $0) }
     }
+
+    /// 完整模拟没问完就结束：服务端说这次结束不出复盘（`review_on_finish` 为 false），先讲清后果再让结束
+    public static func endsWithoutReview(_ detail: JSONValue) -> Bool { detail["review_on_finish"]?.bool == false && hasAnswered(detail) }
 }

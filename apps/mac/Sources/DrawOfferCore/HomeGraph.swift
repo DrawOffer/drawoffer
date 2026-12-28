@@ -73,7 +73,10 @@ public struct HomeGraph: Sendable, Equatable {
     public struct Edge: Sendable, Equatable { public let src: String; public let dst: String; public let kind: String }
 
     public let resumeID: String?
-    public let topics: [String]
+    /// 简历里能拿来出题的经历，项目在前
+    public let topics: [HomeTopic]
+    /// 简历里提到的技术
+    public let technologies: [String]
     public let nodes: [Node]
     public let edges: [Edge]
     public let hasConclusions: Bool
@@ -87,7 +90,7 @@ public struct HomeGraph: Sendable, Equatable {
     public let nudgePending: Bool
 
     public static func == (lhs: HomeGraph, rhs: HomeGraph) -> Bool {
-        lhs.resumeID == rhs.resumeID && lhs.nodes == rhs.nodes && lhs.edges == rhs.edges
+        lhs.resumeID == rhs.resumeID && lhs.topics == rhs.topics && lhs.technologies == rhs.technologies && lhs.nodes == rhs.nodes && lhs.edges == rhs.edges
             && lhs.map == rhs.map && lhs.digest == rhs.digest && lhs.nudge == rhs.nudge && lhs.nudgePending == rhs.nudgePending
     }
 
@@ -96,12 +99,15 @@ public struct HomeGraph: Sendable, Equatable {
         func opt(_ value: JSONValue?) -> String? { value?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
         let resume = json["resume"]
         resumeID = resume.flatMap { opt($0["id"]) }
-        // 练之前的面试纸先按经历出两道题：项目、工作、实习、校园依次取
+        // 练之前的题签先按经历出两道题：项目、工作、实习、校园依次取
         let order = ["project", "work", "internship", "campus"]
-        topics = (json["groups"]?.items ?? [])
-            .filter { order.contains($0.text("kind")) }
-            .sorted { (order.firstIndex(of: $0.text("kind")) ?? 9) < (order.firstIndex(of: $1.text("kind")) ?? 9) }
-            .flatMap { $0["items"]?.items ?? [] }.map { $0.text("title") }.filter { !$0.isEmpty }
+        topics = (json["groups"]?.items ?? []).enumerated()
+            .compactMap { at, group in order.firstIndex(of: group.text("kind")).map { (rank: $0, at: at, group: group) } }
+            .sorted { ($0.rank, $0.at) < ($1.rank, $1.at) }
+            .flatMap { $0.group["items"]?.items ?? [] }.map { HomeTopic(title: $0.text("title"), fullTitle: $0.text("full_title")) }
+            // 同一家公司的两段只留一段，免得两张题签写成同一个名字
+            .reduce(into: []) { list, topic in if !topic.name.isEmpty, !list.contains(where: { $0.name == topic.name }) { list.append(topic) } }
+        technologies = (json["technologies"]?.items ?? []).filter { opt($0["claimed"]) != nil || !($0["entries"]?.items ?? []).isEmpty }.map { $0.text("name") }.filter { !$0.isEmpty }
         nodes = (json["graph"]?["nodes"]?.items ?? []).compactMap { item in
             guard let kind = Kind(rawValue: item.text("kind")), !item.text("key").isEmpty else { return nil }
             return Node(id: item.text("key"), kind: kind, name: item.text("name"), status: Status(rawValue: item.text("status")) ?? .none,
@@ -140,12 +146,13 @@ public struct HomeMockProgress: Sendable, Equatable {
 
 /// 首页选哪一屏（Web `HomeMemory` + `pickFirstSteps`）：新手阶段（03 / 06）属于新手引导，跟管理端开关走，关着时有简历一律是日常首页。
 public enum HomeStage: Equatable, Sendable {
-    public enum FirstSteps: String, Sendable { case start, ongoing, evaluating, failed, report }
+    /// again：练过，但还没有一道题落到具体技术上，请用户再练一场
+    public enum FirstSteps: String, Sendable { case start, again, ongoing, evaluating, failed, report }
     /// 01：没有简历
     case newUser
     /// 03 / 06：有简历、第一份报告看完之前
     case firstSteps(FirstSteps)
-    /// 日常首页（`digest`）；接口没给 `digest`（记忆没开、还没读到）时是图谱的空状态
+    /// 日常首页（`digest.board`）；接口没给 `digest`（记忆没开、还没读到）时是图谱的空状态
     case daily
 
     /// 只给这套首页上线之后才练完第一场的人看“第一份报告好了”。
@@ -154,6 +161,8 @@ public enum HomeStage: Equatable, Sendable {
     public static func pick(graph: HomeGraph, mocks: HomeMockProgress?, reportSeen: Bool, guideOn: Bool) -> HomeStage {
         guard graph.resumeID != nil else { return .newUser }
         if guideOn, let mocks, let steps = firstSteps(mocks, hasConclusions: graph.hasConclusions, reportSeen: reportSeen) { return .firstSteps(steps) }
+        // 画不出方块和图谱：第一场的状态与这一屏无关
+        if let digest = graph.digest, digest.board == nil { return .firstSteps((mocks?.count ?? 0) > 0 || graph.hasConclusions ? .again : .start) }
         return .daily
     }
 

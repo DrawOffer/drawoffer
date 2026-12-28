@@ -22,7 +22,6 @@ struct ResumesView: View {
     @State private var loading = false
     @State private var loadError = false
     @State private var reload = UUID()
-    @State private var query = ""
     @State private var preview: ResumeSummary?
     @State private var exportingID: String?
     @State private var notice: (text: String, failed: Bool)?
@@ -38,10 +37,6 @@ struct ResumesView: View {
 
     private var account: String { if case .signedIn(let user) = session.phase { return user.id }; return "" }
     private var loaded: Bool { !account.isEmpty && loadedAccount == account }
-    private var visible: [ResumeSummary] {
-        let text = query.trimmingCharacters(in: .whitespaces)
-        return text.isEmpty ? resumes : resumes.filter { $0.title.localizedCaseInsensitiveContains(text) }
-    }
 
     var body: some View {
         if let editResumeID, !account.isEmpty {
@@ -50,17 +45,18 @@ struct ResumesView: View {
     }
 
     private var listPage: some View {
-        // Figma 03 页 02.1：内容区距顶 64（眉题），标题 28 衬线，说明 13；右上「导入简历」+ 墨黑「新建简历」。
-        V3Page(top: 64) {
+        // 页头右侧「导入简历」+ 墨黑「新建简历」；下面直接是卡片（Web 没有「全部简历」那一行和搜索框）
+        V3Page {
             VStack(alignment: .leading, spacing: 0) {
-                ResumesHead(count: loaded ? "\(resumes.count) 份" : "个人工作区", loading: !loaded && !loadError && !account.isEmpty,
-                            subtitle: atLimit ? "已达到 \(ResumeRequest.maximumPerUser) 份上限。删除不用的简历后，才能新建、导入或复制。" : "每份简历独立编辑，需要时复制一份按岗位修改。",
-                            warn: atLimit) {
+                V3PageHead(title: "我的简历") {
                     if !account.isEmpty {
-                        Button { importSheet = true } label: { Label("导入简历", systemImage: "square.and.arrow.up") }
-                            .buttonStyle(ResumesPillStyle(dark: false)).disabled(atLimit)
-                        Button(action: checkCapacityThenBrowse) { Label("新建简历", systemImage: "plus") }
-                            .buttonStyle(ResumesPillStyle(dark: true))
+                        HStack(spacing: 8) {
+                            Button { importSheet = true } label: { Label("导入简历", systemImage: "square.and.arrow.up") }
+                                .buttonStyle(ResumesPillStyle(dark: false)).disabled(atLimit)
+                                .help(atLimit ? "已达到 \(ResumeRequest.maximumPerUser) 份上限，删除不用的简历后才能新建、导入或复制" : "")
+                            Button(action: checkCapacityThenBrowse) { Label("新建简历", systemImage: "plus") }
+                                .buttonStyle(ResumesPillStyle(dark: true))
+                        }
                     }
                 }
                 if loadError && !loaded { loadFailure }
@@ -85,7 +81,7 @@ struct ResumesView: View {
         }
         .onChange(of: account) { _, _ in
             // 退出或切换账号：清理上一账号的列表、预览与提示
-            resumes = []; loadedAccount = nil; preview = nil; exportingID = nil; notice = nil; query = ""; loadError = false; imports = []
+            resumes = []; loadedAccount = nil; preview = nil; exportingID = nil; notice = nil; loadError = false; imports = []
         }
         .centeredSheet(item: $preview) { resume in
             ResumePreviewSheet(resume: resume, exporting: exportingID == resume.id,
@@ -118,121 +114,69 @@ struct ResumesView: View {
         }
     }
 
-    /// 02.1 工具行：距头部 32、高 30；「全部简历」16/600（Web `.hv3-toolbar-title` --ui-text-md），数字 11 灰；搜索 220×30、圆角 7、#f4f4f2 底。
-    /// 加载中数字是一条 20 宽的文字占位（Web `<LoadingText width={20} />`），搜索框照常显示。
-    private var toolbar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                HStack(spacing: 0) {
-                    Text("全部简历  ").font(V3.sans(16, weight: .semibold)).foregroundStyle(V3.txt)
-                    if loaded { Text("\(resumes.count)").font(V3.number(11, weight: .medium)).foregroundStyle(resumesHint) }
-                    else { V3LoadingText(width: 20, size: 11) }
-                }
-                Spacer()
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.fnt)
-                    TextField("搜索简历…", text: $query).textFieldStyle(.plain).font(V3.sans(12)).accessibilityLabel("搜索简历")
-                }.padding(.horizontal, 12).frame(width: 220, height: 30)
-                    .background(V3.field, in: RoundedRectangle(cornerRadius: 7))
-            }.frame(height: 30).padding(.top, 32)
-            Rectangle().fill(V3.line).frame(height: 1).padding(.top, 2)
-        }
-    }
-
     private var list: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            toolbar
-            if visible.isEmpty {
-                // 02.1 ③ 搜索没有结果：三张小纸 + 放大镜，标题 17/500，说明 13，「清除搜索」胶囊
-                VStack(spacing: 0) {
-                    ResumesSearchArt()
-                    Text("没有找到「\(query.trimmingCharacters(in: .whitespaces))」").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt).padding(.top, 42)
-                    Text("试试更短的关键词，比如公司名或岗位名；也可以回到「全部」查看所有简历。").font(V3.sans(13)).foregroundStyle(V3.sub).padding(.top, 13)
-                    Button { query = "" } label: {
-                        HStack(spacing: 6) { Image(systemName: "magnifyingglass").font(.system(size: 10)); Text("清除搜索").font(V3.sans(13)) }
-                            .foregroundStyle(V3.txt).padding(.horizontal, 16).frame(height: 31)
-                            .background(.white, in: Capsule()).overlay(Capsule().stroke(V3.cl)).contentShape(Capsule())
-                    }.buttonStyle(.plain).padding(.top, 27)
-                }.frame(maxWidth: .infinity).padding(.top, 160)
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 199), spacing: 20, alignment: .top)], alignment: .leading, spacing: 37) {
-                    if query.isEmpty {
-                        ForEach(imports, id: \.self) { task in importCard(task) }
-                    }
-                    ForEach(visible) { resume in
-                        ResumeCard(resume: resume, exporting: exportingID == resume.id, atLimit: atLimit,
-                                   isDefault: ResumeRequest.defaultResume(resumes, defaultID)?.id == resume.id,
-                                   setDefault: { Task { await setDefault(resume) } },
-                                   open: { editResumeID = resume.id }, preview: { preview = resume }, export: { Task { await exportPDF(resume) } },
-                                   rename: { renaming = resume }, copy: { checkCapacity { copying = resume } },
-                                   share: { sharing = resume }, delete: { deleting = resume })
-                    }
-                    if query.isEmpty {
-                        // 02.1 ② 达到上限时这一格变成「已达 10 份上限」，不能点
-                        Button(action: checkCapacityThenBrowse) {
-                            // 以虚线纸为底定尺寸（形状会占满列宽），和简历缩略图一样高；只靠文字时按钮会缩成一条
-                            RoundedRectangle(cornerRadius: 6).fill(.white).aspectRatio(210.0 / 297, contentMode: .fit)
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0xC9C9C3), style: StrokeStyle(lineWidth: 1, dash: [4])))
-                                .overlay {
-                                    VStack(spacing: 12) {
-                                        Image(systemName: "plus").font(.system(size: 14, weight: .light))
-                                        Text(atLimit ? "已达 \(ResumeRequest.maximumPerUser) 份上限" : "新建空白简历").font(V3.sans(12))
-                                    }.foregroundStyle(atLimit ? resumesHint.opacity(0.7) : resumesHint)
-                                }
-                                .contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(atLimit).accessibilityLabel(atLimit ? "已达简历上限" : "新建空白简历")
-                    }
-                }.padding(.top, 18)
+        PaperGrid {
+            ForEach(imports, id: \.self) { task in importCard(task) }
+            ForEach(resumes) { resume in
+                ResumeCard(resume: resume, exporting: exportingID == resume.id, atLimit: atLimit,
+                           isDefault: ResumeRequest.defaultResume(resumes, defaultID)?.id == resume.id,
+                           setDefault: { Task { await setDefault(resume) } },
+                           open: { editResumeID = resume.id }, preview: { preview = resume }, export: { Task { await exportPDF(resume) } },
+                           rename: { renaming = resume }, copy: { checkCapacity { copying = resume } },
+                           share: { sharing = resume }, delete: { deleting = resume })
             }
-        }
-    }
-
-    /// Web「我的简历」数据加载占位：工具行照常显示，下面 4 张卡——#F4F4F2 纸面（同一道扫光）+ 名称 128×14、时间 72×11 两条占位，
-    /// 与真实卡片（ResumeCard）同间距。
-    private var skeleton: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            toolbar
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 199), spacing: 20, alignment: .top)], alignment: .leading, spacing: 37) {
-                ForEach(0..<4, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: 6) {
-                        GeometryReader { box in V3Skeleton(width: box.size.width, height: box.size.height, radius: 6, color: V3.field) }
-                            .aspectRatio(210.0 / 297, contentMode: .fit)
-                        V3Skeleton(width: 128, height: 14, radius: 3).frame(height: 16).padding(.top, 4)
-                        V3Skeleton(width: 72, height: 11, radius: 3)
+            // 02.1 ② 达到上限时这一格变成「已达 10 份上限」，不能点
+            Button(action: checkCapacityThenBrowse) {
+                // 以虚线纸为底定尺寸（形状会占满列宽），和简历纸面一样大；只靠文字时按钮会缩成一条
+                RoundedRectangle(cornerRadius: PaperCard.radius).fill(.white).aspectRatio(210.0 / 297, contentMode: .fit)
+                    .overlay(RoundedRectangle(cornerRadius: PaperCard.radius).strokeBorder(Color(hex: 0xC9C9C3), style: StrokeStyle(lineWidth: 1, dash: [4])))
+                    .overlay {
+                        VStack(spacing: 12) {
+                            Image(systemName: "plus").font(.system(size: 14, weight: .light))
+                            Text(atLimit ? "已达 \(ResumeRequest.maximumPerUser) 份上限" : "新建空白简历").font(V3.sans(12))
+                        }.foregroundStyle(atLimit ? resumesHint.opacity(0.7) : resumesHint)
                     }
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(atLimit).accessibilityLabel(atLimit ? "已达简历上限" : "新建空白简历")
+        }.padding(.top, V3PageMetrics.grid)
+    }
+
+    /// 首次加载：4 张卡——#F4F4F2 纸面（同一道扫光）+ 名称 128×14、时间 72×11 两条占位，与真实卡片（ResumeCard）同尺寸。
+    private var skeleton: some View {
+        PaperGrid {
+            ForEach(0..<4, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: 0) {
+                    GeometryReader { box in V3Skeleton(width: box.size.width, height: box.size.height, radius: PaperCard.radius, color: V3.field) }
+                        .aspectRatio(210.0 / 297, contentMode: .fit)
+                    V3Skeleton(width: 128, height: 14, radius: 3).paperCardName()
+                    V3Skeleton(width: 72, height: 11, radius: 3).paperCardMeta()
                 }
-            }.padding(.top, 18)
-        }.accessibilityElement(children: .contain).accessibilityLabel("正在加载我的简历…")
+            }
+        }.padding(.top, V3PageMetrics.grid).accessibilityElement(children: .contain).accessibilityLabel("正在加载我的简历…")
     }
 
-    /// `.hv3-load-error`：分隔线距头部 58，下方 55 处 480 宽的卡片，150 高点阵舞台，112×36 的「重新加载」。
+    /// 没能加载：居中 480 宽的卡片，150 高点阵舞台，112×36 的「重新加载」。
     private var loadFailure: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(V3.line).frame(height: 1).padding(.top, 58)
-            V3EmptyCard(title: "简历列表没能加载出来", message: "网络不稳定或服务暂时不可用，你的简历都还在，刷新一下试试。",
-                        stageHeight: 150, width: 480, inset: 8, messageTop: 8, actionsTop: 13) {
-                Image(systemName: "exclamationmark.arrow.triangle.2.circlepath").font(.system(size: 18)).foregroundStyle(V3.sub)
-                    .frame(width: 56, height: 48).background(.white, in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(V3.cl)).shadow(color: .black.opacity(0.08), radius: 6, y: 4)
-            } actions: {
-                Button { reload = UUID() } label: { Label("重新加载", systemImage: "arrow.clockwise") }
-                    .buttonStyle(V3ButtonStyle(kind: .ghost, height: 36, width: 112)).disabled(loading)
-            }.padding(.top, 55)
-        }.accessibilityElement(children: .contain)
+        V3EmptyCard(title: "简历列表没能加载出来", message: "网络不稳定或服务暂时不可用，你的简历都还在，刷新一下试试。",
+                    stageHeight: 150, width: 480, inset: 8, messageTop: 8, actionsTop: 13) {
+            Image(systemName: "exclamationmark.arrow.triangle.2.circlepath").font(.system(size: 18)).foregroundStyle(V3.sub)
+                .frame(width: 56, height: 48).background(.white, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(V3.cl)).shadow(color: .black.opacity(0.08), radius: 6, y: 4)
+        } actions: {
+            Button { reload = UUID() } label: { Label("重新加载", systemImage: "arrow.clockwise") }
+                .buttonStyle(V3ButtonStyle(kind: .ghost, height: 36, width: 112)).disabled(loading)
+        }.pageCentered().accessibilityElement(children: .contain)
     }
 
-    /// 02.1 空列表：分隔线下居中一张小纸（两侧「教育经历」「项目经历」小模块），标题 17/500「还没有简历」，两行 13 号说明；
+    /// 02.1 空列表：居中一张小纸（两侧「教育经历」「项目经历」小模块），标题 17/500「还没有简历」，两行 13 号说明；
     /// 入口就是右上角两个按钮，不在空态里重复。
     private var emptyList: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(V3.line).frame(height: 1).padding(.top, 24)
-            VStack(spacing: 0) {
-                ResumesBlankArt()
-                Text("还没有简历").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt).padding(.top, 36)
-                Text("用右上角「新建简历」选一套模板开始，每份简历都能复制一份按岗位修改。\n已有简历文件，可以用「导入简历」直接读进来。")
-                    .font(V3.sans(13)).foregroundStyle(V3.sub).multilineTextAlignment(.center).lineSpacing(5).padding(.top, 13)
-            }.frame(maxWidth: .infinity).padding(.top, 222)
-        }.accessibilityElement(children: .contain)
+            ResumesBlankArt()
+            Text("还没有简历").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt).padding(.top, 36)
+            Text("用右上角「新建简历」选一套模板开始，每份简历都能复制一份按岗位修改。\n已有简历文件，可以用「导入简历」直接读进来。")
+                .font(V3.sans(13)).foregroundStyle(V3.sub).multilineTextAlignment(.center).lineSpacing(5).padding(.top, 13)
+        }.pageCentered().accessibilityElement(children: .contain)
     }
 
     private func load() async {
@@ -298,7 +242,7 @@ struct ResumesView: View {
         let stage = task.text("upload_status") == "uploading" ? "正在上传" : "正在解析"
         let label = failed ? (task.text("upload_status") == "failed" ? "上传失败" : "解析失败") : (task.text("upload_status") == "uploading" ? "上传中" : "解析中")
         let failLine = Color(hex: 0xF3D6D6)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 0) {
             ZStack {
                 RoundedRectangle(cornerRadius: 3.5).fill(.white).overlay(RoundedRectangle(cornerRadius: 3.5).stroke(V3.cl))
                     .padding(.horizontal, 23).padding(.vertical, 19)
@@ -310,16 +254,16 @@ struct ResumesView: View {
                 .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(failed ? failLine : V3.cl))
             }
             .frame(maxWidth: .infinity).aspectRatio(210.0 / 297, contentMode: .fit)
-            .background(failed ? Color(hex: 0xFDF5F5) : V3.field, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(failed ? failLine : .clear))
-            Text(task.text("source_filename")).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 16).padding(.top, 4)
+            .background(failed ? Color(hex: 0xFDF5F5) : V3.field, in: RoundedRectangle(cornerRadius: PaperCard.radius))
+            .overlay(RoundedRectangle(cornerRadius: PaperCard.radius).stroke(failed ? failLine : .clear))
+            Text(task.text("source_filename")).paperCardName()
             HStack {
                 Text(failed ? "\(label) · 可以移除后重新导入" : "\(stage) · 请稍候").font(V3.sans(11)).foregroundStyle(failed ? V3.red : resumesHint).lineLimit(1)
                 Spacer(minLength: 4)
                 if failed {
                     Button("移除记录") { Task { await deleteImport(task) } }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 25, small: true))
                 }
-            }
+            }.paperCardMeta()
         }
     }
 
@@ -419,7 +363,7 @@ struct ResumesView: View {
     }
 }
 
-/// `.hv3-card`：A4 缩略纸面 + 标题 + 更新时间；悬停出现 ⋯ 菜单。
+/// 简历卡片：纸面、名称和第二行的尺寸与模板卡片（`TemplatesCard`）相同；第二行是默认标记和更新时间，悬停出现 ⋯ 菜单。
 private struct ResumeCard: View {
     @Environment(SessionStore.self) private var session
     let resume: ResumeSummary
@@ -437,10 +381,14 @@ private struct ResumeCard: View {
     @State private var hovered = false
 
     var body: some View {
-        // `.hv3-card-meta`：纸面下 14、名称与时间间隔 6
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topTrailing) {
-                Button(action: open) { ResumeThumbnail(resume: resume) }
+                // 同 Web 卡片：只画第一页；开着智能一页的也按不用智能一页时的第一页
+                Button(action: open) {
+                    PaperThumbnail(key: "resume|" + resume.id, source: resume.renderRequest()?.firstPage()) {
+                        Text("预览不可用").font(V3.sans(11)).foregroundStyle(V3.fnt).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }.paperCard(hover: hovered)
+                }
                     .buttonStyle(.plain).accessibilityLabel("打开 \(resume.title)")
                 // 与 Web 同一组菜单：点卡片本身就能打开编辑，这里放「设为默认简历」（已是默认时不显示）
                 Menu {
@@ -461,30 +409,12 @@ private struct ResumeCard: View {
                     .padding(8).opacity(hovered || exporting ? 1 : 0)
                     .accessibilityLabel("更多简历操作 \(resume.title)")
             }
-            Text(resume.title).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 16).help(resume.title)
-                .padding(.top, 4)
+            Text(resume.title).paperCardName().help(resume.title)
             HStack(spacing: 6) {
-                if isDefault {
-                    Text("默认").font(V3.sans(10.5, weight: .medium)).foregroundStyle(V3.blue)
-                        .padding(.horizontal, 5).frame(height: 16).background(V3.blueSoft, in: RoundedRectangle(cornerRadius: 4))
-                }
+                if isDefault { V3Chip(label: "默认", foreground: V3.blue, background: V3.blueSoft, height: 20, size: 10) }
                 Text(exporting ? "正在导出 PDF…" : "\(resume.updatedLabel()) · 已保存").font(V3.number(11, weight: .regular)).foregroundStyle(V3.fnt)
-            }
-        }.onHover { hovered = $0 }
-    }
-}
-
-private struct ResumeThumbnail: View {
-    let resume: ResumeSummary
-
-    var body: some View {
-        // 同 Web 卡片：只画第一页；开着智能一页的也按不用智能一页时的第一页
-        PaperThumbnail(key: "resume|" + resume.id, source: resume.renderRequest()?.firstPage()) {
-            Text("预览不可用").font(V3.sans(11)).foregroundStyle(V3.fnt)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.aspectRatio(210.0 / 297, contentMode: .fit).background(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0xD3D3CE)))
+            }.paperCardMeta()
+        }.onHover { hovered = $0 }.animation(.easeOut(duration: 0.15), value: hovered)
     }
 }
 
@@ -549,34 +479,7 @@ enum WebBridge {
     }
 }
 
-/// 02.1 页头：眉题 11 灰「RESUMES · N 份」，标题 28 衬线，说明 13（到上限时橙色）；按钮距顶 32。
-private struct ResumesHead<Actions: View>: View {
-    let count: String
-    /// 首次加载：眉题数量与副标题画文字占位（Web `<LoadingText width={36} />` / `<LoadingText width={320} />`）。
-    var loading = false
-    let subtitle: String
-    var warn = false
-    @ViewBuilder var actions: () -> Actions
-    var body: some View {
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 0) {
-                    Text("RESUMES · ")
-                    if loading { V3LoadingText(width: 36, size: 11) } else { Text(count) }
-                }.font(V3.sans(11)).foregroundStyle(resumesHint).frame(height: 13)
-                Text("我的简历").font(V3.serif(28)).foregroundStyle(V3.txt).frame(height: 40).padding(.top, 13)
-                Group {
-                    if loading { V3LoadingText(width: 320, size: 13) }
-                    else { Text(subtitle).font(V3.sans(13)).foregroundStyle(warn ? V3.orange : V3.sub).lineLimit(1) }
-                }.frame(height: 16).padding(.top, 2)
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 10) { actions() }.padding(.top, 32)
-        }
-    }
-}
-
-/// 稿中眉题、数量与时间的浅灰字 #96968F。
+/// 稿中的浅灰字 #96968F。
 private let resumesHint = Color(hex: 0x96968F)
 
 /// 02.1 空列表插图：64×88 白纸（标题条 + 三个虚线模块位），左「教育经历」、右「项目经历」两个小模块签。
@@ -604,44 +507,23 @@ private struct ResumesBlankArt: View {
     }
 }
 
-/// 02.1 ③ 搜索没有结果插图：两侧两张小纸、中间一张稍大的纸，右下压一个放大镜。
-private struct ResumesSearchArt: View {
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            paper(32, 43).offset(x: 0, y: 3)
-            paper(32, 43).offset(x: 49, y: 3)
-            paper(35, 47).offset(x: 23, y: 0)
-            Image(systemName: "magnifyingglass").font(.system(size: 13, weight: .medium)).foregroundStyle(V3.sub)
-                .frame(width: 17, height: 17).background(.white, in: Circle()).offset(x: 48, y: 25)
-        }.frame(width: 81, height: 47, alignment: .topLeading).accessibilityHidden(true)
-    }
-    private func paper(_ width: CGFloat, _ height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            RoundedRectangle(cornerRadius: 0.5).fill(V3.txt).frame(width: width * 0.4, height: 2)
-            ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 0.5).fill(V3.line).frame(width: width * 0.6, height: 1.5) }
-        }
-        .padding(5).frame(width: width, height: height, alignment: .topLeading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 1.6)).overlay(RoundedRectangle(cornerRadius: 1.6).stroke(V3.cl))
-    }
-}
-
-/// 02.1 页头按钮：胶囊。「导入简历」31 高白底 #e4e4e0 细边，「新建简历」32 高墨黑；12/500 字、图标 9。
+/// 页头按钮：32 高胶囊（Web `.v3-btn`）。「导入简历」白底 #e4e4e0 细边，「新建简历」墨黑。
 private struct ResumesPillStyle: ButtonStyle {
     let dark: Bool
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .labelStyle(ResumesPillLabel())
-            .font(V3.sans(12, weight: .medium)).foregroundStyle(dark ? Color.white : V3.txt)
-            .padding(.horizontal, dark ? 20 : 17).frame(height: dark ? 32 : 31)
+            .font(V3.sans(13, weight: .medium)).foregroundStyle(dark ? Color.white : V3.txt)
+            .padding(.horizontal, 14).frame(height: 32)
             .background(dark ? (configuration.isPressed ? Color(hex: 0x0E0E0D) : V3.txt) : (configuration.isPressed ? V3.field : .white), in: Capsule())
-            .overlay(Capsule().stroke(dark ? .clear : V3.cl))
+            .overlay(Capsule().strokeBorder(dark ? .clear : V3.cl))
             .opacity(enabled ? 1 : 0.4).contentShape(Capsule())
     }
 }
 
 private struct ResumesPillLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 7) { configuration.icon.font(.system(size: 9, weight: .semibold)); configuration.title }
+        HStack(spacing: 6) { configuration.icon.font(.system(size: 11, weight: .medium)); configuration.title }
     }
 }

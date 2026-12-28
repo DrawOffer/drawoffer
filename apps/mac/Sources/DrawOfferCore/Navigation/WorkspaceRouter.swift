@@ -16,6 +16,9 @@ public final class WorkspaceRouter {
         case section(WorkspaceSection), chat(String?), draft(String), talk(HomeNudge?), editResume(String), plans, credits, feedback, careerProfile
         case importJob, application(String), materials(application: String, session: String?), job(JobTarget), dataset(String)
         case mock(PracticeFocus?), mockSession(String), mockPractice(MockPracticePlan), mockFor(application: String)
+        /// `note`：打开一份面经（nil 为题库首页）；`mockNote`：照这份面经练一场；`mockRecords`：全部面试记录；
+        /// `askNote`：新建对话，带上这份面经的第几题直接问；`poolJob`：岗位广场里的一个岗位
+        case note(String?), mockNote(MockNoteTarget), mockRecords, askNote(NoteQuestionTarget), poolJob(String)
     }
 
     /// 按 id 打开一个岗位详情（Web `jobDetailPath(id, applicationId?)`）；带投递 id 时详情里显示该投递的阶段与简历。
@@ -25,6 +28,18 @@ public final class WorkspaceRouter {
         public init(id: String, applicationID: String? = nil) { self.id = id; self.applicationID = applicationID }
     }
 
+    /// 照面经练一场：`count` 是会问的题数（不含反问）。
+    public struct MockNoteTarget: Equatable, Sendable {
+        public let id: String, label: String, count: Int
+        public init(id: String, label: String, count: Int) { self.id = id; self.label = label; self.count = count }
+    }
+
+    /// 面经里的一道题；`number` 从 1 起。
+    public struct NoteQuestionTarget: Equatable, Sendable {
+        public let id: String, label: String, number: Int
+        public init(id: String, label: String, number: Int) { self.id = id; self.label = label; self.number = number }
+    }
+
     /// 打开的一条对话；`token` 每次打开都换，同一条对话再点一次也重新载入。
     public struct ChatTarget: Equatable, Sendable {
         public let token = UUID()
@@ -32,6 +47,8 @@ public final class WorkspaceRouter {
         public let draft: String?
         /// 小绘在首页说的那句话：画在对话最前面，用户的第一条消息带上它的 id。
         public var nudge: HomeNudge?
+        /// 带着面经里的这道题，进来就问。
+        public var note: NoteQuestionTarget?
     }
 
     // MARK: 状态
@@ -62,6 +79,12 @@ public final class WorkspaceRouter {
     public var mockSession: String?
     public var mockPlan: MockPracticePlan?
     public var mockApplication: String?
+    public var mockNote: MockNoteTarget?
+    /// 到模拟面试后直接看全部面试记录。
+    public var openMockRecords = false
+    /// 到面经题库后打开的面经；"" 为题库首页。
+    public var openNote: String?
+    public var openPoolJob: String?
 
     @ObservationIgnored private var account: String?
     /// 上一个登录过的账号；登录失效后用它判断重新登录的是不是同一个人。
@@ -110,6 +133,11 @@ public final class WorkspaceRouter {
         case .application(let id): if select(.jobs) { openApplication = id; openMaterials = nil }
         case .materials(let id, let session): if select(.jobs) { openApplication = id; openMaterials = session ?? "" }
         case .job(let value): if select(.jobs) { openJob = value }
+        case .note(let id): if select(.notes) { openNote = id ?? "" }
+        case .mockNote(let note): if select(.mock) { mockNote = note }
+        case .mockRecords: if select(.mock) { openMockRecords = true }
+        case .askNote(let question): if select(.assistant) { chat = ChatTarget(sessionID: nil, draft: nil, note: question) }
+        case .poolJob(let id): if select(.opportunities) { openPoolJob = id }
         case .dataset(let id): if select(.datasets) { openDataset = id }
         case .mock(let focus): if select(.mock) { mockFocus = focus }
         case .mockSession(let id): if select(.mock) { mockSession = id }
@@ -131,7 +159,8 @@ public final class WorkspaceRouter {
         plansPresented = false; plansTab = nil; careerProfile = false
         focusResumeID = nil; editResumeID = nil
         openJob = nil; openApplication = nil; openMaterials = nil; openDataset = nil; openImport = false
-        mockFocus = nil; mockSession = nil; mockPlan = nil; mockApplication = nil
+        mockFocus = nil; mockSession = nil; mockPlan = nil; mockApplication = nil; mockNote = nil; openMockRecords = false
+        openNote = nil; openPoolJob = nil
     }
 }
 
@@ -148,10 +177,12 @@ public struct MockPracticeItem: Equatable, Sendable {
     public var goal: String
     /// 重练的是哪场的哪一题（mock|real:场次:题号），复盘按它比“上次”的分
     public var source: String?
+    /// 为什么练这一题（`MockStart.Item.basis`）
+    public var basis: String?
 
-    public init(label: String, question: String, signals: [String], note: String? = nil, tag: String? = nil, last: String, goal: String, source: String? = nil) {
+    public init(label: String, question: String, signals: [String], note: String? = nil, tag: String? = nil, last: String, goal: String, source: String? = nil, basis: String? = nil) {
         self.label = label; self.question = question; self.signals = signals; self.note = note; self.tag = tag
-        self.last = last; self.goal = goal; self.source = source
+        self.last = last; self.goal = goal; self.source = source; self.basis = basis
     }
 }
 

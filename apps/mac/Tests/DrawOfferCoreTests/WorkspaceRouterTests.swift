@@ -28,6 +28,10 @@ import Testing
     #expect(router.section == .jobs && router.openJob?.applicationID == "12")
     router.jump(.plans)
     #expect(router.plansPresented && router.plansTab == nil && router.section == .jobs)
+    router.jump(.note(nil))
+    #expect(router.section == .notes && router.openNote == "")
+    router.jump(.askNote(.init(id: "9", label: "虚构科技后端二面", number: 2)))
+    #expect(router.section == .assistant && router.chat?.note?.number == 2 && router.chat?.sessionID == nil)
 }
 
 @MainActor @Test func careerProfileClosesWhenLeavingAccount() {

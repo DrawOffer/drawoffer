@@ -2,9 +2,8 @@ import Foundation
 import DrawOfferCore
 import SwiftUI
 
-/// 全部面试记录（Figma 09 · 04 · 04.01 按岗位分组、04.02 展开中途放弃、04.03 空态、04.04 筛选；Web `v2/RecordsPage.tsx`）：
-/// 右上按全部 / 真实面试 / 模拟练习筛选；按投递分组成卡片，组头是公司、岗位和接下来最近的一场，没挂投递的归“专项与通用练习”；
-/// 中途放弃的收在最后，展开后是同样的卡片，可以按原设置重新开始。
+/// 全部面试记录（Figma 09 · 04；Web `v2/RecordsPage.tsx`）：平铺的表格，按时间从新到旧一行一场，列是面试、日期、待加强、面经（投稿）、得分。
+/// 整行点开复盘；中途放弃的默认收起，显示后排在最后，可以按原设置重新开始。
 struct MockRecordsV2: View {
     @Environment(SessionStore.self) private var session
     /// 后台导入推进了一步就重读（Web `subscribeMockInterviews`）。
@@ -14,16 +13,17 @@ struct MockRecordsV2: View {
     let open: (String) -> Void
     /// 真实面试的复盘在投递那一边（会话 id、投递 id）。
     var openReal: (String, String?) -> Void = { _, _ in }
-    var startFirst: () -> Void = {}
 
     @State private var overview: JSONValue?
     @State private var failed = false
     @State private var unfolded = false
     @State private var filter = "all"
-    /// 打开导入弹窗；带着会话 id 时先选中那一场（「补录面试题」）
+    /// 打开导入弹窗；带着会话 id 时先选中那一场（「补录题目」）
     @State private var importing: MockImportRequest?
+    @State private var submitting: MockNoteRequest?
     @State private var notice: MockNotice?
     @State private var tick = 0
+    @State private var repeating = false
 
     private var account: String { if case .signedIn(let user) = session.phase { return user.id }; return "" }
     private static let tabs = [("all", "全部"), ("real", "真实面试"), ("mock", "模拟练习")]
@@ -31,38 +31,36 @@ struct MockRecordsV2: View {
     var body: some View {
         let empty = overview.map { MockRecords.kept($0).isEmpty && MockRecords.abandoned($0, filter: "all").isEmpty } ?? false
         GeometryReader { geometry in
-            // 窄窗口里两段左边对齐：返回那一行不再比卡片缩进更多
-            let bodyWidth = min(760, geometry.size.width - 48), barWidth = max(bodyWidth, min(991, geometry.size.width - 160))
+            let width = max(0, geometry.size.width - V3Page<EmptyView>.gutter(card: geometry.size.width) * 2)
             ScrollView {
-                VStack(spacing: 0) {
-                    HStack {
-                        MockBackCrumb(label: "模拟面试", action: back)
+                VStack(alignment: .leading, spacing: 0) {
+                    MockBackCrumb(label: "模拟面试", action: back)
+                    HStack(spacing: 24) {
+                        Text("全部面试记录").font(V3.serif(28)).foregroundStyle(V3.txt).lineHeight(28, 36, .serif).accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 0)
-                        Button("导入真实面试") { importing = MockImportRequest() }.buttonStyle(MockLinkStyle(size: 13, color: Color(hex: 0x57534E))).fontWeight(.medium)
-                    }
-                    .frame(width: barWidth, height: 20)
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(alignment: .top, spacing: 24) {
-                            Text("全部面试记录").font(V3.serif(30)).foregroundStyle(MockPalette.ink).lineHeight(30, 40, .serif)
-                            Spacer(minLength: 0)
-                            if let overview, !empty { tabs(MockRecords.counts(overview)).frame(maxHeight: .infinity, alignment: .bottom) }
+                        if overview != nil && !empty {
+                            Button { importing = MockImportRequest() } label: {
+                                HStack(spacing: 6) { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)); Text("导入真实面试") }
+                            }.buttonStyle(MockPillStyle(height: 32, padding: 14, size: 13))
                         }
-                        .frame(height: 58, alignment: .top)
-                        .overlay(alignment: .bottom) { Rectangle().fill(Color(hex: 0xECEBE9)).frame(height: 1) }
-                        if overview == nil && !failed {
-                            V3Loading("正在加载面试记录…").frame(maxWidth: .infinity).padding(.top, 120)
-                        } else if failed && overview == nil {
-                            HStack(spacing: 4) {
-                                Text("记录没有加载出来。").font(V3.sans(14)).foregroundStyle(Color(hex: 0x8C8680))
-                                Button("重新加载") { tick += 1 }.buttonStyle(MockLinkStyle(size: 14, color: Color(hex: 0x2563EB)))
-                            }.padding(.top, 24)
-                        } else if let overview {
-                            if empty { emptyState } else { list(overview) }
+                    }.frame(height: 36).padding(.top, 20)
+                    if let overview {
+                        if empty {
+                            emptyState.padding(.top, max(48, (geometry.size.height - 560) * 0.4))
+                        } else {
+                            tabs(MockRecords.counts(overview)).padding(.top, 24)
+                            table(overview, width: width)
                         }
+                    } else if failed {
+                        HStack(spacing: 4) {
+                            Text("记录没有加载出来。").font(V3.sans(14)).foregroundStyle(V3.quiet)
+                            Button("重新加载") { tick += 1 }.buttonStyle(MockLinkStyle(blue: true, size: 14))
+                        }.padding(.top, 24)
+                    } else {
+                        V3Loading("正在加载面试记录…").frame(maxWidth: .infinity).padding(.top, 120)
                     }
-                    .frame(width: bodyWidth).padding(.top, 20)
                 }
-                .frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 56)
+                .frame(width: width, alignment: .leading).frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 60)
             }
         }
         .background(.white)
@@ -76,95 +74,76 @@ struct MockRecordsV2: View {
                 tick += 1
             })
         }
+        .centeredPanel(item: $submitting) { request in
+            MockNoteDialog(source: request.source, id: request.sourceID, close: { submitting = nil }, done: {
+                submitting = nil; tick += 1
+                notice = MockNotice(kind: .success, title: "已提交审核", message: "审核通过后收进面经库，可以在「面经 · 我的投稿」里查看")
+            })
+        }
     }
 
     private func tabs(_ counts: [String: Int]) -> some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 24) {
             ForEach(Self.tabs, id: \.0) { key, label in
-                let on = filter == key
-                Button { filter = key } label: {
-                    Text(verbatim: "\(label) \(counts[key] ?? 0)").font(V3.sans(13, weight: on ? .medium : .regular))
-                        .foregroundStyle(on ? MockPalette.ink : Color(hex: 0x8C8680)).frame(height: 18).padding(.top, 6).frame(height: 32, alignment: .top)
-                        .overlay(alignment: .bottom) { Rectangle().fill(on ? MockPalette.ink : .clear).frame(height: 2) }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                MockRecordTab(title: "\(label) \(counts[key] ?? 0)", on: filter == key) { filter = key }
             }
         }
-        .offset(y: 1)
     }
 
-    @ViewBuilder private func list(_ overview: JSONValue) -> some View {
-        let sections = MockRecords.sections(overview, filter: filter)
-        let abandoned = MockRecords.abandoned(overview, filter: filter)
-        VStack(alignment: .leading, spacing: 16) {
-            ForEach(sections, id: \.key) { section in
-                let title = MockRecords.splitTitle(section.title)
-                MockRecordGroup {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(verbatim: title.company).font(V3.sans(15, weight: .bold)).foregroundStyle(MockPalette.ink)
-                        if let job = title.job { Text(verbatim: job).font(V3.sans(13)).foregroundStyle(Color(hex: 0x57534E)).lineLimit(1) }
-                    }
-                    Spacer(minLength: 24)
-                    if let next = MockRecords.nextLabel(section.next) {
-                        HStack(spacing: 5) {
-                            if next.soon { Circle().fill(Color(hex: 0xD97706)).frame(width: 5, height: 5) }
-                            Text(verbatim: next.text).font(V3.sans(12, weight: next.soon ? .medium : .regular)).foregroundStyle(Color(hex: next.soon ? 0x57534E : 0x8C8680))
-                        }
-                    }
-                } rows: {
-                    ForEach(Array(section.rows.enumerated()), id: \.offset) { index, record in
-                        MockRecordRow(record: record, divider: index > 0) { tap(record) }
-                    }
+    @ViewBuilder private func table(_ overview: JSONValue, width: CGFloat) -> some View {
+        let lines = MockRecords.lines(MockRecords.rows(overview, filter: filter), overview)
+        let off = MockRecords.lines(MockRecords.abandoned(overview, filter: filter), overview)
+        let columns = MockRecordColumns(total: width + 24)
+        if !lines.isEmpty || unfolded {
+            LazyVStack(spacing: 0) {
+                columns.row { head("面试") } date: { head("日期") } weak: { head("待加强") } note: { head("面经") } result: { head("得分") }
+                    .frame(height: 32)
+                ForEach(lines) { line in
+                    MockRecordRow(line: line, columns: columns, api: session.api, open: { tap(line) }, submit: {
+                        submitting = MockNoteRequest(source: line.real ? .interview : .mock, sourceID: line.record.display("id"))
+                    })
                 }
-                .accessibilityLabel(section.title)
-            }
-            if !abandoned.isEmpty {
                 if unfolded {
-                    MockRecordGroup {
-                        Text(verbatim: "中途放弃的 \(abandoned.count) 场").font(V3.sans(13)).foregroundStyle(Color(hex: 0x57534E))
-                        Spacer(minLength: 24)
-                        foldButton("收起", up: true) { unfolded = false }
-                    } rows: {
-                        ForEach(Array(abandoned.enumerated()), id: \.offset) { index, record in
-                            MockRecordOffRow(record: record, divider: index > 0) { Task { await repeatInterview(record.text("id")) } }
-                        }
+                    ForEach(off) { line in
+                        MockRecordOffRow(line: line, columns: columns, api: session.api, busy: repeating) { Task { await repeatInterview(line.record.display("id")) } }
                     }
-                } else {
-                    HStack(spacing: 10) {
-                        Text(verbatim: "另有 \(abandoned.count) 场中途放弃").font(V3.sans(12.5)).foregroundStyle(Color(hex: 0xA8A29E))
-                        foldButton("展开", up: false) { unfolded = true }
-                    }
-                    .padding(.leading, 4).padding(.top, 4)
                 }
             }
+            .frame(width: width + 24).padding(.horizontal, -12).padding(.top, 16).padding(.bottom, 8)
+            .accessibilityElement(children: .contain).accessibilityLabel("面试记录列表")
         }
-        .padding(.top, 21)
+        if !off.isEmpty {
+            HStack(spacing: 8) {
+                Text(verbatim: unfolded ? "已显示 \(off.count) 场中途放弃" : "另有 \(off.count) 场中途放弃").font(V3.sans(12)).foregroundStyle(V3.quiet)
+                Button(unfolded ? "收起" : "显示") { unfolded.toggle() }.buttonStyle(MockLinkStyle(size: 12, color: V3.txt))
+            }.padding(.top, 12)
+        }
     }
 
-    private func foldButton(_ title: String, up: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 3) { Text(verbatim: title); Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold)) }
-                .font(V3.sans(12.5, weight: .medium)).foregroundStyle(Color(hex: 0x2563EB)).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
+    private func head(_ text: String) -> some View { Text(verbatim: text).font(V3.sans(12)).foregroundStyle(V3.quiet).lineLimit(1) }
 
     /// 空态（Figma 09 · 04.03）。
     private var emptyState: some View {
         VStack(spacing: 0) {
-            Text("还没有面试记录").font(V3.serif(18)).foregroundStyle(MockPalette.ink).lineHeight(18, 26, .serif)
-            Text("练完一场模拟面试或导入真实面试后，会在这里按岗位归档。").font(V3.sans(12.5)).foregroundStyle(Color(hex: 0x8C8680)).padding(.top, 10)
-            Button("开始第一场模拟面试", action: startFirst).buttonStyle(MockPillStyle(height: 40, padding: 24, size: 13)).padding(.top, 16)
+            if let image = BundledImage.named("records", "svg", in: "Branding/Empty") {
+                Image(nsImage: image).resizable().scaledToFit().frame(width: 560, height: 224).accessibilityHidden(true)
+            }
+            Text("还没有面试记录").font(V3.serif(24)).foregroundStyle(V3.txt).lineHeight(24, 32, .serif).padding(.top, 28)
+            Text("完成模拟面试或导入真实面试后，会按时间列在这里。").font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).padding(.top, 8)
+            HStack(spacing: 12) {
+                Button(action: back) { Text("开始模拟面试").frame(minWidth: 100) }.buttonStyle(MockPillStyle(height: 40, padding: 24, size: 14))
+                Button { importing = MockImportRequest() } label: { Text("导入真实面试").frame(minWidth: 100) }.buttonStyle(MockPillStyle(kind: .ghost, height: 40, padding: 24, size: 14))
+            }.padding(.top, 28)
         }
-        .frame(maxWidth: .infinity).frame(minHeight: 420)
+        .frame(maxWidth: .infinity)
     }
 
-    private func tap(_ record: JSONValue) {
-        if record.text("kind") == "real" && record["unrecorded"]?.bool == true { importing = MockImportRequest(sessionID: record.display("id")); return }
+    private func tap(_ line: MockRecords.Line) {
+        let id = line.record.display("id")
+        if line.unrecorded { importing = MockImportRequest(sessionID: id); return }
         // 复盘还没生成，详情页没有可看的内容，留在列表里提示
-        if record.text("status") == "reviewing" { notice = MockNotice(kind: .queued, title: "复盘还在生成", message: "好了这一行会显示分数，到时再点开看"); return }
-        if record.text("kind") == "mock" { openReport(record.text("id")) } else { openReal(record.text("id"), record.text("application_id").nonEmptyValue) }
+        if line.reviewing { notice = MockNotice(kind: .queued, title: "复盘还在生成", message: "好了这一行会显示分数，到时再点开看"); return }
+        if line.real { openReal(id, line.record.display("application_id").nonEmptyValue) } else { openReport(id) }
     }
 
     private func load() async {
@@ -177,6 +156,9 @@ struct MockRecordsV2: View {
     }
 
     private func repeatInterview(_ id: String) async {
+        guard !repeating else { return }
+        repeating = true
+        defer { repeating = false }
         do {
             let result = try await session.api.careerRequest(path: "/api/mock-interviews/\(id)/repeat", method: "POST", query: [:], body: nil)
             open(result["mock_interview"]?.display("id") ?? "")
@@ -190,101 +172,167 @@ struct MockImportRequest: Identifiable {
     var sessionID: String? = nil
 }
 
-/// `.mr3-group`：圆角 12 的卡片，43 高的浅底组头，下面一行行记录。
-private struct MockRecordGroup<Head: View, Rows: View>: View {
-    @ViewBuilder var head: () -> Head
-    @ViewBuilder var rows: () -> Rows
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) { head() }.padding(.horizontal, 20).frame(height: 43)
-                .background(Color(hex: 0xFAFAF8)).overlay(alignment: .bottom) { Rectangle().fill(Color(hex: 0xF0EFEA)).frame(height: 1) }
-            rows()
-        }
-        .background(.white).clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(hex: 0xEAE8E3)))
-        .accessibilityElement(children: .contain)
-    }
+struct MockNoteRequest: Identifiable {
+    let id = UUID()
+    let source: InterviewNotesAPI.Source
+    let sourceID: String
 }
 
-/// 记录里的一行：标题 + 真实面试 / 模拟练习标签，下面日期、类型、题数、卡在哪；右边分数和与上一场的分差。
-/// 一题都没答的没有复盘可看，这一行不能点。
-private struct MockRecordRow: View {
-    let record: JSONValue
-    let divider: Bool
+private struct MockRecordTab: View {
+    let title: String
+    let on: Bool
     let action: () -> Void
     @State private var hover = false
     var body: some View {
-        let blank = record["answered"]?.bool == false
-        let unrecorded = record["unrecorded"]?.bool == true
-        let real = record.text("kind") == "real"
-        let score = record["score"]?.numberValue
         Button(action: action) {
-            HStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(verbatim: MockRecords.rowTitle(record)).font(V3.sans(14, weight: .medium)).foregroundStyle(MockPalette.ink).lineLimit(1)
-                        MockRecordTag(text: real ? "真实面试" : "模拟练习", real: real)
-                    }
-                    Text(verbatim: unrecorded ? "\(MockHome.mmdd(record.text("at"))) · 还没记录被问到的题" : MockRecords.rowSub(record))
-                        .font(V3.sans(12.5)).foregroundStyle(Color(hex: unrecorded ? 0xB45309 : 0x8C8680)).lineLimit(1).frame(height: 18)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if blank { wait("没有作答") }
-                else if unrecorded { Text("补录面试题 ›").font(V3.sans(12.5, weight: .medium)).foregroundStyle(Color(hex: 0x2563EB)) }
-                else if record.text("status") == "reviewing" { wait("复盘生成中…") }
-                else if let score {
-                    let delta = record["delta"]?.numberValue.map { Int($0) } ?? 0
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(verbatim: "\(Int(score))").font(V3.sans(17, weight: .semibold)).foregroundStyle(Int(score) < MockRecords.lowScore ? Color(hex: 0xC27803) : MockPalette.ink)
-                        Text("分").font(V3.sans(12)).foregroundStyle(Color(hex: 0xA8A29E))
-                        if delta != 0 {
-                            Text(verbatim: delta > 0 ? "+\(delta)" : "\(delta)").font(V3.sans(12, weight: .medium)).foregroundStyle(Color(hex: delta > 0 ? 0x15803D : 0x8C8680)).padding(.leading, 6)
-                        }
-                        Text("›").font(V3.sans(14)).foregroundStyle(Color(hex: 0xC4C0BA)).padding(.leading, 6)
-                    }
-                } else { wait("—") }
-            }
-            .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 66)
-            .background(hover && !blank ? Color(hex: 0xFCFCFB) : .white)
-            .overlay(alignment: .top) { if divider { Rectangle().fill(Color(hex: 0xF4F3F1)).frame(height: 1).padding(.horizontal, 20) } }
-            .contentShape(Rectangle())
+            Text(verbatim: title).font(V3.sans(14, weight: on ? .medium : .regular)).foregroundStyle(on || hover ? V3.txt : V3.sub)
+                .frame(height: 30, alignment: .top)
+                .overlay(alignment: .bottom) { Capsule().fill(on ? V3.txt : .clear).frame(height: 2) }
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(blank).onHover { hover = $0 }
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain).onHover { hover = $0 }.accessibilityAddTraits(on ? .isSelected : [])
     }
-    private func wait(_ text: String) -> some View { Text(verbatim: text).font(V3.sans(12.5)).foregroundStyle(Color(hex: 0xA8A29E)) }
 }
 
-/// 中途放弃的一行：灰标题 + 未完成，模拟面试可以按原设置重新开始。
-private struct MockRecordOffRow: View {
+/// 表格的列宽（Web `.mr3-table`）：日期 96、待加强 30%、面经 96、得分 150，剩下的给面试；每格左右各留 12。
+private struct MockRecordColumns {
+    let total: CGFloat
+    private var weak: CGFloat { total * 0.3 }
+    private var name: CGFloat { max(0, total - 96 - weak - 96 - 150) }
+
+    func row<A: View, B: View, C: View, D: View, E: View>(@ViewBuilder _ first: () -> A, @ViewBuilder date: () -> B, @ViewBuilder weak third: () -> C,
+                                                          @ViewBuilder note: () -> D, @ViewBuilder result: () -> E) -> some View {
+        HStack(spacing: 0) {
+            cell(name) { first() }
+            cell(96) { date() }
+            cell(weak) { third() }
+            cell(96) { note() }
+            cell(150, .trailing) { result() }
+        }
+    }
+    private func cell<V: View>(_ width: CGFloat, _ alignment: Alignment = .leading, @ViewBuilder _ content: () -> V) -> some View {
+        content().padding(.horizontal, 12).frame(width: width, alignment: alignment)
+    }
+}
+
+/// 公司图标 + 两行字；没绑定岗位的练习用 DrawOffer 的标。
+private struct MockRecordName: View {
+    let line: MockRecords.Line
+    let api: any APIClient
+    let color: Color
+    var body: some View {
+        HStack(spacing: 12) {
+            if let company = line.company {
+                CompanyLogo(name: company, url: line.logoURL, api: api, size: 28, corner: 6)
+            } else {
+                BrandMark().frame(width: 18, height: 18).frame(width: 28, height: 28).background(.white, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.black.opacity(0.06))).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: line.title).font(V3.sans(13.5, weight: .medium)).foregroundStyle(color).lineLimit(1).frame(height: 19).help(line.title)
+                Text(verbatim: line.sub).font(V3.sans(12)).foregroundStyle(V3.quiet).lineLimit(1).frame(height: 17)
+            }
+        }
+    }
+}
+
+private struct MockRecordDate: View {
     let record: JSONValue
-    let divider: Bool
+    var body: some View { Text(verbatim: MockHome.mmdd(record.text("at"))).font(V3.sans(12.5)).monospacedDigit().foregroundStyle(V3.sub) }
+}
+
+/// 一场记录：悬停时整行变成白卡、标题变蓝；「投稿」是单独的按钮，点它不会打开复盘。
+private struct MockRecordRow: View {
+    let line: MockRecords.Line
+    let columns: MockRecordColumns
+    let api: any APIClient
+    let open: () -> Void
+    let submit: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let on = hover && !line.blank
+        ZStack {
+            Button(action: open) {
+                RoundedRectangle(cornerRadius: 12).fill(.white)
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? V3.line : .clear))
+                    .shadow(color: .black.opacity(on ? 0.04 : 0), radius: 4, y: 4)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(line.blank).accessibilityLabel(line.blank ? line.title : "打开 \(line.title)")
+            columns.row {
+                MockRecordName(line: line, api: api, color: line.blank ? V3.quiet : on ? V3.blue : V3.txt).allowsHitTesting(false)
+            } date: {
+                MockRecordDate(record: line.record).allowsHitTesting(false)
+            } weak: {
+                weak.allowsHitTesting(false)
+            } note: {
+                note
+            } result: {
+                score.allowsHitTesting(false)
+            }
+        }
+        .frame(height: 60).zIndex(on ? 1 : 0)
+        .onHover { hover = $0 }.animation(.easeOut(duration: 0.16), value: on)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var weak: some View {
+        if line.unrecorded {
+            Text("还没记录被问到的题").font(V3.sans(12.5)).foregroundStyle(V3.txt).lineLimit(1)
+        } else if !line.blank, let stuck = MockRecords.stuck(line.record) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: stuck.topic).font(V3.sans(12.5)).foregroundStyle(V3.txt).lineLimit(1).help(stuck.topic)
+                Text(verbatim: stuck.label).font(V3.sans(12)).foregroundStyle(V3.quiet).fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder private var note: some View {
+        switch MockRecords.note(line.record) {
+        case .submit?: Button("投稿", action: submit).buttonStyle(MockLinkStyle(size: 13, color: V3.link)).fontWeight(.medium)
+        case .status(let text)?: muted(text).allowsHitTesting(false)
+        case nil: EmptyView()
+        }
+    }
+
+    @ViewBuilder private var score: some View {
+        if line.blank { muted("没有作答") }
+        else if line.unrecorded { Text("补录题目").font(V3.sans(12.5)).foregroundStyle(V3.sub) }
+        else if line.reviewing { muted("复盘生成中") }
+        else if let value = line.record["score"]?.numberValue {
+            let score = Int(value), delta = line.record["delta"]?.numberValue.map { Int($0) } ?? 0
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if delta != 0 {
+                    Text(verbatim: delta > 0 ? "+\(delta)" : "\(delta)").font(V3.number(12, weight: .semibold)).foregroundStyle(delta > 0 ? Color(hex: 0x2F6B4A) : V3.quiet).padding(.trailing, 2)
+                }
+                Text(verbatim: "\(score)").font(V3.number(18, weight: .semibold)).foregroundStyle(score < MockRecords.lowScore ? Color(hex: 0xA8641C) : V3.txt)
+                Text("分").font(V3.sans(12)).foregroundStyle(V3.quiet)
+            }
+        } else { muted("—") }
+    }
+    private func muted(_ text: String) -> some View { Text(verbatim: text).font(V3.sans(12.5)).foregroundStyle(V3.quiet).lineLimit(1) }
+}
+
+/// 中途放弃的一行：灰标题；模拟面试可以按原设置重新开始。
+private struct MockRecordOffRow: View {
+    let line: MockRecords.Line
+    let columns: MockRecordColumns
+    let api: any APIClient
+    let busy: Bool
     let restart: () -> Void
     var body: some View {
-        HStack(spacing: 24) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(verbatim: record.text("title")).font(V3.sans(14)).foregroundStyle(Color(hex: 0x57534E)).lineLimit(1)
-                    MockRecordTag(text: "未完成", real: false)
-                }
-                Text(verbatim: [MockHome.mmdd(record.text("at")), record.text("type_label").nonEmptyValue, "中途放弃"].compactMap { $0 }.joined(separator: " · "))
-                    .font(V3.sans(12.5)).foregroundStyle(Color(hex: 0x8C8680)).lineLimit(1).frame(height: 18)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if record.text("kind") == "mock" {
-                Button("按原设置重新开始 ›", action: restart).buttonStyle(MockLinkStyle(size: 12.5, color: Color(hex: 0x2563EB))).fontWeight(.medium)
-            }
+        columns.row {
+            MockRecordName(line: line, api: api, color: V3.quiet)
+        } date: {
+            MockRecordDate(record: line.record)
+        } weak: {
+            Text(verbatim: MockRecords.offLabel(line.record)).font(V3.sans(12.5)).foregroundStyle(V3.quiet).lineLimit(1)
+        } note: {
+            EmptyView()
+        } result: {
+            if !line.real { Button("按原设置重新开始", action: restart).buttonStyle(MockLinkStyle(size: 13, color: V3.link)).fontWeight(.medium).disabled(busy) }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12).frame(minHeight: 66).background(.white)
-        .overlay(alignment: .top) { if divider { Rectangle().fill(Color(hex: 0xF4F3F1)).frame(height: 1).padding(.horizontal, 20) } }
-    }
-}
-
-private struct MockRecordTag: View {
-    let text: String
-    let real: Bool
-    var body: some View {
-        Text(verbatim: text).font(V3.sans(11, weight: .medium)).foregroundStyle(Color(hex: real ? 0xB45309 : 0x57534E))
-            .padding(.horizontal, 7).frame(height: 20).background(Color(hex: real ? 0xFEF7EC : 0xF4F3F0), in: RoundedRectangle(cornerRadius: 5)).fixedSize()
+        .frame(height: 60)
     }
 }

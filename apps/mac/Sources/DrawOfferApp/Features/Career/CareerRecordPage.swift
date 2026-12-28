@@ -28,7 +28,7 @@ struct CareerRecordPage: View {
     private var questions: [RecordQuestion] { InterviewRecord.parse(session.text("questions_markdown")) }
 
     var body: some View {
-        CareerSubpageFrame { width in
+        CareerSubpageFrame { card in
             VStack(alignment: .leading, spacing: 0) {
                 CareerSubpageHead(backLabel: backLabel, back: back, title: title, menu: menuItems) {
                     if mode == .record && (!questions.isEmpty || splitting) {
@@ -44,7 +44,7 @@ struct CareerRecordPage: View {
                 else if questions.isEmpty {
                     Text("还没有问题。").font(V3.sans(13)).foregroundStyle(PD.mute).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    RecordReaderView(questions: questions, active: $active).padding(.top, 36)
+                    RecordReaderView(questions: questions, active: $active, split: V3Page<EmptyView>.split(card: card)).padding(.top, 36)
                 }
             }
         }
@@ -112,12 +112,13 @@ struct CareerRecordPage: View {
 struct RecordReaderView: View {
     let questions: [RecordQuestion]
     @Binding var active: Int
+    let split: (side: CGFloat, gap: CGFloat)
     var missing: (RecordQuestion, Int) -> String? = { _, _ in nil }
 
     var body: some View {
         ScrollViewReader { proxy in
-            // 稿 07.05：正文滚动区 660 宽（问答 600 + 右侧留白），距目录 75
-            HStack(alignment: .top, spacing: 75) {
+            // 正文吃掉多出来的宽度，目录贴右边（Web `.rec-body`）
+            HStack(alignment: .top, spacing: split.gap) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(questions.enumerated()), id: \.offset) { position, item in
@@ -125,7 +126,7 @@ struct RecordReaderView: View {
                                 .background(GeometryReader { geometry in Color.clear.preference(key: RecordOffsets.self, value: [position: geometry.frame(in: .named("record")).minY]) })
                         }
                     }
-                    .frame(maxWidth: 600, alignment: .leading).padding(.bottom, 96)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 96)
                 }
                 .scrollIndicators(.never)
                 .coordinateSpace(name: "record")
@@ -133,8 +134,7 @@ struct RecordReaderView: View {
                     // 读到哪一题：最后一个顶边越过阅读区顶部（留 40）的题
                     active = offsets.filter { $0.value <= 40 }.map(\.key).max() ?? 0
                 }
-                .frame(maxWidth: 660, alignment: .leading).layoutPriority(1)
-                index(proxy).frame(width: 300, alignment: .leading)
+                index(proxy).frame(width: split.side, alignment: .leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -224,15 +224,15 @@ private struct CareerRecordIndexRow: View {
 
 /// 投递详情下级页（05.03 笔试题、07.04 粘贴、07.05 记录）共用的外框：左右留白与投递详情一致，高度撑满窗口。
 struct CareerSubpageFrame<Content: View>: View {
+    /// 传入内容区宽，分栏的宽度按它取
     @ViewBuilder let content: (CGFloat) -> Content
     @Environment(\.titleRowTaken) private var taken
     var body: some View {
         let top = TitleRow.top(40, taken: taken)
         GeometryReader { geometry in
-            // 稿：内容区 1178 宽时左右各 63
-            let gutter = max(max(40, geometry.size.width * 0.0535), (geometry.size.width - 1200) / 2)
+            let gutter = V3Page<EmptyView>.gutter(card: geometry.size.width)
             let width = max(0, geometry.size.width - gutter * 2)
-            content(width)
+            content(geometry.size.width)
                 .frame(width: width, height: max(0, geometry.size.height - top), alignment: .topLeading)
                 .padding(.horizontal, gutter).padding(.top, top)
         }

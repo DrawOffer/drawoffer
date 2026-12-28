@@ -36,7 +36,7 @@ struct HomeGraphExpandedView: View {
             Button(action: collapse) {
                 HStack(spacing: 4) { Text("收起"); Image(systemName: "xmark").font(.system(size: 11, weight: .regular)) }
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.txt)
+            }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.txt).titleRowControl()
                 .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 32).padding(.top, 40)
                 .keyboardShortcut(.cancelAction)
             legend.font(V3.sans(12)).foregroundStyle(V3.fnt).lineLimit(1)

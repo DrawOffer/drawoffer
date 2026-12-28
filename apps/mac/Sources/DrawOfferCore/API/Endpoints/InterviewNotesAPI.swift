@@ -112,28 +112,30 @@ public struct NoteCard: Decodable, Sendable, Equatable, Identifiable {
     public let title: String
     public let companyName: String?
     public let logoUrl: String?
+    /// "brand"：没填公司的模拟面试用 DrawOffer 标志，其余用公司名首字。
+    public let logoFallback: String?
     public let jobTitle: String
     public let roundLabel: String
     public let sourceType: Source
     public let questionCount: Int
     public let followUpCount: Int
     public let interviewDate: String
-    public let likeCount: Int
+    public var likeCount: Int
 }
 
 public enum NoteStatus: String, OpenEnum { case pending, published, rejected, withdrawn, takenDown = "taken_down", unknown }
 
 public struct NoteFeed: Decodable, Sendable, Equatable {
     public struct Direction: Decodable, Sendable, Equatable { public let name: String; public let count: Int }
-    public let items: [NoteCard]
-    public let nextCursor: String?
+    public var items: [NoteCard]
+    public var nextCursor: String?
     public let directions: [Direction]
     public let total: Int
-    public let favoriteCount: Int
+    public var favoriteCount: Int
     public let mineCount: Int
 }
 
-public struct NotePage: Decodable, Sendable, Equatable { public let items: [NoteCard]; public let nextCursor: String? }
+public struct NotePage: Decodable, Sendable, Equatable { public var items: [NoteCard]; public var nextCursor: String? }
 
 public struct NoteCompany: Decodable, Sendable, Equatable {
     public let name: String
@@ -166,11 +168,11 @@ public struct NoteJob: Decodable, Sendable, Equatable {
 }
 
 public struct NoteDetail: Decodable, Sendable, Equatable {
-    public let card: NoteCard
+    public var card: NoteCard
     public let content: NoteContent
     public let job: NoteJob?
-    public let liked: Bool
-    public let favorited: Bool
+    public var liked: Bool
+    public var favorited: Bool
     public let isMine: Bool
     public let status: NoteStatus
     public let resultText: String?
@@ -207,8 +209,8 @@ public struct MyNote: Decodable, Sendable, Equatable, Identifiable {
 }
 
 public struct MyNotePage: Decodable, Sendable, Equatable {
-    public let items: [MyNote]
-    public let nextCursor: String?
+    public var items: [MyNote]
+    public var nextCursor: String?
     private let counts: [String: Int]
     public func count(_ tab: InterviewNotesAPI.MineTab) -> Int { counts[tab.rawValue] ?? 0 }
 }

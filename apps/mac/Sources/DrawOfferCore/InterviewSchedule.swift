@@ -89,27 +89,6 @@ public enum SchedulePage {
         return m1 == m2 ? "\(m1) 月 \(d1) 日 – \(d2) 日" : "\(m1) 月 \(d1) 日 – \(m2) 月 \(d2) 日"
     }
 
-    /// 眉题第二段「本月 / 本周 N 个日程」：与这一段时间有交集、没取消的安排。
-    public static func rangeCount(_ items: [ScheduledInterview], month: Bool, anchor: Date, calendar: Calendar = Beijing.calendar) -> String {
-        let start = month ? calendar.dateInterval(of: .month, for: anchor)!.start : ScheduleCalendar.weekStart(anchor, calendar: calendar)
-        let end = month ? calendar.date(byAdding: .month, value: 1, to: start)! : calendar.date(byAdding: .day, value: 7, to: start)!
-        let count = items.filter { $0.raw.text("status") != "cancelled" && $0.overlaps(start, end) }.count
-        return "\(month ? "本月" : "本周") \(count) 个日程"
-    }
-
-    /// 副标题：今天几场面试 + 下一场。只数固定时段（开放作答窗口没有确切开始时间）。
-    public static func subtitle(_ items: [ScheduledInterview], now: Date, calendar: Calendar = Beijing.calendar) -> String {
-        let today = items.filter { $0.raw.text("status") != "cancelled" && !$0.openWindow && calendar.isDate($0.start, inSameDayAs: now) }.count
-        let next = items.filter { !["cancelled", "completed"].contains($0.raw.text("status")) && !$0.openWindow && $0.start > now }.min { $0.start < $1.start }
-        var text = today > 0 ? "今天 \(today) 场面试" : "今天没有面试"
-        if let next {
-            let when = calendar.isDate(next.start, inSameDayAs: now) ? format(next.start, "HH:mm") : format(next.start, "M 月 d 日 HH:mm")
-            let role = [next.title, next.label].filter { !$0.isEmpty }.joined(separator: " ")
-            text += "，下一场 \(when) " + [next.company, role].filter { !$0.isEmpty }.joined(separator: " · ")
-        }
-        return text
-    }
-
     /// 日程里能直接加一场的岗位：没结束、没到 Offer，且待投递（后端补记投递时间）或上一轮在等结果。
     public static func canAddStage(_ application: JSONValue) -> Bool {
         guard application.text("status") == "active", application.text("current_stage_type") != "offer" else { return false }

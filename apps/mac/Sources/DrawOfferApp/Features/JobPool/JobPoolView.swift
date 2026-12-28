@@ -2,47 +2,64 @@ import SwiftUI
 import DrawOfferCore
 
 /// 岗位广场（Web `features/jobs/OpportunitiesPage.tsx`）：岗位优先的列表（可切到按公司看）→ 公司页 → 岗位详情。
-/// macOS 稿 06 · 岗位广场 01 分区（210:698）：01.01 列表、01.02 意向、01.03–01.06 筛选下拉、01.07/01.12/01.13 骨架、01.08 按公司。
+/// macOS 稿 06 · 岗位广场 01 分区（210:698）。列表的条件与数据在 `PoolFeed`，工具栏在 `JobPoolToolbar`。
 struct JobPoolView: View {
-    /// 公司页的条件：公司页只按一个城市、一个方向筛。
-    struct Query: Hashable {
-        var keyword = "", city = "", category = "", type = ""
-        /// 岗位排序：`published` 最新发布（默认）/ `collected` 最新收录；不算筛选条件。
-        var sort = "published"
-        var filtered: Bool { !keyword.isEmpty || !city.isEmpty || !category.isEmpty || !type.isEmpty }
-    }
-    enum Route: Hashable { case company(String, Query), job(String) }
+    enum Route: Hashable { case company(String), job(String) }
 
+    @Environment(SessionStore.self) private var session
+    /// 别处带来的岗位（面经详情的「岗位详情」）：直接打开它。
+    @Binding var incomingJob: String?
     let openApplication: (String) -> Void
     var openCareerProfile: () -> Void = {}
+    /// 最多一个公司页，后面跟着打开过的岗位
     @State private var path: [Route] = []
-    /// 广场条件放在这一层：进出公司页与详情时保留，详情里「同方向岗位 · 全部」也从这里改。
-    @State private var plaza = PoolPlaza()
-    /// 推荐流的种子：本次进入广场固定，看完详情回来顺序不变。
-    @State private var seed = JobPool.newSeed()
+    @State private var shelf = PoolShelf()
+
+    private var companyID: String? { path.lazy.compactMap { if case .company(let id) = $0 { id } else { nil } }.first }
 
     var body: some View {
         ZStack {
-            // 广场一直挂着、只是藏起来：返回时列表、已翻到的页与滚动位置都还在（Web 用会话内记忆做同一件事）。
-            JobPoolPlaza(plaza: $plaza, seed: seed,
-                         openCompany: { path = [.company($0, $1)] }, openJob: { path = [.job($0)] },
+            // 广场和公司页一直挂着、只是藏起来：看完详情返回时列表、已翻到的页与滚动位置都还在（Web 用会话内记忆做同一件事）。
+            JobPoolPlaza(shelf: shelf, openCompany: openCompany, openJob: { path = [.job($0)] },
                          openApplication: openApplication, openCareerProfile: openCareerProfile)
-                .opacity(path.isEmpty ? 1 : 0).allowsHitTesting(path.isEmpty).accessibilityHidden(!path.isEmpty)
-            switch path.last {
-            case nil: EmptyView()
-            case .company(let id, let query)?:
-                JobPoolCompany(companyID: id, initial: query, root: { path = [] }, openJob: { path.append(.job($0)) }, openApplication: openApplication)
-                    .id(id + "\(query.hashValue)").background(.white)
-            case .job(let id)?:
-                JobPoolJob(jobID: id, root: { path = [] },
-                           openCompany: { company, query in path = [.company(company, query)] },
-                           openJob: { path.append(.job($0)) },
-                           openPlaza: { next in plaza = next; path = [] },
-                           openApplication: openApplication)
+                .modifier(PoolLayer(shown: path.isEmpty))
+            if let id = companyID, let feed = shelf.company(id) {
+                JobPoolCompany(companyID: id, feed: feed, shelf: shelf, root: { path = [] },
+                               browseCompanies: { openPlaza { $0.mode = .company } }, openJob: { path.append(.job($0)) },
+                               openApplication: openApplication, openCareerProfile: openCareerProfile)
+                    .id(ObjectIdentifier(feed)).background(.white).modifier(PoolLayer(shown: path.last == .company(id)))
+            }
+            if case .job(let id)? = path.last {
+                JobPoolJob(jobID: id, shelf: shelf, fromCompany: companyID, root: { path = [] }, openCompany: openCompany,
+                           backToCompany: { if let companyID { path = [.company(companyID)] } }, openJob: { path.append(.job($0)) },
+                           openCategory: { category in openPlaza { $0.panel.categories = [category] } }, openApplication: openApplication)
                     .id(id).background(.white)
             }
         }
+        .task { await shelf.load(session.api) }
+        .onChange(of: incomingJob, initial: true) { _, id in
+            guard let id else { return }
+            incomingJob = nil
+            path = [.job(id)]
+        }
     }
+
+    /// `plaza` 为 nil 时接着上次在这家公司选的条件。
+    private func openCompany(_ id: String, _ plaza: PoolPlaza?) {
+        shelf.openCompany(id, plaza)
+        path = [.company(id)]
+    }
+
+    /// 回到广场，条件换成只有 `change` 里设的这些。
+    private func openPlaza(_ change: (inout PoolPlaza) -> Void) {
+        var next = PoolPlaza(); change(&next)
+        shelf.plaza.plaza = next; path = []
+    }
+}
+
+private struct PoolLayer: ViewModifier {
+    let shown: Bool
+    func body(content: Content) -> some View { content.opacity(shown ? 1 : 0).allowsHitTesting(shown).accessibilityHidden(!shown) }
 }
 
 // MARK: - 共用
@@ -82,24 +99,66 @@ struct PoolLogo: View {
     }
 }
 
-/// 面包屑：「岗位广场 / 公司 / 当前页」11.5px，前几级灰色可点、当前页墨黑。
+/// 左上返回（Web `BackCrumb`）：「← 岗位广场 / 公司 / 当前页」14px 灰字，前几级可点、当前页墨黑。
 struct PoolCrumbs: View {
+    var label = "岗位广场"
     let back: () -> Void
     var trail: [(String, () -> Void)] = []
     var current: String?
     var body: some View {
-        HStack(spacing: 8) {
-            Button("岗位广场", action: back).buttonStyle(.plain).foregroundStyle(V3.fnt).accessibilityLabel("返回岗位广场")
+        HStack(spacing: 12) {
+            Button(action: back) {
+                HStack(spacing: 6) { Image(systemName: "arrow.left").font(.system(size: 12)); Text(label).lineLimit(1) }.fixedSize().contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("返回\(label)").titleRowControl()
             ForEach(Array(trail.enumerated()), id: \.offset) { _, item in
                 Text("/").foregroundStyle(V3.fnt2).accessibilityHidden(true)
-                Button(item.0, action: item.1).buttonStyle(.plain).foregroundStyle(V3.fnt).lineLimit(1).fixedSize()
+                Button(item.0, action: item.1).buttonStyle(.plain).lineLimit(1).fixedSize().titleRowControl()
             }
             if let current, !current.isEmpty {
                 Text("/").foregroundStyle(V3.fnt2).accessibilityHidden(true)
                 Text(current).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.tail)
             }
         }
-        .font(V3.sans(11.5)).frame(height: 14)
+        .font(V3.sans(14)).foregroundStyle(V3.fnt).frame(height: 20)
+    }
+}
+
+/// 白底描边胶囊按钮（Web `.v3-btn-ghost.is-lg`）。
+struct PoolGhostStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) { configuration.label }.font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).fixedSize()
+            .padding(.horizontal, 18).frame(height: 36).background(configuration.isPressed ? V3.field : .white, in: Capsule())
+            .overlay(Capsule().strokeBorder(V3.cl)).contentShape(Capsule())
+    }
+}
+
+/// 列表页外壳：滚过一屏后，顶部居中浮出「回到顶部」。
+struct PoolPage<Content: View>: View {
+    var top: CGFloat = V3PageMetrics.top
+    @ViewBuilder let content: () -> Content
+    @State private var far = false
+    private static var start: String { "pool-top" }
+    var body: some View {
+        ScrollViewReader { reader in
+            V3Page(top: top) {
+                content()
+                    .onGeometryChange(for: Bool.self, of: { proxy in
+                        guard let shown = proxy.bounds(of: .scrollView(axis: .vertical)) else { return false }
+                        return shown.minY > shown.height
+                    }) { far = $0 }
+                    // 落点放到页面留白以上，滚到头才停
+                    .background(alignment: .top) { Color.clear.frame(height: 1).alignmentGuide(.top) { $0[.top] + 100 }.id(Self.start) }
+            }
+            .overlay(alignment: .top) {
+                if far {
+                    Button { withAnimation(.easeOut(duration: 0.3)) { reader.scrollTo(Self.start, anchor: .top) } } label: {
+                        Image(systemName: "arrow.up").font(.system(size: 12)); Text("回到顶部")
+                    }
+                    .buttonStyle(PoolGhostStyle()).shadow(color: .black.opacity(0.10), radius: 12, y: 6).titleRowControl().padding(.top, 16).transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.14), value: far)
+        }
     }
 }
 
@@ -164,16 +223,6 @@ struct PoolMetaLine: View {
                 part
             }
         }.lineLimit(1)
-    }
-}
-
-/// `.pool-new`：今日新增 / 本轮未发现 小标签。
-struct PoolBadge: View {
-    let text: String
-    var warn = false
-    var body: some View {
-        Text(text).font(V3.sans(10.5, weight: .medium)).foregroundStyle(warn ? Color(hex: 0x8A4D12) : V3.blue)
-            .padding(.horizontal, 7).frame(height: 17).background(warn ? V3.orangeSoft : V3.blueSoft, in: RoundedRectangle(cornerRadius: 4)).fixedSize()
     }
 }
 
@@ -420,260 +469,128 @@ struct PoolJoinFeedback: ViewModifier {
 
 // MARK: - A · 岗位广场：岗位优先，可切到按公司看；两种看法共用同一组筛选
 
-/// 一种看法已取到的列表：岗位按游标翻页，公司按页码翻页。
-private struct PoolList {
-    let key: String
-    var items: [JSONValue]
-    var cursor: String?
-    var page: Int?
-    var hasMore: Bool { cursor != nil || page != nil }
-}
-
-private struct PoolFilterAnchor: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-}
-
-/// 工具栏各段的实际宽度：搜索框放不放得下由它算，不写死窗口宽度。
-private struct ToolbarRoom: Equatable {
-    var width: CGFloat = 0, tabs: CGFloat = 0, controls: CGFloat = 0
-    func fitsSearch(_ search: CGFloat) -> Bool { width == 0 || width >= tabs + 24 + controls + 8 + search }
-}
-
 private struct JobPoolPlaza: View {
     @Environment(SessionStore.self) private var session
-    @Binding var plaza: PoolPlaza
-    let seed: String
-    let openCompany: (String, JobPoolView.Query) -> Void
+    let shelf: PoolShelf
+    let openCompany: (String, PoolPlaza?) -> Void
     let openJob: (String) -> Void
     let openApplication: (String) -> Void
     let openCareerProfile: () -> Void
-
-    /// 防抖 300ms 后的关键词（去掉首尾空白）；与输入框不一致时还在输入，不发列表请求。
-    @State private var debounced = ""
-    @State private var summary: JSONValue?
-    @State private var summaryFailed = false
-    @State private var categories: [String] = []
-    @State private var categoriesLoading = true
-    @State private var counts: JSONValue?
-    @State private var countsLoading = true
-    @State private var list: PoolList?
-    @State private var failedKey: String?
-    @State private var loadingMore: String?
-    @State private var moreFailed: String?
-    @State private var revision = 0
-    @State private var panelOpen = false
-    @State private var bar = ToolbarRoom()
-    @State private var join = PoolJoin()
-    /// J1：求职进程里一个岗位都还没有（Web `useNoApplicationsYet`）；读不到时为 nil，不出引导。
-    @State private var noApplications: Bool?
-
-    private var trimmed: String { plaza.q.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var keyword: String { PoolPlaza.keyword(debounced) }
-    private var pendingSearch: Bool { trimmed != debounced }
-    private var filterQuery: [String: String] { plaza.filter(keyword: keyword) }
-    private var listQuery: [String: String] {
-        plaza.mode == .job ? plaza.listQuery(keyword: keyword, seed: seed)
-            : filterQuery.merging(["page_size": "\(JobPool.companyPageSize)"]) { $1 }
-    }
-    private var listKey: String? { pendingSearch ? nil : "\(plaza.mode.rawValue)#\(revision)#" + ReadCache.key(path: "", query: listQuery) }
-    private var data: PoolList? { list?.key == listKey && listKey != nil ? list : nil }
-    private var failed: Bool { listKey != nil && failedKey == listKey }
-    private var intent: PoolIntent? { counts.map { PoolIntent($0["intent"]) } }
-    private var firstVisit: CoachSlot { CoachSlot(id: "plaza-first", user: session.coachUser) }
-    private var showFirstVisit: Bool { firstVisit.open && noApplications == true && plaza.mode == .job && !(data?.items.isEmpty ?? true) }
+    private var feed: PoolFeed { shelf.plaza }
 
     var body: some View {
-        V3Page(top: 50) {
+        PoolPage {
             VStack(alignment: .leading, spacing: 0) {
                 head
-                toolbar.padding(.top, 20).zIndex(1)
-                content
+                PoolToolbar(feed: feed, shelf: shelf, openCareerProfile: openCareerProfile).padding(.top, V3PageMetrics.bar)
+                if feed.plaza.mode == .job {
+                    PoolJobList(feed: feed, shelf: shelf, openJob: openJob, openApplication: openApplication) { empty }
+                } else { companies }
             }
         }
-        .overlayPreferenceValue(PoolFilterAnchor.self) { anchor in
-            GeometryReader { proxy in
-                if panelOpen, let anchor {
-                    let rect = proxy[anchor]
-                    ZStack(alignment: .topLeading) {
-                        Color.black.opacity(0.001).onTapGesture { panelOpen = false }.accessibilityHidden(true)
-                        PoolFilterPanel(value: plaza.panel, base: plaza.base(keyword: keyword), categories: categories, categoriesLoading: categoriesLoading) { value in
-                            panelOpen = false; plaza.panel = value
-                        }
-                        .offset(x: max(8, rect.maxX - PoolFilterPanel.width), y: rect.maxY + 6)
-                    }
-                    .onExitCommand { panelOpen = false }
-                }
-            }
-        }
-        .task(id: plaza.q) {
-            let next = plaza.q.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard next != debounced else { return }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            debounced = next
-        }
-        .task { await loadExtras() }
-        .task(id: pendingSearch ? nil : ReadCache.key(path: "", query: filterQuery)) { await loadCounts() }
-        .task(id: listKey) { await loadFirst() }
-        .task(id: firstVisit.open) {
-            guard firstVisit.open else { return }
-            let list = try? await session.api.careerRequest(path: "/api/job-applications", method: "GET", query: ["limit": "1"], body: nil)
-            noApplications = list.map { ($0["items"]?.items ?? []).isEmpty }
-        }
-        .modifier(PoolJoinFeedback(join: join, open: openApplication, retry: { job in Task { await joinJob(job) } }))
-        .coachMarkHost()
+        .poolFeed(feed)
     }
 
-    // MARK: 页头
-
-    /// 眉题 + 衬线标题；右侧收录公司、在招岗位、今日新增三个数（失败时整块不显示）。
+    /// 右侧收录公司、在招岗位、今日新增三个数（失败时整块不显示）。
     private var head: some View {
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 12) {
-                    Text("OPPORTUNITIES").font(V3.sans(11)).tracking(0.4)
-                    Text("·").foregroundStyle(V3.fnt2)
-                    Text("企业官网直招").font(V3.sans(11))
-                }.foregroundStyle(V3.sub).frame(height: 14)
-                Text("岗位广场").font(V3.serif(28)).foregroundStyle(V3.txt).frame(height: 40).padding(.top, 6)
+        let summary = shelf.summary
+        return V3PageHead(title: "岗位广场") {
+            if !shelf.summaryFailed {
+                V3HeadStats(items: [
+                    .init(label: "收录公司", value: summary.map { JobPool.grouped($0.companyCount) }),
+                    .init(label: "在招岗位", value: summary.map { JobPool.grouped($0.openCount) }),
+                    .init(label: "今日新增", value: summary.map { $0.todayNew > 0 ? "+" + JobPool.grouped($0.todayNew) : "0" },
+                          tint: (summary?.todayNew ?? 0) > 0 ? V3.blue : V3.txt),
+                ])
             }
-            Spacer(minLength: 0)
-            if !summaryFailed {
-                HStack(spacing: 0) {
-                    stat("收录公司", summary?["company_count"]?.integer, width: 44)
-                    Rectangle().fill(V3.cl).frame(width: 1, height: 32).padding(.horizontal, 23).padding(.top, 9)
-                    stat("在招岗位", summary?["open_count"]?.integer, width: 52)
-                    Rectangle().fill(V3.cl).frame(width: 1, height: 32).padding(.horizontal, 23).padding(.top, 9)
-                    stat("今日新增", summary?["today_new"]?.integer, width: 36, today: true)
-                }.padding(.top, 2)
-            }
-        }
-    }
-
-    private func stat(_ label: String, _ value: Int?, width: CGFloat, today: Bool = false) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            Group {
-                if let value {
-                    Text(today && value > 0 ? "+" + JobPool.grouped(value) : JobPool.grouped(value))
-                        .font(V3.number(24)).foregroundStyle(today && value > 0 ? V3.blue : V3.txt)
-                } else { V3Skeleton(width: width, height: 24, radius: 5) }
-            }.frame(height: 30)
-            Text(label).font(V3.sans(12)).foregroundStyle(V3.fnt).frame(height: 18)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: 工具栏
-
-    /// 左侧类型 tab；右侧「只看符合我意向的」、按岗位/按公司、筛选按钮与搜索框；底部一条分隔线。
-    /// 窗口窄时照 macOS 工具栏的做法：字号和按钮不变，搜索框先收成放大镜（点开或有关键词时展开），再不够 tab 才去掉数量。
-    private var toolbar: some View {
-        let types = counts?["types"]
-        let tabs: [(value: String, label: String, count: Int?)] = [("", "全部", counts?["all"]?.integer)]
-            + JobPool.types.map { (value: $0.value, label: $0.label, count: types?[$0.value]?.integer) }
-        let typeTabs = PoolTabs(items: tabs, selection: plaza.type, loading: countsLoading) { plaza.type = $0 }
-        return HStack(alignment: .bottom, spacing: 8) {
-            typeTabs
-                .background { typeTabs.row(counts: true).hidden().accessibilityHidden(true).onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { bar.tabs = $0 } }
-                .layoutPriority(1)
-            Spacer(minLength: 8)
-            HStack(spacing: 8) {
-                PoolIntentToggle(checked: plaza.intent, intent: intent, openCareerProfile: openCareerProfile) { plaza.intent = $0 }
-                    .padding(.trailing, 8)
-                V3Segmented(options: [(PoolPlaza.Mode.job, "按岗位"), (.company, "按公司")],
-                            selection: Binding(get: { plaza.mode }, set: { plaza.mode = $0 }), height: 32)
-                    .accessibilityElement(children: .contain).accessibilityLabel("查看方式")
-                filterButton
-            }
-            .fixedSize().onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { bar.controls = $0 }.padding(.bottom, 6)
-            PoolSearchBox(text: $plaza.q, placeholder: "岗位、公司或地点", width: 180, folds: !bar.fitsSearch(180))
-                .accessibilityLabel("搜索岗位、公司或地点").padding(.bottom, 6)
-        }
-        .frame(minHeight: 44, alignment: .bottom)
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { bar.width = $0 }
-        .overlay(alignment: .bottom) { Rectangle().fill(V3.cl).frame(height: 1) }
-    }
-
-    private var filterButton: some View {
-        Button { panelOpen.toggle() } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12))
-                Text(plaza.filterLabel).lineLimit(1).truncationMode(.tail)
-                Image(systemName: panelOpen ? "chevron.up" : "chevron.down").font(.system(size: 9, weight: .semibold))
-            }
-            .font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt)
-            .padding(.leading, 12).padding(.trailing, 10).frame(maxWidth: bar.width < 900 ? 160 : 280).frame(height: 32)
-            .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(V3.cl))
-            .contentShape(Rectangle()).fixedSize()
-        }
-        .buttonStyle(.plain).accessibilityLabel("筛选").accessibilityValue(plaza.filterLabel)
-        .anchorPreference(key: PoolFilterAnchor.self, value: .bounds) { $0 }
-    }
-
-    // MARK: 列表
-
-    @ViewBuilder private var content: some View {
-        if failed {
-            PoolError(title: plaza.mode == .job ? "岗位暂时无法加载" : "公司暂时无法加载", message: "网络不稳定或服务暂时不可用，筛选条件已保留。") { revision += 1 }
-        } else if let data {
-            if data.items.isEmpty { empty }
-            else if plaza.mode == .job { jobs(data) }
-            else { companies(data) }
-        } else {
-            skeleton
         }
     }
 
     @ViewBuilder private var empty: some View {
-        let noun = plaza.mode == .job ? "岗位" : "公司"
-        if plaza.filtered {
-            PoolState(title: "没有符合条件的\(noun)", message: "换个关键词，或减少城市、方向、发布时间的筛选试试。",
-                      art: { PoolEmptyArt(summary: plaza.emptySummary) }) {
-                Button { plaza = plaza.cleared() } label: { Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10)); Text("清除筛选") }
-                    .buttonStyle(V3ButtonStyle(kind: .ghost))
-            }
-        } else {
+        if feed.plaza.filtered { PoolNoMatch(feed: feed) } else {
             PoolState(title: "暂时还没有收录岗位", message: "企业官网的岗位同步后会出现在这里，稍后再来看看。",
                       art: { PoolEmptyArt(summary: "企业官网直招") }) { EmptyView() }
         }
     }
 
-    private func jobs(_ data: PoolList) -> some View {
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(data.items.enumerated()), id: \.element["id"]) { index, job in
-                PlazaJobRow(job: job, keyword: keyword, joining: join.joiningID,
-                            open: { firstVisit.dismiss(); openJob(job.text("id")) }, openApplication: openApplication,
-                            join: { Task { await joinJob(job) } })
-                    .coachTarget(index == 0 && showFirstVisit, label: "岗位广场引导",
-                                 message: "点开岗位，看官网正在招什么；\n看中哪个，就点「加入求职进程」。",
-                                 actions: [CoachAction(label: "知道了")], corner: 12) { firstVisit.dismiss() }
+    @ViewBuilder private var companies: some View {
+        if feed.failed {
+            PoolError(title: "公司暂时无法加载", message: "网络不稳定或服务暂时不可用，筛选条件已保留。", retry: feed.retry)
+        } else if let data = feed.data {
+            if data.items.isEmpty { empty } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 12) {
+                    ForEach(data.items, id: \.["id"]) { company in
+                        let id = company.text("id")
+                        PoolCompanyCard(company: company) { openCompany(id, feed.plaza.carried(to: id, keyword: feed.keyword)) }
+                    }
+                }.padding(.top, 26)
+                PoolListFoot(hasMore: data.hasMore, loading: feed.loadingMore, failed: feed.moreFailed, noun: "公司") { Task { await feed.loadMore(session.api) } }
             }
-            PoolListFoot(hasMore: data.hasMore, loading: loadingMore == data.key, failed: moreFailed == data.key, noun: "岗位") { Task { await loadMore() } }
-        }
-        .padding(.horizontal, -16).padding(.top, 10)
+        } else { PoolSkeleton(companies: true, retry: feed.retry) }
     }
+}
 
-    private func companies(_ data: PoolList) -> some View {
-        let carry = plaza.carry(keyword: keyword)
-        let query = JobPoolView.Query(keyword: carry.keyword, city: carry.city, category: carry.category, type: carry.type)
-        return VStack(spacing: 0) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 12) {
-                ForEach(data.items, id: \.["id"]) { company in
-                    PoolCompanyCard(company: company) { openCompany(company.text("id"), query) }
+/// 筛不出东西：插图里写着当前条件，下面是「清除筛选」。
+struct PoolNoMatch: View {
+    let feed: PoolFeed
+    var body: some View {
+        PoolState(title: "没有符合条件的\(feed.plaza.mode == .job ? "岗位" : "公司")", message: "换个关键词，或减少城市、方向、发布时间的筛选试试。",
+                  art: { PoolEmptyArt(summary: feed.plaza.emptySummary) }) {
+            Button(action: feed.clear) { Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10)); Text("清除筛选") }
+                .buttonStyle(V3ButtonStyle(kind: .ghost))
+        }
+    }
+}
+
+/// 岗位列表：广场和公司页共用，公司页不重复写公司。
+struct PoolJobList<Empty: View>: View {
+    @Environment(SessionStore.self) private var session
+    let feed: PoolFeed
+    let shelf: PoolShelf
+    var hideCompany = false
+    let openJob: (String) -> Void
+    let openApplication: (String) -> Void
+    @ViewBuilder let empty: () -> Empty
+    @State private var join = PoolJoin()
+
+    var body: some View {
+        Group {
+            if feed.failed {
+                PoolError(title: "岗位暂时无法加载", message: "网络不稳定或服务暂时不可用，筛选条件已保留。", retry: feed.retry)
+            } else if let data = feed.data {
+                if data.items.isEmpty { empty() } else {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(data.items, id: \.["id"]) { job in
+                            PoolJobRow(job: job, keyword: feed.keyword, hideCompany: hideCompany, joining: join.joiningID,
+                                       open: { openJob(job.text("id")) }, openApplication: openApplication, join: { Task { await add(job) } })
+                        }
+                        PoolListFoot(hasMore: data.hasMore, loading: feed.loadingMore, failed: feed.moreFailed, noun: "岗位") { Task { await feed.loadMore(session.api) } }
+                    }
+                    .padding(.horizontal, -16).padding(.top, 10)
                 }
-            }.padding(.top, 26)
-            PoolListFoot(hasMore: data.hasMore, loading: loadingMore == data.key, failed: moreFailed == data.key, noun: "公司") { Task { await loadMore() } }
+            } else { PoolSkeleton(companies: false, logo: !hideCompany, retry: feed.retry) }
         }
+        .modifier(PoolJoinFeedback(join: join, open: openApplication, retry: { job in Task { await add(job) } }))
     }
 
-    /// 01.07 / 01.12：列表与公司卡片的骨架，越往下越淡；超过 8 秒补一行慢加载提示（01.13）。
-    @ViewBuilder private var skeleton: some View {
+    private func add(_ job: JSONValue) async {
+        await join.join(job, api: session.api, open: openApplication,
+                        joined: { id, application in shelf.patch(id, "joined_application_id", application) },
+                        closed: { id in shelf.patch(id, "availability_status", "closed") })
+    }
+}
+
+/// 01.07 / 01.12：列表与公司卡片的骨架，越往下越淡；超过 8 秒补一行慢加载提示（01.13）。
+private struct PoolSkeleton: View {
+    let companies: Bool
+    var logo = true
+    let retry: () -> Void
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if plaza.mode == .job {
+            if !companies {
                 ForEach(0..<6, id: \.self) { index in
                     HStack(alignment: .top, spacing: 14) {
-                        V3Skeleton(width: 36, height: 36, radius: 8)
+                        if logo { V3Skeleton(width: 36, height: 36, radius: 8) }
                         VStack(alignment: .leading, spacing: 0) {
                             V3Skeleton(height: 14).frame(maxWidth: [354, 432, 512, 354, 432, 512][index]).padding(.top, 4)
                             V3Skeleton(height: 11).frame(maxWidth: [276, 374, 276, 276, 374, 276][index]).padding(.top, 13)
@@ -699,83 +616,9 @@ private struct JobPoolPlaza: View {
                     }
                 }.padding(.top, 26)
             }
-            V3SlowLoadHint(retry: { revision += 1 }).padding(.top, 24)
+            V3SlowLoadHint(retry: retry).padding(.top, 24)
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(plaza.mode == .job ? "正在加载岗位…" : "正在加载公司…")
-    }
-
-    // MARK: 请求
-
-    /// 页头数字与方向列表都是附加信息：失败时直接不显示。
-    private func loadExtras() async {
-        async let summaryValue = try? session.api.careerRequest(path: "/api/job-pool/companies/page", method: "GET", query: ["page_size": "1"], body: nil)
-        async let filtersValue = try? session.api.careerRequest(path: "/api/job-pool/filters", method: "GET", query: [:], body: nil)
-        let (summaryResult, filtersResult) = await (summaryValue, filtersValue)
-        if let summaryResult { summary = summaryResult["summary"] } else { summaryFailed = true }
-        categories = JobPool.sortCategories((filtersResult?["categories"]?.items ?? []).compactMap(\.stringValue))
-        categoriesLoading = false
-    }
-
-    /// tab 数字与意向说明；新数字到之前保留旧的，tab 不闪空。
-    private func loadCounts() async {
-        guard !pendingSearch else { return }
-        countsLoading = true
-        let value = try? await session.api.careerRequest(path: "/api/job-pool/count", method: "GET", query: filterQuery, body: nil)
-        guard !Task.isCancelled else { return }
-        if let value { counts = value }
-        countsLoading = false
-    }
-
-    private func loadFirst() async {
-        guard let key = listKey, list?.key != key else { return }
-        failedKey = nil; loadingMore = nil; moreFailed = nil
-        let query = listQuery, mode = plaza.mode
-        do {
-            if mode == .job {
-                let page = try await session.api.careerRequest(path: "/api/job-pool", method: "GET", query: query, body: nil)
-                guard key == listKey else { return }
-                list = PoolList(key: key, items: page["items"]?.items ?? [], cursor: page.text("next_cursor").nonEmptyValue)
-            } else {
-                let page = try await session.api.careerRequest(path: "/api/job-pool/by-company", method: "GET", query: query.merging(["page": "1"]) { $1 }, body: nil)
-                guard key == listKey else { return }
-                list = PoolList(key: key, items: page["items"]?.items ?? [],
-                                page: JobPool.nextPage(1, pageSize: page["page_size"]?.integer ?? JobPool.companyPageSize, total: page["total"]?.integer ?? 0))
-            }
-        }
-        catch is CancellationError {}
-        catch APIError.unauthorized { if key == listKey { failedKey = key } }
-        catch { if !Task.isCancelled, key == listKey { failedKey = key } }
-    }
-
-    private func loadMore() async {
-        guard let current = data, current.hasMore, loadingMore != current.key else { return }
-        loadingMore = current.key; moreFailed = nil
-        defer { if loadingMore == current.key { loadingMore = nil } }
-        do {
-            var query = listQuery
-            if let cursor = current.cursor { query["cursor"] = cursor }
-            if let page = current.page { query["page"] = "\(page)" }
-            let page = try await session.api.careerRequest(path: plaza.mode == .job ? "/api/job-pool" : "/api/job-pool/by-company", method: "GET", query: query, body: nil)
-            guard var latest = list, latest.key == current.key, latest.cursor == current.cursor, latest.page == current.page else { return }
-            let known = Set(latest.items.map { $0.text("id") })
-            latest.items += (page["items"]?.items ?? []).filter { !known.contains($0.text("id")) }
-            if current.cursor != nil { latest.cursor = page.text("next_cursor").nonEmptyValue }
-            if let number = current.page {
-                latest.page = JobPool.nextPage(number, pageSize: page["page_size"]?.integer ?? JobPool.companyPageSize, total: page["total"]?.integer ?? 0)
-            }
-            list = latest
-        } catch { if list?.key == current.key { moreFailed = current.key } }
-    }
-
-    private func joinJob(_ job: JSONValue) async {
-        func patch(_ id: String, _ change: (JSONValue) -> JSONValue) {
-            guard var latest = list else { return }
-            latest.items = latest.items.map { $0.text("id") == id ? change($0) : $0 }
-            list = latest
-        }
-        await join.join(job, api: session.api, open: openApplication,
-            joined: { id, application in patch(id) { $0.with("joined_application_id", .string(application)) } },
-            closed: { id in patch(id) { $0.with("availability_status", .string("closed")) } })
+        .accessibilityElement(children: .ignore).accessibilityLabel(companies ? "正在加载公司…" : "正在加载岗位…")
     }
 }
 
@@ -786,6 +629,8 @@ struct PoolSearchBox: View {
     var width: CGFloat = 180
     /// 位置不够：没在搜索时只留一个放大镜按钮，点开变回输入框，清空并移开焦点后再收起
     var folds = false
+    /// 浅灰底、不描边（投递看板工具栏）
+    var sunken = false
     @State private var opened = false
     @FocusState private var focused: Bool
 
@@ -813,16 +658,18 @@ struct PoolSearchBox: View {
             }
         }
         .padding(.horizontal, 10).frame(width: width, height: 32)
-        .background(.white, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focused ? V3.fnt2 : V3.cl))
+        .background(sunken ? V3.field : .white, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focused ? V3.fnt2 : sunken ? .clear : V3.cl))
     }
 }
 
 /// 01.01 岗位行：Logo 36 + 标题（今日新增 / 本轮未发现 / 已下线）、元信息行、两行摘要；
 /// 悬停整行浮起为白底卡片，右上出现「去官网 ↗」与黑色胶囊「加入求职进程」；已加入的常显绿色「✓ 已加入求职进程 ›」。
-private struct PlazaJobRow: View {
+struct PoolJobRow: View {
     let job: JSONValue
     let keyword: String
+    /// 公司页：不画 Logo 和公司名，元信息里多一项薪资
+    var hideCompany = false
     let joining: String?
     let open: () -> Void
     let openApplication: (String) -> Void
@@ -834,10 +681,12 @@ private struct PlazaJobRow: View {
         let joined = job.text("joined_application_id").nonEmptyValue
         Button(action: open) {
             HStack(alignment: .top, spacing: 14) {
-                PoolLogo(name: job["company"]?.text("name") ?? "", url: job["company"]?.text("logo_url") ?? "", size: 36, filled: true)
+                if !hideCompany {
+                    PoolLogo(name: job["company"]?.text("name") ?? "", url: job["company"]?.text("logo_url") ?? "", size: 36, filled: true)
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 10) {
-                        poolTitle(job, keyword).font(V3.sans(15))
+                        poolTitle(job, keyword).font(V3.sans(15, weight: .medium))
                             .foregroundStyle(closed ? V3.fnt : hover ? V3.blue : V3.txt).lineLimit(1)
                         if JobPool.isToday(job.text("new_at")) && !closed { badge("今日新增", V3.blue) }
                         if job.text("availability_status") == "missing" { badge("本轮未发现", V3.orange) }
@@ -902,15 +751,16 @@ private struct PlazaJobRow: View {
         let company = job["company"]?.text("name") ?? ""
         let category = job.text("category")
         let time = JobPool.relative(job.text("published_at"))
-        var parts: [AnyView] = [
-            AnyView(poolHighlight(company, keyword).foregroundStyle(V3.txt)),
+        var parts: [AnyView] = hideCompany ? [] : [AnyView(poolHighlight(company, keyword).fontWeight(.medium).foregroundStyle(V3.txt))]
+        parts += [
             AnyView(HStack(spacing: 3) {
-                Image(systemName: "mappin").font(.system(size: 10))
-                poolHighlight(JobPool.cityLabel(JobPool.cities(job)), keyword)
+                SideIconView(icon: .pin, size: 12)
+                poolHighlight(JobPool.cityLabel(JobPool.cities(job)), keyword).fontWeight(.medium)
             }.foregroundStyle(V3.txt).help(JobPool.cities(job).joined(separator: "、"))),
             AnyView(Text(JobPool.recruitment(job))),
         ]
         if !category.isEmpty { parts.append(AnyView(Text(category))) }
+        if hideCompany, let salary = job.text("salary_text").nonEmptyValue { parts.append(AnyView(Text(salary))) }
         if !time.isEmpty { parts.append(AnyView(Text(time).foregroundStyle(V3.fnt))) }
         return PoolMetaLine(parts: parts).font(V3.sans(13)).foregroundStyle(V3.sub).frame(height: 18)
     }

@@ -199,8 +199,6 @@ final class CoachGuide {
     private(set) var ready = false
     /// 只用来让读 `isOpen` 的视图在记下「看过」后刷新。
     private(set) var revision = 0
-    /// 「对着这个岗位练一场」带给面试设置页的岗位（一次性，设置页读走就清）。
-    var pendingMockApplication: String?
 
     @ObservationIgnored private var checkedAt: Date?
     @ObservationIgnored private var fetching = false
@@ -245,12 +243,6 @@ final class CoachGuide {
         } catch {
             if !Task.isCancelled { enabled = false }
         }
-    }
-
-    /// 模拟面试设置页用：取走并清掉从岗位广场带来的岗位。
-    func takePendingMockApplication() -> String? {
-        defer { pendingMockApplication = nil }
-        return pendingMockApplication
     }
 
     /// 首页「第一份报告看过」：与 `HomeMemoryView` 同一个键（Web `FIRST_REPORT_SEEN`，打开过任意一份报告就记下）。

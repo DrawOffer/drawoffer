@@ -37,7 +37,7 @@ extension View {
 struct V3SkeletonTemplateGrid: View {
     var count = 8
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 20, alignment: .top)], alignment: .leading, spacing: 32) {
+        PaperGrid {
             ForEach(0..<count, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 0) {
                     V3SkeletonTemplatePaper().shadow(color: .black.opacity(0.07), radius: 6, y: 2)
@@ -83,30 +83,30 @@ private struct V3SkeletonTemplatePaper: View {
     }
 }
 
-/// 投递看板骨架（Web `SkeletonBoard`）：列宽与真实阶段列相同（容器宽减 40 后五等分，夹在 220–280），
-/// 预留十列、超出裁掉；每列 #F7F7F5 圆角 10，列头一条 64×11，下面 88 高的白卡（1px #EBEBE7 内描边、圆角 8）。
+/// 投递看板骨架（Web `SkeletonBoard`）：列宽、间距与真实看板相同，预留十列、超出裁掉；
+/// 每列 #FAFAF8 圆角 10，列头一条 64×11，下面是与岗位卡同高的白卡。
 struct V3SkeletonBoard: View {
     private static let counts = [3, 2, 2, 1, 2, 3, 2, 2, 1, 2]
     var label = "正在加载求职数据…"
     var body: some View {
         GeometryReader { box in
-            let width = min(280, max(220, (box.size.width - 40) / 5))
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: CareerBoardMetrics.gap) {
                 ForEach(Array(Self.counts.enumerated()), id: \.offset) { _, count in
                     VStack(alignment: .leading, spacing: 0) {
-                        V3Skeleton(width: 64, height: 11).padding(.top, 14).padding(.horizontal, 6).padding(.bottom, 16)
+                        V3Skeleton(width: 64, height: 11).padding(.top, 14).padding(.horizontal, 6).padding(.bottom, 15)
                         ForEach(0..<count, id: \.self) { _ in
-                            V3Skeleton(height: 88, radius: 8, color: .white)
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(hex: 0xEBEBE7)))
+                            V3Skeleton(height: CareerBoardMetrics.card, radius: 10, color: .white)
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(V3.line))
                                 .padding(.bottom, 8)
                         }
                     }
                     .padding(.horizontal, 6).padding(.bottom, 6)
-                    .frame(width: width, alignment: .topLeading).frame(maxHeight: .infinity, alignment: .top)
-                    .background(Color(hex: 0xF7F7F5), in: RoundedRectangle(cornerRadius: 10))
+                    .frame(width: CareerBoardMetrics.column, alignment: .topLeading).frame(maxHeight: .infinity, alignment: .top)
+                    .background(V3.page, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
             .frame(width: box.size.width, height: box.size.height, alignment: .topLeading).clipped()
+            .modifier(CareerBoardFade())
         }
         .accessibilityElement(children: .ignore).accessibilityLabel(label)
     }
@@ -142,42 +142,63 @@ struct V3SkeletonCalendar: View {
     }
 }
 
-/// 模拟面试首页骨架（Web `SkeletonMockHome`）：顶栏（左投递切换、右导入与全部记录）+ 居中的题目区
-/// （眉题、两行题目、说明、声波、两个按钮、设置行）+ 底部长期记忆行；左右留白与真实首页相同。
+/// 模拟面试首页骨架（Web `SkeletonMockHome`）：房间照常画出来，只有气泡和白板上的字换成灰条。
 struct V3SkeletonMockHome: View {
     var label = "正在加载模拟面试…"
+    @Environment(\.sketchScale) private var k
+    // x、y、宽、高、圆角（画布坐标）
+    private static let bars: [(Double, Double, Double, Double, Double)] = [
+        (1037, 38, 106, 13, 4), (92, 128, 182, 12, 4), (92, 160, 370, 30, 6), (92, 206, 446, 30, 6), (92, 258, 140, 36, 18), (244, 258, 116, 36, 18), (376, 270, 151, 12, 4),
+        (688, 183, 137, 11, 4), (688, 209, 154, 13, 4), (688, 237, 182, 13, 4), (688, 279, 105, 11, 4), (878, 279, 48, 11, 4),
+        (827, 393, 84, 14, 4), (937, 393, 28, 14, 4), (991, 393, 56, 14, 4), (827, 647, 116, 32, 16),
+    ] + zip([98.0, 84, 58, 126, 84], [82.0, 72, 72, 82, 72]).enumerated().flatMap { i, row in
+        let y = RoomFigures.Row.at(i)
+        return [(RoomFigures.Row.x, y, 14.0, 14.0, 3.0), (RoomFigures.Row.text, y, row.0, 13.0, 4.0), (RoomFigures.Row.right - row.1, y + 1, row.1, 11.0, 4.0)]
+    }
     var body: some View {
-        GeometryReader { box in
-            let side = max(80, (box.size.width - 991) / 2)
-            VStack(spacing: 0) {
-                HStack(spacing: 24) {
-                    V3Skeleton(width: 168, height: 13)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 28) { V3Skeleton(width: 78, height: 12); V3Skeleton(width: 92, height: 12) }
-                }.frame(height: 24).padding(.top, 52)
-                VStack(spacing: 0) {
-                    V3Skeleton(width: 150, height: 12).frame(height: 20)
-                    V3Skeleton(width: 520, height: 28, radius: 6).frame(height: 44).padding(.top, 14)
-                    V3Skeleton(width: 360, height: 28, radius: 6).frame(height: 44).padding(.top, 2)
-                    V3Skeleton(width: 380, height: 12).frame(height: 20).padding(.top, 14)
-                    V3Skeleton(width: 440, height: 36, radius: 8, color: V3.field).padding(.top, 28)
-                    HStack(spacing: 12) { V3Skeleton(width: 175, height: 44, radius: 22); V3Skeleton(width: 156, height: 44, radius: 22) }.padding(.top, 28)
-                    V3Skeleton(width: 280, height: 11).frame(height: 18).padding(.top, 16)
-                }
-                .padding(.top, 40).padding(.bottom, 110)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                HStack(spacing: 28) {
-                    V3Skeleton(width: 56, height: 12); V3Skeleton(width: 150, height: 12); V3Skeleton(width: 140, height: 12); V3Skeleton(width: 120, height: 12)
-                    Spacer(minLength: 0)
-                    V3Skeleton(width: 72, height: 12)
-                }
-                .padding(.top, 22).padding(.bottom, 46)
-                .overlay(alignment: .top) { Rectangle().fill(V3.line).frame(height: 1) }
+        SketchCanvas {
+            SketchLayer(RoomArt.askQuestion)
+            SketchLayer(RoomArt.sayQuote)
+            SketchLayer(RoomArt.tangle)
+            ForEach(Array(Self.bars.enumerated()), id: \.offset) { _, bar in
+                V3Skeleton(width: bar.2 * k, height: bar.3 * k, radius: bar.4 * k).sketchTop(bar.0, bar.1)
             }
-            .padding(.horizontal, side)
-            .frame(width: box.size.width, height: box.size.height)
         }
         .accessibilityElement(children: .ignore).accessibilityLabel(label)
+    }
+}
+
+/// 工作区首页骨架（Web `SkeletonHome`）：位置和日常首页一致，放在首页的画布里。
+struct V3SkeletonHome: View {
+    var label = "正在加载首页…"
+    @Environment(\.sketchScale) private var k
+    // x、y、宽、高、圆角（画布坐标）
+    private typealias Bar = (Double, Double, Double, Double, Double)
+    private static let bars: [Bar] = {
+        // 当前情况两行、台历、现在要做的一件事；图谱中间的技术和三个分支；掌握情况
+        var bars: [Bar] = [(56, 74, 236, 32, 6), (56, 120, 292, 32, 6), (60, 204, 92, 104, 10), (184, 206, 128, 15, 4), (184, 234, 138, 11, 4), (184, 266, 132, 36, 18),
+                           (748, 130, 96, 96, 48), (769, 240, 54, 13, 4), (622, 128, 36, 38, 6), (618, 186, 44, 12, 4), (596, 207, 88, 10, 4),
+                           (921, 84, 38, 38, 8), (919, 138, 42, 12, 4), (893, 159, 94, 10, 4), (914, 238, 40, 34, 8), (913, 295, 42, 12, 4), (888, 316, 92, 10, 4),
+                           (56, 412, 112, 15, 4), (182, 414, 226, 11, 4)]
+        let leaves: [(Double, Double, Double)] = [(548, 118, -50), (548, 180, -46), (1040, 84, 84), (1040, 140, 58), (1040, 228, 60), (1040, 284, 56)]
+        for (x, y, w) in leaves { bars += [(x - 6, y - 6, 12, 12, 6), (w < 0 ? x - 11 + w : x + 11, y - 5, abs(w), 10, 4)] }
+        for i in 0..<4 { let x = 57 + Double(i) * 84; bars += [(x, 444, 14, 14, 4), (x + 22, 446, 38, 11, 4)] }
+        let stacks: [(Double, Double, Int)] = [(56, 40, 11), (172, 40, 11), (288, 40, 9), (404, 40, 10), (520, 40, 5), (636, 40, 6), (868, 48, 10)]
+        for (x, size, count) in stacks {
+            for i in 0..<count { bars.append((x + Double(i % 2) * (size + 3), HomeFigures.base - Double(i / 2 + 1) * (size + 3) + 1, size, size, 6)) }
+            bars.append((x + size + 1.5 - 19, 789, 38, 12, 4))
+        }
+        // 优先练习
+        bars += [(992, 538, 56, 14, 4), (992, 717, 116, 36, 18)]
+        for (i, w) in [104.0, 84, 116, 92, 120].enumerated() { let y = 568 + Double(i) * 29; bars += [(992, y, 14, 14, 4), (1014, y + 2, w, 10, 4)] }
+        return bars
+    }()
+    private static let lines = "M676 156L742 170M844 150L912 118M844 206L902 236M563 120L604 138M563 178L604 162M970 98L1022 86M970 114L1022 138M970 248L1022 230M970 262L1022 282M0 \(Int(HomeFigures.base) + 1)L\(Int(HomeFigures.stage.width)) \(Int(HomeFigures.base) + 1)"
+    var body: some View {
+        SketchCanvas {
+            SVGPath.parse(Self.lines).applying(CGAffineTransform(scaleX: k, y: k)).stroke(SketchTone.rule.color, lineWidth: 1.5 * k)
+            ForEach(Array(Self.bars.enumerated()), id: \.offset) { _, bar in V3Skeleton(width: bar.2 * k, height: bar.3 * k, radius: bar.4 * k).sketchTop(bar.0, bar.1) }
+        }.accessibilityElement(children: .ignore).accessibilityLabel(label)
     }
 }
 

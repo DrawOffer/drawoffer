@@ -4,60 +4,69 @@ import Foundation
 public enum MockRecords {
     public static let lowScore = 60
 
-    public static func rowTitle(_ record: JSONValue) -> String {
-        record.text("kind") == "real" ? record.text("round").nonEmptyValue ?? record.text("title") : record.text("title")
-    }
-
     /// 卡在哪一处：差一步的是“待追问”，没答到的是“待补齐”。
-    public static func stuckLine(_ record: JSONValue) -> String? {
+    public static func stuck(_ record: JSONValue) -> (topic: String, label: String)? {
         guard let stuck = record["stuck"], stuck != .null else { return nil }
         let topic = stuck.text("topic")
         let outcome = (record["topics"]?.items ?? []).first { $0.text("name") == topic }?.text("outcome")
-        return topic + (outcome == "one_short" ? "待追问" : "待补齐")
+        return (topic, outcome == "one_short" ? "待追问" : "待补齐")
     }
 
-    public static func rowSub(_ record: JSONValue) -> String {
-        let type = record.text("type_label").nonEmptyValue ?? (record.text("kind") == "real" ? "技术面" : nil)
-        let count = (record["question_count"]?.integer).flatMap { $0 > 0 ? "\($0) 题" : nil }
-        let stuck = record["answered"]?.bool == false ? nil : stuckLine(record)
-        return [MockHome.mmdd(record.text("at")), type, count, stuck].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    /// 组头右边：一周内的标橙点“3 天后 · 二面 11-21”，更远的只写“二面 11-26”。
-    public static func nextLabel(_ next: JSONValue?, now: Date = Date(), calendar: Calendar = Beijing.calendar) -> (soon: Bool, text: String)? {
-        guard let next, next != .null, let at = CareerApplication.date(next.text("at")) else { return nil }
-        let diff = MockMap.dayDiff(now, at, calendar: calendar)
-        let day: String? = diff == 0 ? "今天" : diff == 1 ? "明天" : diff > 1 && diff <= 7 ? "\(diff) 天后" : nil
-        return (day != nil, [day, "\(next.text("label")) \(MockHome.mmdd(next.text("at"), calendar: calendar))"].compactMap { $0 }.joined(separator: " · "))
-    }
-
-    /// 分组标题“公司 · 岗位”拆成公司和岗位。
+    /// 投递分组的标题“公司 · 岗位”拆成公司和岗位。
     public static func splitTitle(_ title: String) -> (company: String, job: String?) {
         guard let range = title.range(of: " · ") else { return (title, nil) }
         return (String(title[..<range.lowerBound]), String(title[range.upperBound...]))
     }
 
-    public struct Section: Equatable {
-        public var key: String
+    /// 表格里的一行。`company` 为空的是没挂投递的练习，图标用 DrawOffer 的标。
+    public struct Line: Equatable, Identifiable, Sendable {
+        public var record: JSONValue
+        public var company: String?
+        public var logoURL: String
         public var title: String
-        public var next: JSONValue?
-        public var rows: [JSONValue]
+        public var sub: String
+        public var id: String { record.text("kind") + "-" + record.display("id") }
+        public var real: Bool { record.text("kind") == "real" }
+        /// 一题都没答的没有复盘可看，这一行不能点
+        public var blank: Bool { record["answered"]?.bool == false }
+        public var unrecorded: Bool { record["unrecorded"]?.bool == true }
+        public var reviewing: Bool { record.text("status") == "reviewing" }
     }
 
-    /// 按投递分组；没挂投递（或投递不在组里）的归“专项与通用练习”。filter：all / real / mock。
-    public static func sections(_ overview: JSONValue, filter: String) -> [Section] {
-        let rows = kept(overview).filter { filter == "all" || $0.text("kind") == filter }
-        let groups = overview["groups"]?.items ?? []
-        let known = Set(groups.map { $0.display("application_id") })
-        var list = groups.map { group in
-            Section(key: group.display("application_id"), title: group.text("title"), next: group["next"].flatMap { $0 == .null ? nil : $0 },
-                    rows: rows.filter { $0.display("application_id") == group.display("application_id") })
-        }.filter { !$0.rows.isEmpty }
-        let rest = rows.filter { $0.display("application_id").isEmpty || !known.contains($0.display("application_id")) }
-        if !rest.isEmpty { list.append(Section(key: "general", title: "专项与通用练习", next: nil, rows: rest)) }
-        return list
+    /// 挂了投递的写“岗位 · 轮次 / 公司 · 来源”，没挂投递的写“练习名 / 来源 · 类型”（Web `lineOf`）。
+    public static func lines(_ records: [JSONValue], _ overview: JSONValue) -> [Line] {
+        let groups = Dictionary((overview["groups"]?.items ?? []).map { ($0.display("application_id"), $0) }) { $1 }
+        return records.map { record in
+            let source = record.text("kind") == "real" ? "真实面试" : "模拟练习", type = record.text("type_label").nonEmptyValue
+            let round = record.text("round").nonEmptyValue ?? type
+            guard let group = record.display("application_id").nonEmptyValue.flatMap({ groups[$0] }) else {
+                return Line(record: record, company: nil, logoURL: "", title: record.text("title"), sub: [source, type].compactMap { $0 }.joined(separator: " · "))
+            }
+            let owner = splitTitle(group.text("title"))
+            let title = owner.job.map { [$0, round].compactMap { $0 }.joined(separator: " · ") } ?? [owner.company, round].compactMap { $0 }.joined(separator: " ")
+            return Line(record: record, company: owner.company, logoURL: group.text("logo_url"), title: title.nonEmptyValue ?? record.text("title"), sub: "\(owner.company) · \(source)")
+        }
     }
 
+    /// 面经一列：能投的显示「投稿」，投过的写状态，不能投的空着。
+    public enum Note: Equatable, Sendable { case submit, status(String) }
+    public static func note(_ record: JSONValue) -> Note? {
+        guard record["answered"]?.bool != false, let note = record["note"], note != .null else { return nil }
+        switch note.text("state") {
+        case "", "closed": return nil
+        case "available": return .submit
+        case "pending": return .status("审核中")
+        default: return .status("已投稿")
+        }
+    }
+
+    /// 放弃的那几行：服务端在副标题里写了“未完成 x/y 题 · 未生成复盘”的照抄，其余写中途放弃。
+    public static func offLabel(_ record: JSONValue) -> String {
+        let text = record.text("subtitle")
+        return text.range(of: #"未完成 \d+/\d+ 题 · 未生成复盘"#, options: .regularExpression).map { String(text[$0]) } ?? "中途放弃"
+    }
+
+    public static func rows(_ overview: JSONValue, filter: String) -> [JSONValue] { kept(overview).filter { filter == "all" || $0.text("kind") == filter } }
     public static func kept(_ overview: JSONValue) -> [JSONValue] { (overview["records"]?.items ?? []).filter { $0.text("status") != "abandoned" } }
     public static func abandoned(_ overview: JSONValue, filter: String) -> [JSONValue] {
         filter == "real" ? [] : (overview["records"]?.items ?? []).filter { $0.text("status") == "abandoned" }
@@ -111,47 +120,6 @@ public enum MockRecords {
             var fields: [String: JSONValue] = ["application_id": .string(a.display("application_id")), "occurred_on": .string(day)]
             if round == "hr" { fields["stage_type"] = .string("hr") } else { fields["stage_type"] = .string("interview"); fields["round_no"] = .number(Double(Int(round) ?? 1)) }
             return .object(fields)
-        }
-    }
-}
-
-/// 复盘总览「本场知识点掌握度」曲线的几何（Web `ReviewCharts.WaveChart`）：968 × 220 的画布，0–100 分映射到 212–32。
-public enum MockWave {
-    public static let width = 968.0, top = 32.0, bottom = 212.0, left = 34.0
-    public static let pass = 60
-    public static func y(_ score: Int) -> Double { bottom - Double(max(0, min(100, score))) / 100 * (bottom - top) }
-    public static func xs(_ count: Int) -> [Double] {
-        let x0 = left + 54, x1 = width - 54
-        guard count > 1 else { return [(x0 + x1) / 2] }
-        return (0..<count).map { x0 + Double($0) * (x1 - x0) / Double(count - 1) }
-    }
-
-    /// 单调三次插值的切线：相邻两段坡向相反时取 0，曲线不会冲出点的上下范围。
-    public static func tangents(_ points: [(x: Double, y: Double)]) -> [Double] {
-        guard points.count > 1 else { return points.map { _ in 0 } }
-        let slopes = (1..<points.count).map { (points[$0].y - points[$0 - 1].y) / (points[$0].x - points[$0 - 1].x) }
-        return points.indices.map { i in
-            if i == 0 { return slopes[0] }
-            if i == points.count - 1 { return slopes[i - 1] }
-            let a = slopes[i - 1], b = slopes[i]
-            return a * b <= 0 ? 0 : (a + b) / 2
-        }
-    }
-
-    public enum Anchor: Equatable { case start, middle, end }
-    public struct Call: Equatable { public var x: Double; public var y: Double; public var anchor: Anchor }
-
-    /// 分数写在哪：低谷写在点下面，上坡、下坡往线外侧让开，其余写在点上面；下面压到底线时还是写在上面。
-    public static func calls(_ scores: [Int]) -> [Call] {
-        let xs = xs(scores.count)
-        return scores.indices.map { i in
-            let x = xs[i], y = y(scores[i])
-            let prev = i > 0 ? scores[i - 1] : nil, next = i + 1 < scores.count ? scores[i + 1] : nil
-            let higherBefore = prev.map { $0 > scores[i] } ?? false, higherAfter = next.map { $0 > scores[i] } ?? false
-            let valley = (higherBefore || higherAfter) && (prev == nil || higherBefore) && (next == nil || higherAfter)
-            if valley && y + 30 <= bottom { return Call(x: x, y: y + 24, anchor: .middle) }
-            if higherBefore != higherAfter && !valley { return Call(x: higherBefore ? x - 2 : x + 2, y: y - 14, anchor: higherBefore ? .start : .end) }
-            return Call(x: x, y: y - 14, anchor: .middle)
         }
     }
 }

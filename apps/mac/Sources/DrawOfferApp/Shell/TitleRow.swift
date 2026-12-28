@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// 侧栏收起后，内容区顶行左边是红绿灯、侧栏开关和铃铛（到 x≈150）。页面用这里的几个修饰让开它们；侧栏在的时候都按设计稿的位置。
-enum TitleRow {
+/// 侧栏收起后，内容区顶行左边是红绿灯、侧栏开关和铃铛（窗口里到 x≈150，全屏到 x≈74）。页面用这里的几个修饰让开它们；侧栏在的时候都按设计稿的位置。
+@MainActor enum TitleRow {
+    /// 顶行第一个按钮从哪开始：窗口里让开红绿灯；全屏没有红绿灯，往左和导航图标对齐
+    static var start: CGFloat { MainWindowState.shared.fullScreen ? 12 : 88 }
     /// 贴着顶边的返回链接、面包屑让到顶行下面；本来就从 50 起排的页面不动
     static func top(_ design: CGFloat, taken: Bool) -> CGFloat { taken && design < 50 ? 60 : design }
     /// 自己占着顶行的页头，左边从按钮后面开始
-    static func leading(_ design: CGFloat, taken: Bool) -> CGFloat { taken ? max(design, 172) : design }
+    static func leading(_ design: CGFloat, taken: Bool) -> CGFloat { taken ? max(design, start + 84) : design }
 }
 
 private struct TitleRowTakenKey: EnvironmentKey { static var defaultValue: Bool { false } }

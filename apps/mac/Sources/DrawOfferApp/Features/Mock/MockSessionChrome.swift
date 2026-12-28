@@ -6,7 +6,7 @@ import SwiftUI
 /// 面试中全屏画面的共用部件（Figma 09 · 03 开始前 / 05 面试中 / 06 文字面试 / 07 结束；Web `v2/SessionChrome.tsx`）：
 /// 顶行、大字题目、底部一行（这场要练的、这段回答）。面试中只露当前这一题和当前说话的一方。
 
-/// 场次画面的外框：没有侧栏，白底铺满，正文留 12 的边；按窗口实际大小排版（`MockSessionLayout`），不缩放。
+/// 场次画面的外框：没有侧栏，白底铺满；按窗口实际大小等比缩放（`MockSessionLayout`），顶栏不缩放。
 struct MockSessionFrame<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
@@ -14,7 +14,7 @@ struct MockSessionFrame<Content: View>: View {
             let layout = MockSessionLayout(window: geometry.size)
             ZStack(alignment: .topLeading) { content() }
                 .frame(width: layout.width, height: layout.height, alignment: .topLeading)
-                .environment(\.mockLayout, layout)
+                .environment(\.mockLayout, layout).environment(\.sketchScale, layout.k)
                 .offset(x: MockSessionLayout.inset, y: MockSessionLayout.inset)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
@@ -22,23 +22,14 @@ struct MockSessionFrame<Content: View>: View {
     }
 }
 
-/// 白底、1px #E4E4E0 描边的系统 Bordered 按钮（Figma `macOS / Button / Bordered`）：32 高，12 号中等字，胶囊圆角。
-struct MockBorderedPillStyle: ButtonStyle {
-    var padding: CGFloat = 26
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(V3.sans(12, weight: .medium)).lineLimit(1).fixedSize()
-            .foregroundStyle(MockPalette.ink)
-            .padding(.horizontal, padding).frame(height: 32)
-            .background { Capsule().fill(configuration.isPressed ? MockPalette.chip : .white).overlay(Capsule().strokeBorder(MockPalette.cl)) }
-            .opacity(enabled ? 1 : 0.4).contentShape(Capsule())
-    }
+/// 画面里的按钮（Web `Pill`）：36 高的胶囊，跟着画面缩放。
+extension ButtonStyle where Self == SketchButton {
+    static func mock(_ dark: Bool = true) -> SketchButton { SketchButton(dark: dark, height: .lg, minWidth: 0, least: 11) }
 }
 
 enum MockSessionText {
     static func who(_ detail: JSONValue) -> String {
-        [detail.text("company_name").nonEmptyValue, detail.text("stage_label").nonEmptyValue].compactMap { $0 }.joined(separator: " · ").nonEmptyValue ?? detail.text("resume_title")
+        [detail.text("company_name").nonEmptyValue, detail.text("stage_label").nonEmptyValue].compactMap { $0 }.joined(separator: " · ").nonEmptyValue ?? detail.text("resume_title").nonEmptyValue ?? "通用 HR 面"
     }
 
     private static let source = ["resume": "来自你的简历", "job": "来自岗位要求", "material": "来自你的资料"]
@@ -56,14 +47,16 @@ enum MockSessionText {
             let at = round?.turns.firstIndex { $0.display("id") == question.display("id") } ?? 1
             return "第 \(index + 1) 题 · 追问 \(at)"
         }
-        return ["第 \(index + 1) 题", "共 \(detail["question_count"]?.integer ?? 0) 题", source[question.text("anchor_kind")]].compactMap { $0 }.joined(separator: " · ")
+        return ["第 \(index + 1) 题", "共 \(detail["question_count"]?.integer ?? 0) 题",
+                // 接着练的题写真实出处（复测、另一份简历、真实面试），不一律写“来自你的简历”
+                question.text("origin").nonEmptyValue ?? source[question.text("anchor_kind")]].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// 思考界面的眉题：哪一题，加这一题的结果，不再说题目来源。
     static func thinkingEyebrow(_ detail: JSONValue, _ question: JSONValue?, skipped: Bool) -> String {
         let done = skipped ? "已跳过" : "你答完了"
         let asked = eyebrow(detail, question)
-        if let question, question.text("kind") == "main", source[question.text("anchor_kind")] != nil, !MockMap.isIntro(detail, question) {
+        if let question, question.text("kind") == "main", !question.text("anchor_kind").isEmpty, !MockMap.isIntro(detail, question) {
             return asked.components(separatedBy: " · ").prefix(2).joined(separator: " · ") + " · " + done
         }
         return asked.isEmpty ? done : "\(asked) · \(done)"
@@ -91,6 +84,7 @@ enum MockSessionText {
 
 /// `.mi3-center`：最宽 1120、居中排的一行。
 struct MockCenterLine: View {
+    @Environment(\.mockLayout) private var layout
     let text: String
     let top: CGFloat
     var size: CGFloat = 13
@@ -98,12 +92,13 @@ struct MockCenterLine: View {
     var color: Color = MockPalette.fnt
     var serif = false
     var body: some View {
-        Text(verbatim: text).font(serif ? V3.serif(size) : V3.sans(size)).foregroundStyle(color).lineHeight(size, line, serif ? .serif : .sans)
+        let point = serif ? size * layout.k : layout.font(size)
+        Text(verbatim: text).font(serif ? V3.serif(point) : V3.sans(point)).foregroundStyle(color).lineLimit(1).frame(height: line * layout.k)
             .multilineTextAlignment(.center).mockBand(top: top, width: .column)
     }
 }
 
-/// 顶行（`SessionHead`，Figma 09 · 05：和红绿灯同一行，左边从 x 92 起）：没开始或已结束的页面左边是返回；面试进行中左边是这场是谁，中间计时，右边跳过 / 放弃 / 结束。
+/// 顶行（`SessionHead`，Figma 09 · 05：和红绿灯同一行，左边从 x 92 起，全屏时和右边一样留 48）：没开始或已结束的页面左边是返回；面试进行中左边是这场是谁，中间计时，右边跳过 / 放弃 / 结束。
 struct MockSessionHead<Right: View>: View {
     @Environment(\.mockLayout) private var layout
     let detail: JSONValue
@@ -112,23 +107,24 @@ struct MockSessionHead<Right: View>: View {
     @ViewBuilder var right: () -> Right
     var body: some View {
         // 左边不碰到正中的计时
-        let left = min(480, layout.center - 136)
+        let left = min(480, layout.center - 136), x: CGFloat = MainWindowState.shared.fullScreen ? 48 : 80
         ZStack(alignment: .topLeading) {
             if let back {
-                MockBackCrumb(label: back.label, current: MockSessionText.who(detail), disabled: back.disabled, action: back.action).frame(maxWidth: left, alignment: .leading).offset(x: 80, y: 4)
+                MockBackCrumb(label: back.label, current: MockSessionText.who(detail), disabled: back.disabled, action: back.action).frame(maxWidth: left, alignment: .leading).offset(x: x, y: 4)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(verbatim: MockSessionText.who(detail)).font(V3.sans(14, weight: .medium)).foregroundStyle(MockPalette.ink).lineLimit(1)
                     Text(verbatim: detail.text("job_title").nonEmptyValue ?? detail.text("target_role")).font(V3.sans(13)).foregroundStyle(MockPalette.fnt).lineLimit(1)
                 }
-                .frame(maxWidth: left, alignment: .leading).frame(height: 20).offset(x: 80, y: 4)
+                .frame(maxWidth: left, alignment: .leading).frame(height: 20).offset(x: x, y: 4)
             }
             if let timer {
-                Text(verbatim: timer).font(V3.serif(22)).monospacedDigit().foregroundStyle(MockPalette.ink).frame(width: layout.width, height: 30).offset(y: 1.5)
+                Text(verbatim: timer).font(V3.serif(22)).monospacedDigit().foregroundStyle(MockPalette.ink).frame(width: layout.width, height: 30).offset(y: -1)
                     .accessibilityLabel("用时 \(timer)")
             }
-            HStack(spacing: 24) { right() }.frame(height: 32).frame(width: layout.width - 96, alignment: .trailing).offset(x: 48, y: -2)
+            HStack(spacing: 24) { right() }.titleRowControl().frame(height: 36).frame(width: layout.width - 96, alignment: .trailing).offset(x: 48, y: -4)
         }
+        .environment(\.sketchScale, 1)
     }
 }
 
@@ -149,7 +145,7 @@ struct MockBigQuestion: View {
         let typed = String(text.prefix(shown)), rest = shown < count ? String(text.dropFirst(shown)) : ""
         (Text(verbatim: typed).foregroundColor(MockPalette.ink) + Text(verbatim: rest).foregroundColor(MockPalette.faint))
             .font(V3.serif(size)).lineHeight(size, line, .serif).multilineTextAlignment(.center)
-            .frame(width: layout.column, height: 160, alignment: .top).clipped().mockBand(top: 203)
+            .frame(width: layout.column, height: 160 * layout.k, alignment: .top).clipped().mockBand(top: 203)
             .accessibilityLabel(text)
     }
 }
@@ -161,20 +157,21 @@ struct MockSessionFoot<Left: View, Right: View>: View {
     @ViewBuilder var left: () -> Left
     @ViewBuilder var right: () -> Right
     var body: some View {
+        let k = layout.k
         ZStack(alignment: .topLeading) {
             Rectangle().fill(MockPalette.line).frame(height: 1)
             // 右边的操作总是完整显示，左边放不下时截短
-            HStack(spacing: 24) {
-                HStack(spacing: 12) {
+            HStack(spacing: 24 * k) {
+                HStack(spacing: 12 * k) {
                     if Left.self != EmptyView.self { left() } else if let goal = goal?.nonEmptyValue {
                         Text("这场要练的").foregroundStyle(MockPalette.fnt).fixedSize()
                         Text(verbatim: goal).fontWeight(.medium).foregroundStyle(MockPalette.ink)
                     }
-                }.font(V3.sans(13)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 20) { right() }.fixedSize(horizontal: true, vertical: false)
-            }.frame(height: 38).offset(y: 16)
+                }.font(V3.sans(layout.font(13))).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 20 * k) { right() }.fixedSize(horizontal: true, vertical: false)
+            }.frame(height: 38 * k).offset(y: 16 * k)
         }
-        .frame(width: layout.width - 96, height: 76, alignment: .topLeading).offset(x: 48, y: layout.foot)
+        .frame(width: layout.window.width - 96 * k, height: 70 * k, alignment: .topLeading).offset(x: 48 * k - MockSessionLayout.inset, y: layout.foot)
     }
 }
 
@@ -184,12 +181,13 @@ extension MockSessionFoot where Left == EmptyView {
 
 /// 这段回答（`AnswerFeedback`）：语速、长停顿、口头禅、面试官记下几处；都没有时不显示。
 struct MockAnswerFeedback: View {
+    @Environment(\.mockLayout) private var layout
     let feedback: JSONValue?
     let notes: Int
     var body: some View {
         let voice = feedback.flatMap { $0 == .null ? nil : $0 }
         if voice != nil || notes > 0 {
-            HStack(alignment: .firstTextBaseline, spacing: 22) {
+            HStack(alignment: .firstTextBaseline, spacing: 22 * layout.k) {
                 Text("这段回答").foregroundStyle(MockPalette.fnt)
                 if let voice {
                     let pace = voice.text("pace")
@@ -201,15 +199,15 @@ struct MockAnswerFeedback: View {
                 }
                 if notes > 0 { item(notes, "处", "面试官记下", tone: MockPalette.blue) }
             }
-            .font(V3.sans(13)).lineLimit(1)
+            .font(V3.sans(layout.font(13))).lineLimit(1)
         }
     }
     private func item(_ value: Int, _ unit: String, _ label: String, tone: Color? = nil) -> some View {
-        (Text(verbatim: "\(value)").font(V3.serif(20)).foregroundColor(tone ?? MockPalette.ink) + Text(verbatim: " \(unit)  \(label)").foregroundColor(tone ?? MockPalette.fnt))
+        (Text(verbatim: "\(value)").font(V3.serif(max(20 * layout.k, 14))).foregroundColor(tone ?? MockPalette.ink) + Text(verbatim: " \(unit)  \(label)").foregroundColor(tone ?? MockPalette.fnt))
     }
 }
 
-/// `FinishStats`：结束确认里的三个数（题、次追问、用时），数字和单位排在一行，三列各 132 宽（Figma 09 · 05.06）。
+/// `FinishStats`：结束确认里的三个数（题、次追问、用时），数字在上、单位在下（Figma 09 · 05.16）。
 struct MockFinishStats: View {
     let detail: JSONValue
     let elapsed: String
@@ -217,62 +215,29 @@ struct MockFinishStats: View {
         let rounds = MockMap.rounds(detail).filter { !$0.intro }
         let answered = rounds.filter { $0.main.text("answer_status") != "pending" }.count
         let follows = (detail["questions"]?.items ?? []).filter { $0.text("kind") == "follow_up" }.count
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 72) {
             stat("\(answered) / \(detail["question_count"]?.integer ?? 0)", "题"); stat("\(follows)", "次追问"); stat(elapsed, "用时")
         }
     }
     private func stat(_ value: String, _ label: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Text(verbatim: value).font(V3.serif(24)).foregroundStyle(MockPalette.ink)
-            Text(verbatim: label).font(V3.sans(13)).foregroundStyle(MockPalette.fnt)
-        }
-        .lineLimit(1).frame(width: 132, height: 34, alignment: .leading)
-    }
-}
-
-/// 面试中的确认卡（Figma 09 · 05.06，460 宽 Sheet）：标题 17、说明 14，右下「取消」是 32 高的白底描边按钮，确认是 38 高的墨黑胶囊。
-struct MockSessionConfirm<Extra: View>: View {
-    let title: String
-    let desc: String
-    let confirm: String
-    var cancel = "取消"
-    var busy = false
-    var busyLabel: String? = nil
-    let onConfirm: () -> Void
-    let onCancel: () -> Void
-    @ViewBuilder var extra: () -> Extra
-    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: title).font(V3.sans(17, weight: .medium)).foregroundStyle(MockPalette.ink).frame(height: 24, alignment: .leading)
-            Text(verbatim: desc).font(V3.sans(14)).foregroundStyle(MockPalette.sub).lineHeight(14, 22)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
-            extra().padding(.top, 23)
-            HStack(spacing: 10) {
-                Spacer(minLength: 0)
-                Button(cancel, action: onCancel).buttonStyle(MockBorderedPillStyle(padding: 23)).disabled(busy).keyboardShortcut(.cancelAction)
-                Button(busy ? busyLabel ?? confirm : confirm, action: onConfirm).buttonStyle(MockPillStyle(height: 38, padding: 24)).disabled(busy)
-            }.padding(.top, 30)
+            Text(verbatim: value).font(V3.serif(24)).foregroundStyle(MockPalette.ink).frame(height: 32)
+            Text(verbatim: label).font(V3.sans(13)).foregroundStyle(MockPalette.fnt).frame(height: 20)
         }
-        .padding(.horizontal, 33).padding(.top, 30).padding(.bottom, 23)
-        .frame(width: 460, alignment: .leading)
-    }
-}
-
-extension MockSessionConfirm where Extra == EmptyView {
-    init(title: String, desc: String, confirm: String, cancel: String = "取消", busy: Bool = false, busyLabel: String? = nil, onConfirm: @escaping () -> Void, onCancel: @escaping () -> Void) {
-        self.init(title: title, desc: desc, confirm: confirm, cancel: cancel, busy: busy, busyLabel: busyLabel, onConfirm: onConfirm, onCancel: onCancel, extra: { EmptyView() })
+        .lineLimit(1).fixedSize()
     }
 }
 
 /// 思考中的三个点：依次闪一下蓝。
 struct MockThinkDots: View {
+    @Environment(\.mockLayout) private var layout
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 8) {
+            HStack(spacing: 8 * layout.k) {
                 ForEach(0..<3, id: \.self) { index in
                     let phase = (t - Double(index) * 0.2).truncatingRemainder(dividingBy: 1.2) / 1.2
-                    Circle().fill(phase > 0.1 && phase < 0.3 ? MockPalette.blue : MockPalette.faint).frame(width: 8, height: 8)
+                    Circle().fill(phase > 0.1 && phase < 0.3 ? MockPalette.blue : MockPalette.faint).frame(width: 8 * layout.k, height: 8 * layout.k)
                 }
             }
         }

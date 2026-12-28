@@ -4,44 +4,56 @@ import Testing
 
 private func json(_ text: String) -> JSONValue { try! JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) }
 
-/// 虚构数据：示例科技二面还有 1 天，题目挑到第 2 题。
-private let detail = json(#"""
-{"id": "x", "status": "preparing", "answer_mode": "voice", "company_name": "示例科技", "stage_label": "二面", "job_title": "Java 后端", "question_count": 5,
- "has_past_practice": true,
- "prep": {"stage": "select", "days_left": 1, "strategy": "quiet", "candidates": [], "first": null,
-          "picks": [{"topic": "下单接口的幂等", "tag": "resume", "note": "", "source": "e1"},
-                    {"topic": "缓存一致性", "tag": "retest", "note": "", "source": null},
-                    {"topic": "Kafka", "tag": "job", "note": "简历里还没有写到", "source": null}],
-          "sources": [{"id": "e1", "kind": "exp", "name": "订单系统重构", "nodes": [{"text": "设计了下单接口的幂等校验", "state": "new"}, {"text": "缓存一致性", "state": "weak"}]},
-                      {"id": "job", "kind": "know", "name": "岗位要求", "nodes": [{"text": "消息队列", "state": "new"}]}]}}
-"""#)
-
-@Test func mockPrepWording() {
-    #expect(MockPrep.daysLine(detail) == "离示例科技二面还有 1 天")
-    #expect(MockPrep.pickingLines(detail).first == "离示例科技二面只剩 1 天：只挑最影响你通过的点，不再试探新内容")
-    #expect(MockPrep.pickingLines(detail).count == 8)
-    #expect(MockPrep.title(detail, picked: false) == "正在为这一场挑题")
-    #expect(MockPrep.sessionLine(detail) == "示例科技 · 二面 · Java 后端 · 语音 · 5 道题")
-    #expect(MockPrep.prepNote(detail) == "题目还在准备，已挑好 3 / 5 道")
-    let general = json(#"{"status": "preparing", "question_count": 3, "prep": null}"#)
-    #expect(MockPrep.daysLine(general) == "按你的经历和这个方向常考的点为你挑题")
-    #expect(MockPrep.title(general, picked: false) == "面试官在读你的简历")
-    #expect(MockPrep.readingLines(general).count == 3)
-    #expect(MockPrep.title(json(#"{"status": "in_progress", "prep": null}"#), picked: false) == "题目已经准备好")
-    #expect(abs(MockPrep.duration(picks: 3) - 18.8) < 0.001)
+/// 虚构数据：示例科技二面还有 2 天，练过。
+private func detail(focus: String = "null", days: String = "2") -> JSONValue {
+    json(#"""
+    {"status": "preparing", "answer_mode": "voice", "stage_label": "二面", "practice_focus": \#(focus),
+     "prep_pool": [{"name": "幂等", "kind": "practice", "held": false}, {"name": "线程池", "kind": "practice", "held": true}, {"name": "链路追踪", "kind": "job", "held": false}],
+     "prep": {"days_left": \#(days), "strategy": "near", "candidates": [],
+              "picks": [{"topic": "消息 幂等", "tag": "retest", "kind": "practice", "why": "missed"}, {"topic": "链路追踪", "tag": "job"}, {"topic": "订单系统重构", "tag": "resume"}]}}
+    """#)
 }
 
-@Test func mockPrepPlanMatchesSourceLines() {
-    let plan = MockPrep.plan(detail["prep"]!)
-    #expect(plan.sources.map(\.name) == ["订单系统重构", "岗位要求"])
-    // 简历题对上原句那一行；复测题没写来源，落到同序号的来源里上次没守住的那一行
-    #expect(plan.rounds[0].source == 0 && plan.rounds[0].node == 0 && plan.rounds[0].why == "这一行还没练过，先问它" && plan.rounds[0].from == "出自你简历里的一行")
-    #expect(plan.rounds[1].source == 1 % 2 && plan.rounds[1].why == "上次没答好，这次再问一次")
-    #expect(plan.rounds[2].source == 1 && plan.rounds[2].why == "岗位要、简历里还没有写到：先问接触过没有" && plan.rounds[2].dot == "7FA98F")
-    // 没有 sources 的旧数据按标签拼知识来源
-    let old = MockPrep.plan(json(#"{"picks": [{"topic": "线程池", "tag": "basics", "note": ""}, {"topic": "限流", "tag": "retest", "note": ""}]}"#))
-    #expect(old.sources.map(\.name) == ["这个方向常考", "上次没答好"])
-    #expect(old.rounds[1].source == 1 && old.sources[1].nodes[0].state == "weak" && old.rounds[1].from == "上次没答好 · 复测")
+@Test func mockPrepPlansEveryStep() throws {
+    let plan = try #require(MockPrep.plan(detail()))
+    #expect(plan.headings.map(\.title) == ["正在梳理考察范围", "正在分析历史练习", "正在结合面试时间", "已确定 3 个考点", "正在生成面试题", "正在审核题目", "面试题已准备完成"])
+    #expect(plan.headings[2].desc == "距离二面 2 天，优先安排对结果影响较大的考点")
+    #expect(plan.picks.map(\.why) == ["上次回答未达标", "岗位要求", "简历经历"])
+    #expect(plan.kinds == [.practice, .job, .resume])
+    #expect(abs(plan.list - 9) < 0.001 && abs(plan.write - 12.2) < 0.001)
+    // 练习过的在分析历史练习时选出，岗位要求在结合面试时间时选出，其余在确定时补齐
+    #expect(plan.hot[0] < plan.daysAt && plan.hot[1] > plan.daysAt && plan.hot[1] < plan.list && plan.hot[2] > plan.list)
+}
+
+@Test func mockPrepSkipsStepsThatDoNotApply() throws {
+    // 指定练习：不说历史练习和面试时间
+    let given = try #require(MockPrep.plan(detail(focus: #"{"mode": "single"}"#)))
+    #expect(given.headings.count == 5 && given.days == nil)
+    let today = try #require(MockPrep.plan(detail(days: "0")))
+    #expect(today.days == nil && today.headings.count == 6)
+    #expect(MockPrep.plan(json(#"{"prep": null}"#)) == nil)
+    // 旧后端没有备选考点：用没选中的名字顶上
+    #expect(MockPrep.words(json(#"{"prep": {"candidates": ["限流"], "picks": []}}"#)) == [.init(name: "限流", kind: .basics)])
+    #expect(MockPrep.samePoint("Redis 持久化", "持久化") && !MockPrep.samePoint("Redis持久化", "持久化"))
+}
+
+@Test func mockPrepSceneWaitsForTheServer() throws {
+    let detail = detail(), plan = try #require(MockPrep.plan(detail))
+    let scene = MockPrepScene(voice: true) { text, size in SketchText.width(text) * size }
+    func run(_ seconds: Double) { for _ in 0..<Int(seconds * 30) { scene.advance(1 / 30) } }
+    // 选题结果没回来：停在考点云
+    scene.update(words: MockPrep.words(detail), plan: nil, ready: false)
+    run(20)
+    #expect(abs(scene.t - 2.4) < 0.001 && scene.frame().leave?.contains("时间较长") == true)
+    // 题目没写完：停在写题这一步，不往下说
+    scene.update(words: [], plan: plan, ready: false)
+    run(60)
+    #expect(abs(scene.t - plan.gate) < 0.001 && !scene.finished)
+    #expect(scene.frame().heads.map(\.title) == ["正在生成面试题"])
+    scene.update(words: [], plan: plan, ready: true)
+    run(12)
+    let frame = scene.frame()
+    #expect(scene.finished && scene.settled && frame.leave == nil && frame.chips.isEmpty && frame.heads.isEmpty && abs(frame.tile - 1) < 0.01)
 }
 
 @Test func mockPrepAnswers() {

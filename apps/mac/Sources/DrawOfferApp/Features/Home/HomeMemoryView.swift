@@ -9,7 +9,10 @@ struct HomeMemoryView: View {
     let practice: (PracticeFocus?) -> Void
     let openMock: (String, Bool) -> Void
     let navigate: (WorkspaceSection) -> Void
-    let addJob: () -> Void
+    /// 开始练几处知识点
+    let practicePlan: (MockPracticePlan) -> Void
+    /// 查看面试准备：打开那条投递，没有时进面试日程
+    let prepare: (String?) -> Void
     /// 点小绘：带着她那句话（没话时为 nil）进新对话
     let talk: (HomeNudge?) -> Void
     /// 图谱「聊一聊」侧栏右上 ↗：在对话页打开这条对话；nil 时侧栏不显示 ↗
@@ -21,6 +24,8 @@ struct HomeMemoryView: View {
     @State private var mocks: HomeMockProgress?
     @State private var failed = false
     @State private var loaded = false
+    /// 人和物件在后台先画好，进来不卡
+    @State private var drawn = false
     @State private var request = 0
     /// 正在看知识图谱，`key` 是先打开的技术或知识点
     @State private var opened: GraphTarget?
@@ -33,38 +38,33 @@ struct HomeMemoryView: View {
     var body: some View {
         Group {
             if failed && graph == nil {
-                VStack(spacing: 14) {
-                    Text("首页信息暂时无法读取").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt)
-                    Button("重试") { Task { await load() } }.buttonStyle(V3ButtonStyle())
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let graph, loaded, graph.resumeID == nil || CoachGuide.shared.ready {
-                switch HomeStage.pick(graph: graph, mocks: mocks, reportSeen: UserDefaults.standard.bool(forKey: reportSeenKey), guideOn: CoachGuide.shared.enabled) {
-                case .newUser:
-                    NewUserHome(reload: { Task { await load() } }, editResume: { id in HomePaperHandoff.armed = true; editResume(id) })
-                case .firstSteps(let mode):
-                    FirstStepsHome(graph: graph, mode: mode, mockID: mocks?.firstID,
-                                   open: { id in
-                                       if mode == .report { UserDefaults.standard.set(true, forKey: reportSeenKey) }
-                                       if let id { openMock(id, mode == .report) } else { practice(nil) }
-                                   },
-                                   jobs: { navigate(.opportunities) }, changed: { Task { await load() } })
+                V3LoadFailed { Task { await load() } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let graph, loaded, drawn, graph.resumeID == nil || CoachGuide.shared.ready {
+                let stage = HomeStage.pick(graph: graph, mocks: mocks, reportSeen: UserDefaults.standard.bool(forKey: reportSeenKey), guideOn: CoachGuide.shared.enabled)
+                switch stage {
+                case .newUser: SketchStage(size: HomeFigures.stage) { NewUserHome(reload: { Task { await load() } }, editResume: editResume) }
+                case .firstSteps(let mode): SketchStage(size: HomeFigures.stage) { firstSteps(graph, mode) }
                 case .daily: daily(graph)
                 }
             } else {
-                // Web `HomeMemory`：数据到达前首页本身就是一张空白画布（路由骨架同样留白），不画转圈或吉祥物
-                Color.white.frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("正在读取首页…")
+                // 骨架和首页同一张画布，数据到了原地换成真的
+                SketchStage(size: HomeFigures.stage) { V3SkeletonHome() }
+                    .overlay(alignment: .bottom) { V3SlowLoadHint(retry: { Task { await load() } }).padding(.bottom, 24) }
             }
         }
         .background(.white)
+        .task { await HomeArt.warm(); drawn = true }
         .task(id: account) { opened = nil; await load() }
     }
 
-    /// 日常首页一直留在底下：从图谱回来时滚动位置不变。
+    /// 日常首页一直留在底下：从图谱回来时不重放进场。
     private func daily(_ graph: HomeGraph) -> some View {
         Group {
-            if let digest = graph.digest {
-                DigestHomeView(graph: graph, digest: digest, practice: practice, addJob: addJob,
-                               openGraph: { key in withAnimation(.easeOut(duration: 0.2)) { opened = GraphTarget(key: key) } }, talk: talk)
+            if let digest = graph.digest, let board = digest.board {
+                SketchStage(size: HomeFigures.stage) {
+                    DayHome(graph: graph, digest: digest, board: board, practice: practicePlan, prepare: prepare,
+                            openGraph: { key in withAnimation(.easeOut(duration: 0.2)) { opened = GraphTarget(key: key) } }, talk: talk)
+                }
             } else { HomePendingView { practice(nil) } }
         }
         .accessibilityHidden(opened != nil)
@@ -75,6 +75,16 @@ struct HomeMemoryView: View {
                     .transition(.opacity)
             }
         }
+    }
+
+    private func firstSteps(_ graph: HomeGraph, _ mode: HomeStage.FirstSteps) -> some View {
+        // 请用户再练一场时，第一场的状态与这一屏无关
+        FirstStepsHome(graph: graph, mode: mode, mockID: mode == .start || mode == .again ? nil : mocks?.firstID,
+                       open: { id in
+                           if mode == .report { UserDefaults.standard.set(true, forKey: reportSeenKey) }
+                           if let id { openMock(id, mode == .report) } else { practice(nil) }
+                       },
+                       jobs: { navigate(.opportunities) }, changed: { Task { await load() } })
     }
 
     private func load() async {
@@ -89,5 +99,18 @@ struct HomeMemoryView: View {
         if let g { graph = HomeGraph(json: g) } else { failed = true }
         mocks = m.map(HomeMockProgress.init(json:))
         loaded = true
+    }
+}
+
+/// 接口没给首页内容（长期记忆没开、还没读到）时的空状态。
+struct HomePendingView: View {
+    let start: () -> Void
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("图谱里还没有内容").font(V3.serif(26)).foregroundStyle(V3.txt).frame(height: 36)
+            Text("简历里的经历和技术、练过的面试，都会画在这里。").font(V3.sans(14)).foregroundStyle(V3.sub).frame(height: 22)
+            Button("练一场模拟面试", action: start).buttonStyle(HomePillStyle(height: 42, font: 14, leading: 22, trailing: 22)).padding(.top, 12)
+        }
+        .padding(.bottom, 64).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
     }
 }

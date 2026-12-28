@@ -13,14 +13,17 @@ public enum HomeAPI {
     /// 点开那句话：登记已打开，返回开场的一段，随后新对话的第一条消息带上 `nudge_id`。
     public static func openNudge(_ id: String) -> Endpoint<HomeNudge> { .init("POST", "/api/xiaohui/home/nudges/\(id)/open") }
 
+    /// 首页上点开某一摞方块、又点了小绘对它说的那句话：登记成已点开的一句，用法同 `openNudge`。
+    public static func openStack(_ key: String) -> Endpoint<HomeNudge> { .init("POST", "/api/xiaohui/home/stacks/open", body: ["key": .string(key)]) }
+
     /// 助手首屏的问候与三条建议。`wait` 为假立即返回已有的或按规则写的一份（`pending` 为真说明还在写），再带 `wait` 取写好的。
     public static func suggestions(wait: Bool = false) -> Endpoint<AssistantSuggestions> {
         .init("GET", "/api/agent/suggestions", query: ["wait": flag(wait)])
     }
 
     /// 模拟面试首页中间那句话；`topic` 是「接着练」先问的那道题。
-    public static func mockHook(topic: String, hint: String? = nil, wait: Bool = false) -> Endpoint<MockHomeHook> {
-        .init("GET", "/api/mock-interviews/home-hook", query: ["topic": topic, "hint": hint, "wait": flag(wait)])
+    public static func mockHook(topic: String) -> Endpoint<MockHomeHook> {
+        .init("GET", "/api/mock-interviews/home-hook", query: ["topic": topic])
     }
 }
 
@@ -29,6 +32,11 @@ public struct HomeNudge: Decodable, Sendable, Equatable, Identifiable {
     public let topic: String
     public let sentence: String
     public let opening: String
+    /// 说的是首页上点开的哪一摞；这时 `id` 还是空的，进对话后由 `HomeAPI.openStack` 登记
+    public var stack: String?
+
+    /// 首页上点开的那一摞要说的话
+    public init(stack: HomeBoard.Stack) { id = ""; topic = "point.review"; sentence = stack.say.sentence; opening = stack.say.opening; self.stack = stack.key }
 
     /// 对话记录里用户第一条消息上的 `nudge`：只有她说的两段。
     public struct Spoken: Decodable, Sendable, Equatable {
@@ -281,4 +289,6 @@ public struct HomeDigest: Decodable, Sendable, Equatable {
     public let moreJobs: Int
     public let last: Last?
     public let followups: [Followup]
+    /// 首页画面；还没有判过的场次时为空
+    public let board: HomeBoard?
 }

@@ -20,6 +20,12 @@ enum MainWindowSize {
     }
 }
 
+/// 主窗口现在是不是全屏。全屏时没有红绿灯，顶行左边不用再给它们留位置（`TitleRow.start`）。
+@MainActor @Observable final class MainWindowState {
+    static let shared = MainWindowState()
+    fileprivate(set) var fullScreen = false
+}
+
 /// 放在内容背后，拿到所在窗口后装上空工具栏、按 `compact` 调整大小；同一种状态只调一次，之后用户自己拖的大小不再动。
 struct MainWindowFitter: NSViewRepresentable {
     let compact: Bool
@@ -36,10 +42,12 @@ struct MainWindowFitter: NSViewRepresentable {
         private static let frameKey = "workspaceWindowFrame"
         var compact = true
         private var applied: Bool?
+        private let doubleClick = TitleRowDoubleClick()
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             if let window { MainWindowFitter.window = window }
+            doubleClick.attach(to: window)
             installTitleRow()
             schedule()
         }
@@ -49,6 +57,15 @@ struct MainWindowFitter: NSViewRepresentable {
         private func installTitleRow() {
             NotificationCenter.default.removeObserver(self)
             guard let window else { return }
+            addToolbar(to: window)
+            apply(fullScreen: window.styleMask.contains(.fullScreen))
+            for (name, action) in [(NSWindow.willEnterFullScreenNotification, #selector(enterFullScreen)), (NSWindow.willExitFullScreenNotification, #selector(exitFullScreen)),
+                                   (NSWindow.didEnterFullScreenNotification, #selector(settle)), (NSWindow.didExitFullScreenNotification, #selector(settle))] {
+                NotificationCenter.default.addObserver(self, selector: action, name: name, object: window)
+            }
+        }
+
+        private func addToolbar(to window: NSWindow) {
             if window.toolbar == nil {
                 let toolbar = NSToolbar(identifier: "main")
                 toolbar.displayMode = .iconOnly
@@ -57,13 +74,29 @@ struct MainWindowFitter: NSViewRepresentable {
             }
             window.toolbarStyle = .unified
             window.titlebarSeparatorStyle = .none
-            window.toolbar?.isVisible = !window.styleMask.contains(.fullScreen)
-            NotificationCenter.default.addObserver(self, selector: #selector(enterFullScreen), name: NSWindow.willEnterFullScreenNotification, object: window)
-            NotificationCenter.default.addObserver(self, selector: #selector(exitFullScreen), name: NSWindow.willExitFullScreenNotification, object: window)
         }
 
-        @objc private func enterFullScreen() { window?.toolbar?.isVisible = false }
-        @objc private func exitFullScreen() { window?.toolbar?.isVisible = true }
+        @objc private func enterFullScreen() { apply(fullScreen: true) }
+        @objc private func exitFullScreen() { apply(fullScreen: false) }
+        /// 切换动画结束后按窗口的实际状态再摆一次。回到窗口后红绿灯要是没落在顶行中线（标题栏没撑到 52 高），就把工具栏收起再放一次。
+        @objc private func settle() {
+            guard let window else { return }
+            let fullScreen = window.styleMask.contains(.fullScreen)
+            if !fullScreen { addToolbar(to: window) }
+            apply(fullScreen: fullScreen)
+            guard !fullScreen else { return }
+            window.layoutIfNeeded()
+            guard let light = window.standardWindowButton(.closeButton) else { return }
+            let middle = window.frame.height - light.convert(light.bounds, to: nil).midY
+            guard abs(middle - MainWindowSize.titleRow / 2) > 2 else { return }
+            window.toolbar?.isVisible = false
+            window.toolbar?.isVisible = true
+        }
+
+        private func apply(fullScreen: Bool) {
+            window?.toolbar?.isVisible = !fullScreen
+            if MainWindowState.shared.fullScreen != fullScreen { MainWindowState.shared.fullScreen = fullScreen }
+        }
 
         /// 等 SwiftUI 这一轮布局（最小尺寸、系统还原的窗口位置）落定再调。
         func schedule() {

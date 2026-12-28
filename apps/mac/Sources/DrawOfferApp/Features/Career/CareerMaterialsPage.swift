@@ -70,7 +70,7 @@ struct CareerMaterialsPage: View {
                             ForEach(rounds) { station in group(station).id(station.id) }
                         }.padding(.top, 48)
                     }
-                    .padding(.horizontal, max(gutter, 40)).pageTop(40).padding(.bottom, 96)
+                    .padding(.horizontal, gutter).pageTop(40).padding(.bottom, 96)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onAppear {
@@ -110,7 +110,7 @@ struct CareerMaterialsPage: View {
         HStack(spacing: 8) {
             Button(action: back) {
                 HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text(fromLibrary ? "资料库" : "求职进度") }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(fromLibrary ? "返回资料库" : "返回求职进度")
+            }.buttonStyle(.plain).accessibilityLabel(fromLibrary ? "返回资料库" : "返回求职进度").titleRowControl()
             if fromLibrary { Text("/").accessibilityHidden(true); Text("求职进程") }
             Spacer(minLength: 12)
             Menu {
