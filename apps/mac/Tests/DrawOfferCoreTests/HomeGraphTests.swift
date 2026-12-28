@@ -22,7 +22,7 @@ private let memory = """
 @Test func homeGraphParsesNodesAndHomeSubset() throws {
     let graph = HomeGraph(json: try json(memory))
     #expect(graph.resumeID == "r1")
-    #expect(graph.topics == ["示例订单系统"])
+    #expect(graph.topics.map(\.name) == ["示例订单系统"])
     #expect(graph.nodes[2].tone == .hot)
     #expect(graph.nodes[2].label == "持久化")
 }

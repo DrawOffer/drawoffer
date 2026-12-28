@@ -132,7 +132,7 @@ struct CareerBreadcrumb: View {
     let action: () -> Void
     var body: some View {
         HStack(spacing: 8) {
-            Button(back, action: action).buttonStyle(CareerActionStyle(kind: .muted))
+            Button(back, action: action).buttonStyle(CareerActionStyle(kind: .muted)).titleRowControl()
             Text("/").foregroundStyle(CareerPalette.faint)
             Text(current).foregroundStyle(CareerPalette.faint).lineLimit(1)
         }.font(LibraryTypography.sans(12))

@@ -126,7 +126,7 @@ private struct DatasetViewerLoaded: View {
                 DatasetViewerBack(back: back)
                 ForEach(trail) { crumb in
                     Text("/").foregroundStyle(DSV.faint).accessibilityHidden(true)
-                    Button(crumb.label, action: crumb.go).buttonStyle(.plain).foregroundStyle(DSV.crumb).lineLimit(1)
+                    Button(crumb.label, action: crumb.go).buttonStyle(.plain).foregroundStyle(DSV.crumb).lineLimit(1).titleRowControl()
                 }
                 Text("/").foregroundStyle(DSV.faint).padding(.horizontal, 8).accessibilityHidden(true)
                 HStack(spacing: 8) {
@@ -144,9 +144,9 @@ private struct DatasetViewerLoaded: View {
                     Color.clear.frame(width: 0)
                 }
                 if source != nil, let practice {
-                    Button("练这段经历") { practice(record) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 30)).fixedSize()
+                    Button("练这段经历") { practice(record) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 30)).fixedSize().titleRowControl()
                 } else {
-                    Button("下载") { Task { await download() } }.buttonStyle(DSVDownloadStyle()).disabled(!sourceReady || downloading).fixedSize()
+                    Button("下载") { Task { await download() } }.buttonStyle(DSVDownloadStyle()).disabled(!sourceReady || downloading).fixedSize().titleRowControl()
                 }
                 Menu {
                     Button("重命名") { rename(record) }
@@ -159,7 +159,7 @@ private struct DatasetViewerLoaded: View {
                     Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(V3.fnt).frame(width: 24, height: 24).contentShape(Rectangle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("「\(record.displayName)」更多操作")
+                .accessibilityLabel("「\(record.displayName)」更多操作").titleRowControl()
             }.frame(maxWidth: .infinity, alignment: .trailing)
         }
         .titleRowHeader(leading: 48).padding(.trailing, 48).frame(height: 56)
@@ -178,7 +178,7 @@ private struct DatasetViewerLoaded: View {
                 if saveStatus == .error || saveStatus == .conflict {
                     Button(label) {
                         if saveStatus == .conflict { saveStatus = .idle; editorKey = UUID(); fileKey = UUID(); reloadAll() } else { saveRetry = UUID() }
-                    }.buttonStyle(.plain).foregroundStyle(V3.red)
+                    }.buttonStyle(.plain).foregroundStyle(V3.red).titleRowControl()
                 } else { Text(label) }
             }
         }
@@ -308,7 +308,7 @@ private struct DatasetViewerBack: View {
     var body: some View {
         Button(action: back) {
             HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text("资料库") }.lineLimit(1).fixedSize().contentShape(Rectangle())
-        }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(DSV.crumb).accessibilityLabel("返回资料库")
+        }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(DSV.crumb).accessibilityLabel("返回资料库").titleRowControl()
     }
 }
 

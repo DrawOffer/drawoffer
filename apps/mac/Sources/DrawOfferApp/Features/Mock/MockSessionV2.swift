@@ -172,9 +172,9 @@ struct MockClosingStage: View {
                 MockCenterLine(text: abandoned ? "没有生成报告\(voice ? "，录音已删除" : "")。" : "作答\(voice ? "和录音" : "")都保存了，重新评估不另扣积分。", top: 388, size: 15, line: 26, color: MockPalette.sub)
                 MockSessionFoot(goal: nil) {
                     if abandoned {
-                        Button(busy ? "正在准备…" : "用同样设置重新开始") { restart() }.buttonStyle(MockPillStyle()).disabled(busy)
+                        Button(busy ? "正在准备…" : "用同样设置重新开始") { restart() }.buttonStyle(.mock()).disabled(busy)
                     } else {
-                        Button(busy ? "正在重新评估…" : "重新评估") { retry() }.buttonStyle(MockPillStyle()).disabled(busy)
+                        Button(busy ? "正在重新评估…" : "重新评估") { retry() }.buttonStyle(.mock()).disabled(busy)
                     }
                 }
             } else if !MockPrep.hasAnswers(detail) {
@@ -182,7 +182,7 @@ struct MockClosingStage: View {
                 MockSessionHead(detail: detail, back: ("模拟面试", false, home))
                 MockCenterLine(text: "这场没有作答", top: 314, size: 46, line: 64, color: MockPalette.ink, serif: true)
                 MockCenterLine(text: "至少答完一道题，才会有分数和复盘。", top: 388, size: 15, line: 26, color: MockPalette.sub)
-                MockSessionFoot(goal: nil) { Button("回到模拟面试", action: home).buttonStyle(MockPillStyle()) }
+                MockSessionFoot(goal: nil) { Button("回到模拟面试", action: home).buttonStyle(.mock()) }
             } else {
                 let questions = detail["questions"]?.items ?? []
                 let mains = questions.filter { $0.text("kind") == "main" && !MockMap.isIntro(detail, $0) }.count
@@ -195,18 +195,18 @@ struct MockClosingStage: View {
                 MockCenterLine(text: "面试结束，辛苦了", top: 244, size: 46, line: 64, color: MockPalette.ink, serif: true)
                 MockCenterLine(text: firstMock ? "面试官在整理你的第一份报告，约 1 分钟。" : "面试官在把笔记整理成评估报告，约 1 分钟。", top: 318, size: 15, line: 26, color: MockPalette.sub)
                 MockLiveVoiceprint(tone: .rest).mockBand(top: 370)
-                HStack(spacing: 104) {
+                MockClosingStats { k in HStack(spacing: 104 * k) {
                     ForEach(Array([(mains, "主问题"), (follows, "次追问"), (points, "条要点")].enumerated()), id: \.offset) { _, item in
-                        HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            Text(verbatim: "\(item.0)").font(V3.serif(28)).foregroundStyle(MockPalette.ink)
-                            Text(verbatim: item.1).font(V3.sans(13)).foregroundStyle(MockPalette.fnt)
-                        }.frame(width: 200, height: 38)
+                        HStack(alignment: .firstTextBaseline, spacing: 3 * k) {
+                            Text(verbatim: "\(item.0)").font(V3.serif(28 * k)).foregroundStyle(MockPalette.ink)
+                            Text(verbatim: item.1).font(V3.sans(MockSessionLayout.font(13, k))).foregroundStyle(MockPalette.fnt)
+                        }.frame(width: 200 * k, height: 38 * k)
                     }
-                }.mockBand(top: 488)
+                } }.mockBand(top: 484)
                 MockSessionFoot(goal: nil) {
-                    Text(firstMock ? "报告好了会出现在首页。" : "报告好了会出现在模拟面试首页。").font(V3.sans(13)).foregroundStyle(MockPalette.fnt)
+                    Text(firstMock ? "报告好了会出现在首页。" : "报告好了会出现在模拟面试首页。").foregroundStyle(MockPalette.fnt)
                 } right: {
-                    Button("先去忙，好了提醒我") { if firstMock, let router { router.jump(.section(.home)) } else { home() } }.buttonStyle(MockPillStyle())
+                    Button("先去忙，好了提醒我") { if firstMock, let router { router.jump(.section(.home)) } else { home() } }.buttonStyle(.mock())
                 }
             }
         }
@@ -234,6 +234,13 @@ struct MockClosingStage: View {
         busy = true
         Task { do { open(try await command("repeat")["mock_interview"]?.display("id") ?? "") } catch { notice = MockNotice(title: "操作没有完成", message: MockInterviewText.error(error)) }; busy = false }
     }
+}
+
+/// 拿到画面的放大倍数再排里面的内容。
+private struct MockClosingStats<Content: View>: View {
+    @Environment(\.mockLayout) private var layout
+    @ViewBuilder let content: (CGFloat) -> Content
+    var body: some View { content(layout.k) }
 }
 
 // MARK: 文字面试（Figma 09 · 06 文字面试 06.01–06.11；Web `TextSessionV2`）
@@ -286,7 +293,7 @@ struct MockTextSession: View {
                 MockSessionHead(detail: detail, timer: MockSessionText.elapsed(detail, now: timeline.date)) {
                     Button("跳过此题") { dialog = "skip" }.buttonStyle(MockLinkStyle()).disabled(locked)
                     Button("取消本场") { dialog = "abandon" }.buttonStyle(MockLinkStyle()).disabled(busy != nil || phase == .closing)
-                    Button("结束并评估") { dialog = "finish" }.buttonStyle(MockBorderedPillStyle()).disabled(busy != nil || phase == .closing || phase == .sent)
+                    Button("结束并评估") { dialog = "finish" }.buttonStyle(.mock(false)).disabled(busy != nil || phase == .closing || phase == .sent)
                 }
                 if phase == .sent {
                     thinking(shownQuestion)
@@ -298,13 +305,13 @@ struct MockTextSession: View {
                 if writing { writeArea }
                 MockSessionFoot(goal: detail.text("practice_goal")) {
                     if needsReply {
-                        Button(busy == "send" ? "正在生成…" : "重新生成") { regenerate() }.buttonStyle(MockPillStyle(padding: 22)).disabled(busy != nil)
+                        Button(busy == "send" ? "正在生成…" : "重新生成") { regenerate() }.buttonStyle(.mock()).disabled(busy != nil)
                     } else if writing {
                         if !listening {
-                            Text(verbatim: draft.isEmpty ? "Enter 发送，Shift + Enter 换行" : "\(draft.count) 字").font(V3.sans(13)).foregroundStyle(MockPalette.mute).lineLimit(1)
+                            MockFootHint(text: draft.isEmpty ? "Enter 发送，Shift + Enter 换行" : "\(draft.count) 字")
                         }
                         voiceButton
-                        Button("发送", action: send).buttonStyle(MockPillStyle(padding: 22)).padding(.leading, 4)
+                        Button("发送", action: send).buttonStyle(.mock()).padding(.leading, 4)
                             .disabled(locked || listening || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     } else {
                         MockAnswerFeedback(feedback: nil, notes: noted)
@@ -332,7 +339,7 @@ struct MockTextSession: View {
             MockSessionText.quoteSegments(sent, quotes).reduce(Text(verbatim: "")) { result, part in
                 result + (part.marked ? Text(verbatim: part.text).foregroundColor(MockPalette.ink).underline(true, color: MockPalette.blue) : Text(verbatim: part.text).foregroundColor(MockPalette.mute))
             }
-            .font(V3.sans(17)).lineHeight(17, 30).lineLimit(4)
+            .modifier(MockAnswerType()).lineLimit(4)
             .mockBand(top: MockSessionLayout.answerTop, width: .wide, alignment: .topLeading)
         }
     }
@@ -342,13 +349,13 @@ struct MockTextSession: View {
         if listening {
             ScrollView {
                 (Text(verbatim: draft).foregroundColor(MockPalette.ink) + Text(verbatim: voiceInput.partial).foregroundColor(MockPalette.faint))
-                    .font(V3.sans(17)).lineHeight(17, 30).frame(maxWidth: .infinity, alignment: .topLeading)
+                    .modifier(MockAnswerType()).frame(maxWidth: .infinity, alignment: .topLeading)
             }
             .defaultScrollAnchor(.bottom).mockAnswerArea()
         } else {
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $draft)
-                    .font(V3.sans(17)).lineSpacing(30 - 17 * 1.2).scrollContentBackground(.hidden).foregroundStyle(MockPalette.ink).tint(MockPalette.blue)
+                    .modifier(MockAnswerType(editor: true)).scrollContentBackground(.hidden).foregroundStyle(MockPalette.ink).tint(MockPalette.blue)
                     .focused($focused).disabled(locked).accessibilityLabel("你的回答")
                     .onChange(of: draft) { _, value in if value.count > maxAnswer { draft = String(value.prefix(maxAnswer)) } }
                     .onKeyPress(.return, phases: .down) { press in
@@ -356,7 +363,7 @@ struct MockTextSession: View {
                         send(); return .handled
                     }
                 if draft.isEmpty {
-                    Text("写下你的回答").font(V3.sans(17)).foregroundStyle(MockPalette.faint).padding(.leading, 5).allowsHitTesting(false)
+                    Text("写下你的回答").modifier(MockAnswerType()).foregroundStyle(MockPalette.faint).padding(.leading, 5).allowsHitTesting(false)
                 }
             }
             .mockAnswerArea()
@@ -376,10 +383,10 @@ struct MockTextSession: View {
                 Text(verbatim: label)
             }
         }
-        .buttonStyle(MockLinkStyle(color: recording ? MockPalette.blue : nil))
+        .buttonStyle(MockFootLinkStyle(color: recording ? MockPalette.blue : MockPalette.fnt))
         .disabled(!recording && (locked || voiceInput.phase == .finishing || voiceInput.phase == .connecting))
         .accessibilityLabel(recording ? "停止录音" : "语音输入")
-        .onChange(of: voiceInput.phase) { _, value in if case .failed = value { voiceFailed = true } }
+        .onChange(of: voiceInput.phase) { _, value in if value.broken { voiceFailed = true } }
     }
 
     private func stopVoice() {
@@ -470,6 +477,29 @@ struct MockTextSession: View {
     }
 }
 
+/// 写字区的字：17 号，行高 30，跟着画面缩放。
+private struct MockAnswerType: ViewModifier {
+    var editor = false
+    @Environment(\.mockLayout) private var layout
+    func body(content: Content) -> some View {
+        let size = layout.font(17), line = size * 30 / 17
+        if editor { content.font(V3.sans(size)).lineSpacing(line - size * 1.2) } else { content.font(V3.sans(size)).lineHeight(size, line) }
+    }
+}
+
+private struct MockFootHint: View {
+    let text: String
+    @Environment(\.mockLayout) private var layout
+    var body: some View { Text(verbatim: text).font(V3.sans(layout.font(13))).foregroundStyle(MockPalette.mute).lineLimit(1) }
+}
+
+/// 底部一行里的文字按钮：跟着画面缩放。
+struct MockFootLinkStyle: ButtonStyle {
+    var color: Color = MockPalette.fnt
+    @Environment(\.mockLayout) private var layout
+    func makeBody(configuration: Configuration) -> some View { MockLinkStyle(size: layout.font(13), color: color).makeBody(configuration: configuration) }
+}
+
 /// 面试中的三个确认（跳过此题、结束并评估、取消本场）：文字和语音面试共用。
 struct MockSessionDialogs: ViewModifier {
     let detail: JSONValue
@@ -481,22 +511,26 @@ struct MockSessionDialogs: ViewModifier {
     func body(content: Content) -> some View {
         content
             .mockDialog($dialog, "skip") {
-                MockSessionConfirm(title: "跳过这道题？", desc: "跳过的部分记为没答，面试官会换下一个考点；前面已经答的照常评分。", confirm: "跳过此题", cancel: "继续作答",
+                MockConfirmCard(title: "跳过这道题？", desc: "跳过的部分记为没答，面试官会换下一个考点；前面已经答的照常评分。", confirm: "跳过此题", cancel: "继续作答",
                                 busy: busy == "skip", busyLabel: "正在跳过…", onConfirm: skip, onCancel: { dialog = nil })
             }
             .mockDialog($dialog, "finish") {
-                if MockSession.hasAnswered(detail) {
-                    MockSessionConfirm(title: "结束并生成评估？", desc: "已作答的题目会进入评估，后面没问到的题不扣分。", confirm: "结束并评估", cancel: "继续面试",
+                if MockSession.endsWithoutReview(detail) {
+                    let count = detail["question_count"]?.integer ?? 0
+                    MockConfirmCard(title: "现在结束不会生成复盘", desc: "完整模拟面试要问完全部 \(count) 题才生成复盘，现在已答 \(min(detail["answered_main_questions"]?.integer ?? 0, count)) 题。提前结束这场记为未完成，已扣的积分不退回。",
+                                    confirm: "仍然结束", cancel: "继续面试", busy: busy == "finish", busyLabel: "正在结束…", onConfirm: { end("finish") }, onCancel: { dialog = nil })
+                } else if MockSession.hasAnswered(detail) {
+                    MockConfirmCard(title: "结束并生成评估？", desc: "已作答的题目会进入评估，后面没问到的题不扣分。", confirm: "结束并评估", cancel: "继续面试",
                                     busy: busy == "finish", busyLabel: "正在结束…", onConfirm: { end("finish") }, onCancel: { dialog = nil }) {
-                        MockFinishStats(detail: detail, elapsed: MockSessionText.elapsed(detail))
+                        MockFinishStats(detail: detail, elapsed: MockSessionText.elapsed(detail)).padding(.top, 16)
                     }
                 } else {
-                    MockSessionConfirm(title: "结束这场面试？", desc: "你还没有回答任何考点，结束后这场记为已放弃，不生成报告。", confirm: "结束这场", cancel: "继续面试",
+                    MockConfirmCard(title: "结束这场面试？", desc: "你还没有回答任何考点，结束后这场记为已放弃，不生成报告。", confirm: "结束这场", cancel: "继续面试",
                                     busy: busy == "finish", busyLabel: "正在结束…", onConfirm: { end("finish") }, onCancel: { dialog = nil })
                 }
             }
             .mockDialog($dialog, "abandon") {
-                MockSessionConfirm(title: "取消这一场？", desc: "取消后这场不再继续，已作答的内容不会生成评估报告\(voice ? "，录音会删除" : "")。本场积分不退。",
+                MockConfirmCard(title: "取消这一场？", desc: "取消后这场不再继续，已作答的内容不会生成评估报告\(voice ? "，录音会删除" : "")。本场积分不退。",
                                 confirm: "取消本场", cancel: "继续面试", busy: busy == "abandon", busyLabel: "正在取消…", onConfirm: { end("abandon") }, onCancel: { dialog = nil })
             }
     }

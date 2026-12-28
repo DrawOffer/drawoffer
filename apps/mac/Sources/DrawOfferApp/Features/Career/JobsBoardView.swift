@@ -14,8 +14,8 @@ struct JobAction: Identifiable {
     var end: Date? = nil
 }
 
-/// 04.1 岗位看板: page head, four stats, board/list toolbar, stage columns and cards.
-/// Mirrors Web `InterviewCenterPage` (ApplicationsHeader / ApplicationViewControls) and `ApplicationsBoard.tsx`.
+/// 04.1 投递看板：页头四个数、看板 / 列表、排序筛选、拖动推进和各个弹窗（Web `InterviewCenterPage`）。
+/// 列、卡片、列表在 `CareerBoardView`、`CareerBoardList`，工具栏在 `CareerBoardToolbar`。
 struct JobsBoardView: View {
     @Environment(SessionStore.self) private var session
     /// 其他页面（岗位广场）要求打开的求职进程；加载完成后进入详情并清空。
@@ -29,51 +29,23 @@ struct JobsBoardView: View {
     var openJob: Binding<WorkspaceRouter.JobTarget?> = .constant(nil)
     @State private var standaloneJob: WorkspaceRouter.JobTarget?
     @State private var applications: [CareerApplication] = []
-    @State private var sessions: [JSONValue] = []
-    /// `sessions` 按求职进程分好组，列表每行找「最近安排」时不用扫全部场次。
-    @State private var sessionsByApplication: [String: [JSONValue]] = [:]
-    @State private var overview: JSONValue = .null
     @State private var loading = false
     /// 已经读到过哪个账号的看板：之后刷新时保留现有内容，只有首次加载才画骨架（Web `loading && !hasLoadedData`）。
     @State private var loadedAccount: String?
-    /// 本周面试数（`/api/interview-overview`）还在读：只让页头副标题与统计画占位，看板照常显示（Web `metricsPending`）。
-    @State private var metricsPending = false
     @State private var failure: String?
-    @State private var filterOpen = false
-    @State private var stagesOpen = false
-    @State private var query = ""
-    @State private var mode = "board"
-    @State private var earliest = false
-    @State private var grouped = false
-    @State private var hidden = Set<String>()
-    @State private var order: [String] = []
+    @State private var options = CareerBoardOptions()
+    @State private var stages = CareerStageVisibility()
+    @State private var drag = CareerBoardDrag()
     @State private var selected: CareerApplication?
     @State private var action: JobAction?
     @State private var notice: NoticeToastItem?
+    @State private var added: CareerAddedToast.Item?
     @State private var refreshing = UUID()
-    /// 导入岗位成功后，等看板刷新完再打开的新求职进程。
-    @State private var pendingOpen: String?
-    private let categories: [(String, String)] = [("internship", "实习"), ("campus", "校招"), ("full_time", "正式"), ("", "未分类")]
-    private var account: String { if case .signedIn(let user) = session.phase { return user.id }; return "" }
-    private var allColumns: [String] {
-        let available = CareerStage.columns(applications)
-        return order.filter { available.contains($0) } + available.filter { !order.contains($0) }
-    }
-    /// 过滤加排序后的全部卡片。每次重画只在 `body` 里算一次往下传，不要在每张卡片里再取。
-    private var visible: [CareerApplication] {
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        return CareerStage.sorted(applications.filter { item in
-            needle.isEmpty || [item.company, item.title, CareerBoard.projection(item.raw).stageLabel].contains { $0.localizedCaseInsensitiveContains(needle) }
-        }, earliest: earliest)
-    }
-    private var boardCoach: CoachSlot { CoachSlot(id: "board-first", user: session.coachUser) }
-    /// K5（Figma 02A · 61:3082）：加入第一个岗位后第一次打开看板，压暗整页只亮这张卡
-    private func showBoardCoach(_ shown: [CareerApplication]) -> Bool { shown.count == 1 && boardCoach.open && selected == nil && mode == "board" && !loading && failure == nil }
-    private func columnStage(_ column: String) -> String { applications.first { $0.column == column }?.stage ?? (column.hasPrefix("interview:") ? "interview" : column) }
-    private func columnTitle(_ column: String) -> String { column.hasPrefix("interview:") ? String(column.dropFirst(10)) : CareerStage.label(column) }
-    private func completed(_ item: CareerApplication) -> Bool { item.completedSchedule != nil }
-
     @State private var pageGutter: CGFloat = 32
+
+    private var account: String { if case .signedIn(let user) = session.phase { return user.id }; return "" }
+    private var firstLoad: Bool { loading && loadedAccount != account }
+    private var boardCoach: CoachSlot { CoachSlot(id: "board-first", user: session.coachUser) }
 
     var body: some View {
         Group {
@@ -88,389 +60,107 @@ struct JobsBoardView: View {
                         label: kind == "stage" ? Self.roundLabel((app.raw["current_round_no"]?.integer ?? 0) + 1) : app.stageLabel,
                         round: kind == "schedule-current" ? app.raw["current_round_no"]?.integer : nil)
                 }, initialMaterials: materialsTarget).id(refreshing.uuidString + (materialsTarget ?? ""))
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    // 01 · 岗位看板页头：CAREER · 本周，衬线标题，一行进度；右侧白色「已有面试安排」+ 唯一黑按钮「导入岗位」
-                    V3PageHead(eyebrow: ["CAREER", "本周"], title: "岗位看板", subtitle: subtitle, subtitleHeight: 20,
-                               subtitleLoading: statsPending ? 260 : nil) {
-                        Button { open("arranged") } label: {
-                            HStack(spacing: 6) { Image(systemName: "calendar").font(.system(size: 11)); Text("已有面试安排") }
-                        }.buttonStyle(V3ButtonStyle(kind: .ghost)).help("本周 " + weekLabel)
-                        Button("导入岗位") { open("import") }.buttonStyle(V3ButtonStyle(kind: .dark, width: 100))
-                    }
-                    statistics.padding(.top, 29)
-                    if loading && loadedAccount != account {
-                        // Web 10.3：首次加载时页头与统计保留、工具栏照常显示，下方画看板骨架（SkeletonBoard）
-                        controls.padding(.top, 20).padding(.bottom, 18)
-                        V3SkeletonBoard()
-                    } else if let failure {
-                        VStack(spacing: 16) {
-                            Text(failure).font(V3.sans(13)).foregroundStyle(V3.red)
-                            Button("重试") { refreshing = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        // Web：没有任何求职进程时不显示看板 / 列表与排序筛选
-                        if !applications.isEmpty { controls.padding(.top, 20).padding(.bottom, 18) }
-                        let shown = visible
-                        if shown.isEmpty { empty }
-                        else if mode == "list" { list(shown) }
-                        else { boardArea(shown) }
-                    }
-                }
-                .padding(.top, 52).padding(.bottom, 20)
-                // Web `.v3-page` 容器宽度分档（与 V3Page 相同的左右留白）；看板要撑满高度，所以不套 V3Page 的滚动
-                .padding(.horizontal, max(0, pageGutter))
-                .background { GeometryReader { geometry in Color.clear.onAppear { pageGutter = V3Page<EmptyView>.gutter(card: geometry.size.width) }
-                    .onChange(of: geometry.size.width) { _, width in pageGutter = V3Page<EmptyView>.gutter(card: width) } } }
-            }
+            } else { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .top) { if selected == nil { NoticeToast(item: $notice).padding(.top, 20) } }
-        .task(id: account + refreshing.uuidString + (openApplication.wrappedValue ?? "") + (openJob.wrappedValue?.id ?? "")) { await load() }
-        .coachMarkHost()
-        .centeredSheet(item: $action) { item in
-            if let app = item.application, ["stage", "advance", "advance-offer"].contains(item.kind) {
-                // 11 · 推进流程：从详情打开时按进度预选，从看板拖动 / 推进时带上目标列
-                let preset = item.kind == "stage"
-                CareerAdvanceSheet(application: app.raw, api: session.api,
-                                   initialKind: item.kind == "advance-offer" ? .offer : preset ? Self.advanceKind(item.stage) : nil,
-                                   initialWrittenType: ["written_test", "assessment", "ai_interview"].contains(item.stage) ? item.stage : "written_test",
-                                   initialInterviewLabel: preset && item.stage == "interview" ? item.label : preset && item.stage == "hr" ? "HR 面" : "",
-                                   close: { action = nil },
-                                   completed: { message in action = nil; refreshing = UUID(); if let message { notice = .partial(message) } })
-            } else if let app = item.application, item.kind == "apply" {
-                // 08.10 · 记录投递：从看板拖到测评 / 笔试 / 面试列时预选那一步
-                CareerRecordAppliedSheet(application: app.raw, api: session.api, initialStage: item.stage, initialLabel: item.label,
-                                         close: { action = nil },
-                                         completed: { message in action = nil; refreshing = UUID(); if let message { notice = .partial(message) } })
-            } else if item.kind == "import" {
-                // 03A · 导入岗位：固定 640×600，创建后刷新看板并打开新求职进程
-                CareerJobImportSheet(api: session.api, close: { action = nil },
-                                     installPlugin: { action = JobAction(kind: "plugin", application: nil) },
-                                     created: { id in action = nil; pendingOpen = id; refreshing = UUID() })
-            } else if item.kind == "plugin" {
-                CareerPluginSheet(api: session.api, close: { action = nil })
-            } else {
-                CareerForm(action: item, applications: applications, api: session.api, completed: { action = nil; refreshing = UUID() }, close: { action = nil })
-                    .modalFrame(width: 880, height: 780)
+        .overlay(alignment: .bottom) {
+            if selected == nil && standaloneJob == nil {
+                CareerAddedToast(item: $added, open: { id in selected = applications.first { $0.id == id } }).padding(.bottom, 28).padding(.horizontal, 24)
             }
         }
+        .task(id: account + refreshing.uuidString + (openApplication.wrappedValue ?? "") + (openJob.wrappedValue?.id ?? "")) { await load() }
+        .task(id: account) { await loadStages() }
+        .coachMarkHost()
+        .centeredSheet(item: $action) { sheet($0) }
+        // 从拖动打开的表单关掉后，收起目标列里的占位
+        .onChange(of: action == nil) { _, closed in if closed { drag.pending = nil } }
         .onChange(of: openImport.wrappedValue, initial: true) { _, open in
             guard open else { return }
             openImport.wrappedValue = false
             action = JobAction(kind: "import", application: nil)
         }
         .onChange(of: account) { _, _ in
-            applications = []; sessions = []; sessionsByApplication = [:]; overview = .null; loadedAccount = nil; query = ""; hidden = []; order = []; action = nil; selected = nil; notice = nil
+            applications = []; loadedAccount = nil; options = CareerBoardOptions(); stages = CareerStageVisibility()
+            action = nil; selected = nil; notice = nil; added = nil
         }
     }
 
-    // MARK: Head and statistics
+    // MARK: 页面
 
-    private var weekStart: Date {
-        var calendar = Beijing.calendar; calendar.firstWeekday = 2
-        return calendar.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
-    }
-    private var weekLabel: String {
-        let start = weekStart
-        return Beijing.text(start, "MM-dd") + " 至 " + Beijing.text(Beijing.calendar.date(byAdding: .day, value: 6, to: start) ?? start, "MM-dd")
-    }
-    private var activeCount: Int { applications.filter { $0.raw.text("status") == "active" && $0.raw.text("lifecycle_status") != "terminated" }.count }
-    private var weeklyInterviews: Int {
-        if let value = overview["metrics"]?["weekly_interviews"], value != .null { return value.integer }
-        let end = Beijing.calendar.date(byAdding: .day, value: 7, to: weekStart) ?? weekStart
-        return sessions.filter { $0.text("status") != "cancelled" && (CareerApplication.date($0.text("start_at")).map { $0 >= weekStart && $0 < end } ?? false) }.count
-    }
-    private var pendingOffers: Int { applications.filter { $0.raw.text("current_stage_type") == "offer" && $0.raw.text("offer_status") == "received" && $0.raw.text("status") == "active" }.count }
-    /// Web `statsPending`：数据还在读时，副标题与四项统计画占位。
-    private var statsPending: Bool { !account.isEmpty && (loading || metricsPending) }
-    /// Web `ApplicationsHeader`：「N 场面试」，有待回复的 Offer 再接「 · N 个 Offer 待回复」。
-    private var subtitle: String {
-        guard !account.isEmpty else { return "登录后查看你的求职进程" }
-        return "\(weeklyInterviews) 场面试" + (pendingOffers > 0 ? " · \(pendingOffers) 个 Offer 待回复" : "")
-    }
-    private var statistics: some View {
-        // Web `summarizeApplicationFunnel`：已投递为基数；进过面试 / HR / Offer 阶段算进面，到了 Offer 算拿到 Offer
-        let applied = applications.filter { $0.raw.text("phase") != "pending" }
-        let reached = applied.filter { $0.raw["reached_interview"] == .bool(true) || ["interview", "hr", "offer"].contains($0.raw.text("current_stage_type")) }.count
-        let offered = applied.filter { $0.raw.text("current_stage_type") == "offer" }.count
-        let ready = !account.isEmpty && !loading
-        let percent = { (part: Int, whole: Int) in "\(Int((Double(part) / Double(whole) * 100).rounded()))%" }
-        let values: [(String, String, (String, String)?)] = [
-            ("投递总数", ready ? "\(applied.count)" : "—", nil),
-            ("进行中", ready ? "\(activeCount)" : "—", nil),
-            ("进入面试", ready ? "\(reached)" : "—", ready && !applied.isEmpty ? ("进面率", percent(reached, applied.count)) : nil),
-            ("Offer", ready ? "\(offered)" : "—", ready && reached > 0 ? ("面试通过率", percent(offered, reached)) : nil),
-        ]
-        return HStack(spacing: 0) {
-            ForEach(Array(values.enumerated()), id: \.offset) { index, item in
-                // 02.1 提案 E：22 号数字，比率 10.5 号跟在数量旁（间距 8）；标签 11 号；分隔线 40 高、从数字顶部下移 4.5
-                Group {
-                    if statsPending {
-                        // Web：数字与标签一起换成 40×22 + 64×11 两条占位
-                        VStack(alignment: .leading, spacing: 8) { V3Skeleton(width: 40, height: 22, radius: 5); V3Skeleton(width: 64, height: 11) }
-                    } else {
-                        VStack(alignment: .leading, spacing: 5.5) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(item.1).font(V3.number(22)).foregroundStyle(V3.txt)
-                                if let rate = item.2 {
-                                    (Text(rate.0 + " ").foregroundStyle(V3.fnt) + Text(rate.1).font(V3.number(10.5, weight: .semibold)).foregroundStyle(V3.txt))
-                                        .font(V3.sans(10.5, weight: .medium))
-                                }
-                            }.frame(height: 27)
-                            Text(item.0).font(V3.sans(11)).foregroundStyle(V3.fnt)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .topLeading).padding(.leading, index == 0 ? 0 : 20)
-                .overlay(alignment: .topLeading) { if index > 0 { Rectangle().fill(V3.line).frame(width: 1, height: 40).padding(.top, 4.5) } }
+    /// 过滤、排序、分列都在这里算一次往下传。
+    private var page: some View {
+        let sorted = CareerBoard.sorted(applications, by: options.sort)
+        let columns = CareerBoard.arranged(CareerBoard.columns(sorted), order: options.order)
+        let shown = sorted.filter { CareerBoard.matches($0, status: options.status) && CareerBoard.matches($0, query: options.needle) }
+        let empty = applications.isEmpty && !firstLoad
+        return VStack(alignment: .leading, spacing: 0) {
+            V3PageHead(title: "投递看板") {
+                if !empty { CareerFunnelStats(applications: applications, loading: firstLoad) }
+                else if !account.isEmpty { CareerImportButton { open("import") } }
             }
+            if !empty {
+                CareerBoardToolbar(options: $options, applications: applications, columns: columns, hidden: stages.hidden, hiddenReady: stages.ready,
+                                   toggleColumn: { id in Task { await toggleStage(id) } }, importJob: { open("import") })
+                    .padding(.top, V3PageMetrics.bar).padding(.bottom, 10)
+            }
+            content(shown, columns: columns)
         }
-        .frame(height: 66, alignment: .top)
-        .overlay(alignment: .bottom) { Rectangle().fill(V3.line).frame(height: 1) }
-        .accessibilityElement(children: .contain).accessibilityLabel("投递看板统计")
+        .padding(.top, V3PageMetrics.top).padding(.bottom, options.mode == .board ? 24 : 0)
+        // 左右留白与 V3Page 相同；看板要撑满高度，所以不套 V3Page 的滚动
+        .padding(.horizontal, max(0, pageGutter))
+        .onGeometryChange(for: CGFloat.self, of: { V3Page<EmptyView>.gutter(card: $0.size.width) }) { pageGutter = $0 }
     }
 
-    // MARK: Toolbar
-
-    private var controls: some View {
-        HStack(spacing: 16) {
-            V3Segmented(options: [("board", "看板"), ("list", "列表")], selection: $mode, segmentWidth: 48).accessibilityLabel("显示方式")
-            Spacer()
-            HStack(spacing: 30) {
-                V3SearchField(text: $query, placeholder: "搜索公司、岗位…", width: 180, height: 30)
-                Menu {
-                    Button { earliest = false } label: { if !earliest { Label("最近排期", systemImage: "checkmark") } else { Text("最近排期") } }
-                    Button { earliest = true } label: { if earliest { Label("最先添加", systemImage: "checkmark") } else { Text("最先添加") } }
-                    Divider()
-                    Button("刷新岗位") { refreshing = UUID() }
-                } label: { toolbarLink("排序", icon: "list.bullet") }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                Button { filterOpen.toggle() } label: { toolbarLink(hidden.isEmpty && !grouped ? "筛选" : "筛选 · 已启用", icon: "line.3.horizontal.decrease") }
-                    .buttonStyle(.plain).accessibilityLabel("视图设置")
-                    .popover(isPresented: $filterOpen, arrowEdge: .bottom) { filterPanel }
-            }.padding(.trailing, 16)
-        }.frame(height: 30)
-    }
-    private func toolbarLink(_ title: String, icon: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 10)).foregroundStyle(V3.fnt)
-            Text(title).font(V3.sans(12)).foregroundStyle(V3.sub)
-        }.frame(height: 28).contentShape(Rectangle())
-    }
-    private var filterPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            filterField("分组") {
-                Picker("", selection: $grouped) { Text("不分组").tag(false); Text("求职分类").tag(true) }.labelsHidden().controlSize(.small)
-            }
-            filterField("排序") {
-                Picker("", selection: $earliest) { Text("最近排期").tag(false); Text("最先添加").tag(true) }.labelsHidden().controlSize(.small)
-            }
-            if mode == "board" {
-                Rectangle().fill(V3.line).frame(height: 1).padding(.vertical, 4)
-                Button { stagesOpen.toggle() } label: {
-                    HStack { Text("展示阶段").font(V3.sans(12.5)).foregroundStyle(V3.txt); Spacer(); Image(systemName: stagesOpen ? "chevron.up" : "chevron.down").font(.system(size: 10)).foregroundStyle(V3.fnt) }
-                        .padding(.horizontal, 10).frame(height: 34).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                if stagesOpen {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(allColumns, id: \.self) { column in
-                                Toggle(isOn: Binding(get: { !hidden.contains(column) }, set: { if $0 { hidden.remove(column) } else { hidden.insert(column) } })) {
-                                    Text(columnTitle(column)).font(V3.sans(12.5)).foregroundStyle(V3.txt).frame(maxWidth: .infinity, alignment: .leading)
-                                }.toggleStyle(.checkbox).padding(.horizontal, 10).frame(height: 34)
-                            }
-                        }
-                    }.frame(maxHeight: 260)
-                }
-            }
-        }.padding(6).frame(width: 240)
-    }
-    private func filterField<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(spacing: 8) { Text(title).font(V3.sans(12)).foregroundStyle(V3.sub).frame(width: 44, alignment: .leading); content() }
-            .padding(.horizontal, 6).padding(.vertical, 4)
+    @ViewBuilder private func content(_ shown: [CareerApplication], columns: [CareerBoardColumn]) -> some View {
+        let logo = CareerLogoSource(api: session.api, refresh: refreshing.uuidString)
+        if firstLoad { V3SkeletonBoard() }
+        else if let failure {
+            VStack(spacing: 16) {
+                Text(failure).font(V3.sans(13)).foregroundStyle(V3.red)
+                Button("重试") { refreshing = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost))
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if shown.isEmpty {
+            CareerBoardBlank(query: options.needle, toolbar: !applications.isEmpty, installPlugin: { open("plugin") }, createFirst: { open("arranged") })
+        } else if options.mode == .list {
+            CareerBoardList(shown: shown, options: $options, logo: logo, act: act)
+        } else {
+            // K5（Figma 02A · 61:3082）：加入第一个岗位后第一次打开看板，压暗整页只亮这张卡
+            let coached = shown.count == 1 && boardCoach.open && !loading ? shown.first : nil
+            CareerBoardView(shown: shown, columns: columns, hidden: stages.hidden, options: $options, drag: drag,
+                            coach: coached.map { CareerBoardCoach(card: $0.id, dismiss: boardCoach.dismiss) }, logo: logo,
+                            actions: CareerBoardActions(card: act, drop: { drop($0, on: $1, columns: columns) },
+                                                        hide: stages.ready ? { id in Task { await toggleStage(id) } } : nil, importJob: { open("import") }))
+        }
     }
 
-    // MARK: Board
+    // MARK: 操作
 
-    private func boardArea(_ shown: [CareerApplication]) -> some View {
-        let coached = showBoardCoach(shown) ? shown.first?.id : nil
-        return GeometryReader { viewport in
-            let width = min(280, max(164, (viewport.size.width - 40) / 5))
-            ScrollView(grouped ? [.horizontal, .vertical] : .horizontal) {
-                if grouped {
-                    VStack(alignment: .leading, spacing: 24) {
-                        ForEach(categories.indices, id: \.self) { index in
-                            let key = categories[index].0, label = categories[index].1
-                            let items = shown.filter { $0.category == key || (key.isEmpty && !["internship", "campus", "full_time"].contains($0.category)) }
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 8) { Text(label).font(V3.sans(12, weight: .medium)); Text("\(items.count)").font(V3.sans(11)).foregroundStyle(V3.fnt) }
-                                board(items, width: width, height: nil, coached: coached)
-                            }
-                        }
-                    }.padding(.bottom, 24)
-                } else {
-                    board(shown, width: width, height: max(320, viewport.size.height - 4), coached: coached)
-                }
-            }.scrollIndicators(.automatic)
+    private func open(_ kind: String) { action = JobAction(kind: kind, application: nil) }
+
+    private func act(_ kind: CareerBoardActions.Card, _ item: CareerApplication) {
+        switch kind {
+        case .open: selected = item
+        case .category: action = JobAction(kind: "category", application: item)
+        case .terminate: action = JobAction(kind: "terminate", application: item)
+        case .delete: action = JobAction(kind: "delete", application: item)
+        // 待投递的先记录投递；其余打开推进弹窗，由用户自己选进展
+        case .advance:
+            action = CareerBoard.projection(item.raw).column == "pending" ? JobAction(kind: "apply", application: item, stage: "screening", label: "筛选中")
+                : JobAction(kind: "advance", application: item)
         }
     }
-    private func board(_ items: [CareerApplication], width: CGFloat, height: CGFloat?, coached: String?) -> some View {
-        let byColumn = Dictionary(grouping: items, by: \.column)
-        return HStack(alignment: .top, spacing: 10) {
-            ForEach(allColumns.filter { !hidden.contains($0) }, id: \.self) { column in
-                let matches = byColumn[column] ?? []
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 7) {
-                        Circle().fill(columnTone(column)).frame(width: 7, height: 7)
-                        Text(columnTitle(column)).font(V3.sans(12, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1)
-                        Text("\(matches.count)").font(V3.number(11, weight: .medium)).foregroundStyle(V3.fnt).padding(.leading, 1)
-                    }
-                    .padding(.horizontal, 6).frame(height: 40).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    .help("拖动调整栏目位置")
-                    .draggable("column:" + column)
-                    .contextMenu { Button("向左移动") { moveColumn(column, -1) }; Button("向右移动") { moveColumn(column, 1) } }
-                    ScrollView(.vertical) {
-                        // 卡片带菜单和拖拽，新建一张约 4 毫秒：不多的列一次铺好，滚动时不再新建；很长的列才只画看得见的。
-                        // 分组时整列铺开，高度要按全部卡片算，不能懒加载
-                        if height == nil || matches.count <= 20 { VStack(spacing: 8) { cards(matches, coached: coached) } }
-                        else { LazyVStack(spacing: 8) { cards(matches, coached: coached) } }
-                    }.scrollIndicators(.hidden).scrollDisabled(height == nil)
-                }
-                .padding(.horizontal, 6).padding(.bottom, 6)
-                .frame(width: width, alignment: .topLeading)
-                .frame(minHeight: height == nil ? 160 : nil, maxHeight: height, alignment: .topLeading)
-                .frame(height: height, alignment: .topLeading)
-                .background(V3.column, in: RoundedRectangle(cornerRadius: 10))
-                .dropDestination(for: String.self) { values, _ in drop(values.first ?? "", on: column) }
-            }
+
+    private func drop(_ item: CareerApplication, on column: CareerBoardColumn, columns: [CareerBoardColumn]) -> Bool {
+        switch CareerBoard.drop(item, on: column, columns: columns) {
+        case .blocked(let reason): notice = .failed("无法更新求职阶段", reason); return false
+        case .terminate: action = JobAction(kind: "terminate", application: item)
+        case .apply(let stage, let label): action = JobAction(kind: "apply", application: item, stage: stage, label: label)
+        case .advance(let stage, let label): action = JobAction(kind: "stage", application: item, stage: stage, label: label)
         }
-    }
-    @ViewBuilder private func cards(_ matches: [CareerApplication], coached: String?) -> some View {
-        if matches.isEmpty { Text("暂无进程").font(V3.sans(11)).foregroundStyle(V3.fnt2).frame(maxWidth: .infinity, alignment: .center).padding(.top, 12).padding(.horizontal, 2) }
-        ForEach(matches) { item in
-            HoverRegion { hovering in card(item, hovering: hovering) }
-                .coachTarget(item.id == coached, label: "投递看板引导",
-                             message: "加入的岗位都在这儿。投出去后把它拖到「筛选中」，\n笔试、面试的时间也记在这张卡上。",
-                             actions: [CoachAction(label: "知道了")], padding: 6, corner: 10) { boardCoach.dismiss() }
-                .draggable(item.movable ? "job:" + item.id : "locked:" + item.id)
-        }
-    }
-    private func drop(_ value: String, on column: String) -> Bool {
-        if value.hasPrefix("column:") {
-            let source = String(value.dropFirst(7)); var columns = allColumns
-            guard source != column, let from = columns.firstIndex(of: source), let to = columns.firstIndex(of: column) else { return false }
-            columns.remove(at: from); columns.insert(source, at: to); order = columns; return true
-        }
-        let id = value.hasPrefix("job:") ? String(value.dropFirst(4)) : value.hasPrefix("locked:") ? String(value.dropFirst(7)) : ""
-        guard let item = applications.first(where: { $0.id == id }), item.column != column else { return false }
-        if let reason = dropBlockReason(item, column: column) { notice = .attention(reason); return false }
-        let target = columnStage(column)
-        if column == "ended" { action = JobAction(kind: "terminate", application: item); return true }
-        action = JobAction(kind: item.stage == "pending" ? "apply" : "stage", application: item, stage: target,
-            label: target == "interview" ? (applications.contains { $0.column == column } ? columnTitle(column) : "一面") : CareerStage.label(target),
-            round: applications.first { $0.column == column }?.raw["current_round_no"]?.integer)
         return true
     }
-    /// `validateApplicationDrop` copy for rejected moves.
-    private func dropBlockReason(_ item: CareerApplication, column: String) -> String? {
-        if item.ended { return "该求职流程已经结束，不能拖入其他状态栏。" }
-        if item.stage == "offer" && column != "ended" { return "该求职流程已经进入 Offer 阶段，只能拖到「已结束」。" }
-        if item.stage == "pending" && column == "pending" { return "该记录已经位于待投递。" }
-        if CareerStage.canAdvance(item, to: column, stage: columnStage(column)) { return nil }
-        if column.hasPrefix("interview:") && item.column.hasPrefix("interview:") { return "不能拖回当前或更早的面试阶段。" }
-        if ["assessment", "written_test"].contains(column) { return "当前已经在\(columnTitle(item.column))，不能退回\(columnTitle(column))。" }
-        return "只能拖动到后续的测评、笔试、面试或 Offer 阶段。"
-    }
-    private func moveColumn(_ column: String, _ direction: Int) {
-        var columns = allColumns
-        guard let index = columns.firstIndex(of: column), columns.indices.contains(index + direction) else { return }
-        columns.swapAt(index, index + direction); order = columns
-    }
-    private func columnTone(_ key: String) -> Color {
-        if key.hasPrefix("interview") || key == "ai_interview" { return V3.blue }
-        if ["assessment", "written_test"].contains(key) { return V3.orange }
-        return key == "offer" ? V3.green : V3.fnt
-    }
-    private func toneColor(_ tone: CareerTone) -> Color {
-        switch tone {
-        case .blue: return V3.blue
-        case .orange: return V3.orange
-        case .green: return V3.green
-        case .red: return V3.red
-        case .gray, .dark: return V3.fnt
-        }
-    }
-    private func card(_ item: CareerApplication, hovering: Bool) -> some View {
-        let done = completed(item)
-        let status = CareerBoard.cardStatus(item.raw, completed: done)
-        let tone = CareerBoard.tone(item.raw, completed: done)
-        let today = done ? nil : CareerBoard.today(item.raw)
-        let time = done ? nil : CareerBoard.cardTime(item.raw)
-        return ZStack(alignment: .topLeading) {
-            Text(item.company + " · " + item.title).font(V3.sans(12, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1)
-                .padding(.trailing, 22).frame(height: 14).help(item.company + " · " + item.title)
-            if !item.category.isEmpty, let label = categories.first(where: { $0.0 == item.category })?.1 {
-                V3Chip(label: label, height: 20, size: 10).offset(y: 25)
-            }
-            HStack(spacing: 6) {
-                if let today {
-                    // `.progress-card-today`：22 高胶囊、蓝色（测评 / 笔试的作答窗口为橙色）浅底与 20% 描边、12 号时钟、11px 数字
-                    let window = ["assessment", "written_test"].contains(CareerBoard.stableType(item.raw))
-                    let accent = window ? V3.orange : V3.blue
-                    HStack(spacing: 5) {
-                        Image(systemName: "clock").font(.system(size: 10, weight: .medium))
-                        Text(today).font(V3.number(11, weight: .medium))
-                    }.foregroundStyle(accent.mix(with: V3.txt, by: 0.35)).padding(.horizontal, 8).frame(height: 22)
-                        .background(window ? V3.orangeSoft : V3.blueSoft, in: Capsule()).overlay(Capsule().stroke(accent.opacity(0.2)))
-                        .accessibilityLabel(status)
-                } else {
-                    Circle().fill(toneColor(tone)).frame(width: 5, height: 5)
-                    Text(status).font(V3.sans(10.5)).foregroundStyle(tone == .red ? V3.red : V3.fnt).lineLimit(1)
-                }
-                Spacer(minLength: 26)
-            }.frame(height: 20).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, -3.5).help(time ?? "")
-        }
-        .padding(11).frame(maxWidth: .infinity, alignment: .topLeading).frame(height: 88)
-        .overlay(alignment: .bottomTrailing) { CompanyLogo(item: item, api: session.api, account: account, refresh: refreshing).padding(.trailing, 11).padding(.bottom, 7) }
-        .overlay(alignment: .topTrailing) {
-            Menu { cardMenu(item) } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(V3.fnt)
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .opacity(hovering ? 1 : 0).padding(6)
-            .accessibilityLabel("更多求职操作 \(item.company) \(item.title)")
-        }
-        .background(.white, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(hovering ? V3.sk2 : Color(hex: 0xEBEBE7)))
-        .shadow(color: .black.opacity(hovering ? 0.06 : 0.04), radius: hovering ? 4 : 1, y: hovering ? 2 : 1)
-        .contentShape(RoundedRectangle(cornerRadius: 8))
-        .onTapGesture { selected = item }
-        .contextMenu { cardMenu(item) }
-        .accessibilityElement(children: .combine).accessibilityLabel("\(item.company) \(item.title)，\(status)").accessibilityAddTraits(.isButton)
-        .accessibilityAction { selected = item }
-    }
-    @ViewBuilder private func cardMenu(_ item: CareerApplication) -> some View {
-        Button { selected = item } label: { Label("查看详情", systemImage: "eye") }
-        if item.column != "ended" && !item.ended {
-            Button("修改分类") { action = JobAction(kind: "category", application: item) }
-            Button { advance(item) } label: { Label("推进流程", systemImage: "arrow.right") }.disabled(!item.movable)
-            if item.raw.text("offer_status") == "none" || item.raw.text("offer_status").isEmpty {
-                Button(role: .destructive) { action = JobAction(kind: "terminate", application: item) } label: { Label("终止求职", systemImage: "nosign") }
-            }
-        } else if item.column == "ended" {
-            Button(role: .destructive) { action = JobAction(kind: "delete", application: item) } label: { Label("删除岗位", systemImage: "trash") }
-        }
-    }
-    /// `applicationAdvanceAction`: open the stage dialog with the next step in the flow selected.
-    private func advance(_ item: CareerApplication) {
-        if item.stage == "pending" { action = JobAction(kind: "apply", application: item, stage: "screening", label: "筛选中"); return }
-        guard let next = CareerBoard.advanceStage(item) else { return }
-        let round = (item.raw["current_round_no"]?.integer ?? 0) + 1
-        action = JobAction(kind: "stage", application: item, stage: next.stage, label: next.label.isEmpty ? Self.roundLabel(round) : next.label)
-    }
-    /// `interviewRoundLabel`.
+
     /// 看板目标列对应的推进进展。
     static func advanceKind(_ stage: String) -> CareerAdvanceSheet.Kind? {
         switch stage {
@@ -483,112 +173,48 @@ struct JobsBoardView: View {
     }
     static func roundLabel(_ round: Int) -> String { round <= 1 ? "一面" : round == 2 ? "二面" : "第 \(round) 轮" }
 
-    // MARK: List
+    // MARK: 弹窗
 
-    private func list(_ shown: [CareerApplication]) -> some View {
-        GeometryReader { geometry in list(shown, width: geometry.size.width) }
-    }
-    private func list(_ shown: [CareerApplication], width: CGFloat) -> some View {
-        ScrollView(.vertical) {
-            VStack(alignment: .leading, spacing: 18) {
-                if grouped {
-                    ForEach(categories.indices, id: \.self) { index in
-                            let key = categories[index].0, label = categories[index].1
-                        let items = shown.filter { $0.category == key || (key.isEmpty && !["internship", "campus", "full_time"].contains($0.category)) }
-                        if !items.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 10) { Text(label).font(V3.sans(12, weight: .medium)); Text("\(items.count)").font(V3.sans(12)).foregroundStyle(V3.fnt) }
-                                table(items, showCategory: false, width: width)
-                            }
-                        }
-                    }
-                } else { table(shown, showCategory: true, width: width) }
-            }.padding(.bottom, 24)
-        }
-    }
-    private func table(_ items: [CareerApplication], showCategory: Bool, width: CGFloat) -> some View {
-        let widths = CareerListColumns.widths(total: width, showCategory: showCategory)
-        return LazyVStack(spacing: 0) {
-            row(header: true, showCategory: showCategory, widths: widths, cells: ["公司 / 岗位", "求职分类", "当前进度", "最近安排", "投递日期", "更新时间"].map { AnyView(Text($0)) })
-            ForEach(items) { item in
-                let done = completed(item)
-                let label = CareerBoard.progressLabel(item.raw, completed: done)
-                let next = nextSession(item)
-                Button { selected = item } label: {
-                    row(header: false, showCategory: showCategory, widths: widths, cells: [
-                        AnyView(HStack(spacing: 6) { Text(item.company).foregroundStyle(V3.txt).fontWeight(.medium); Text("·").foregroundStyle(V3.fnt); Text(item.title).foregroundStyle(V3.txt).fontWeight(.medium) }.lineLimit(1)),
-                        AnyView(V3Chip(label: item.categoryLabel, height: 20, size: 10)),
-                        AnyView(Text(label).fontWeight(.medium).foregroundStyle(listTone(CareerBoard.tone(item.raw, completed: done))).lineLimit(1)),
-                        AnyView(Text(next.map { CareerBoard.sessionRange($0) + " · " + $0.text("stage_label") } ?? "暂无安排").lineLimit(1)),
-                        AnyView(Text(CareerBoard.relativeDay(item.raw.text("applied_at")) ?? "未投递")),
-                        AnyView(Text(CareerBoard.relativeDay(item.raw.text("updated_at")) ?? "—").font(V3.sans(11)).foregroundStyle(V3.fnt)),
-                    ])
-                }.buttonStyle(CareerRowStyle())
-            }
-        }
-    }
-    /// `.career-application-table`：列宽见 `CareerListColumns`；单元格左右 12，首列不留左边距。
-    private func row(header: Bool, showCategory: Bool, widths: [CGFloat], cells: [AnyView]) -> some View {
-        let shown = cells.enumerated().filter { $0.offset != 1 || showCategory }.map(\.element)
-        return HStack(spacing: 0) {
-            ForEach(Array(zip(shown, widths).enumerated()), id: \.offset) { index, cell in
-                cell.0.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, index == 0 ? 0 : 12).padding(.trailing, 12)
-                    .frame(width: max(0, cell.1))
-            }
-        }
-        .font(V3.sans(header ? 11 : 12)).foregroundStyle(header ? V3.fnt : V3.sub)
-        .frame(height: header ? 36 : 56)
-        .overlay(alignment: .bottom) { Rectangle().fill(V3.line).frame(height: 1) }
-    }
-    private func listTone(_ tone: CareerTone) -> Color {
-        switch tone {
-        case .blue: return V3.blue
-        case .orange: return V3.orange
-        case .green: return V3.green
-        case .red: return V3.red
-        case .gray, .dark: return V3.fnt
-        }
-    }
-    private func nextSession(_ item: CareerApplication) -> JSONValue? {
-        guard item.raw.text("status") == "active" else { return nil }
-        let now = Date()
-        return (sessionsByApplication[item.id] ?? []).filter { $0.text("status") == "scheduled" && (CareerApplication.date($0.text("end_at")) ?? .distantPast) > now }
-            .min { (CareerApplication.date($0.text("start_at")) ?? .distantFuture) < (CareerApplication.date($1.text("start_at")) ?? .distantFuture) }
-    }
-
-    // MARK: Empty
-
-    @ViewBuilder private var empty: some View {
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("没有匹配的求职进程").font(V3.serif(18)).foregroundStyle(V3.txt)
-                Text("换个公司、职位或阶段关键词试试。").font(V3.sans(13)).foregroundStyle(V3.sub)
-            }.padding(.horizontal, 32).padding(.vertical, 30).frame(maxWidth: 520, alignment: .leading)
-                .background(.white, in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(V3.cl))
-                .frame(maxWidth: .infinity).padding(.top, 40)
+    @ViewBuilder private func sheet(_ item: JobAction) -> some View {
+        let close = { action = nil }
+        let finished = { action = nil; refreshing = UUID() }
+        let reported: (String?) -> Void = { message in finished(); if let message { notice = .partial(message) } }
+        if let app = item.application, ["stage", "advance", "advance-offer"].contains(item.kind) {
+            // 11 · 推进流程：从详情打开时按进度预选，从看板拖动 / 推进时带上目标列
+            let preset = item.kind == "stage"
+            CareerAdvanceSheet(application: app.raw, api: session.api,
+                               initialKind: item.kind == "advance-offer" ? .offer : preset ? Self.advanceKind(item.stage) : nil,
+                               initialWrittenType: ["written_test", "assessment", "ai_interview"].contains(item.stage) ? item.stage : "written_test",
+                               initialInterviewLabel: preset && item.stage == "interview" ? item.label : preset && item.stage == "hr" ? "HR 面" : "",
+                               close: close, completed: reported)
+        } else if let app = item.application, item.kind == "apply" {
+            // 08.10 · 记录投递：从看板拖到测评 / 笔试 / 面试列时预选那一步
+            CareerRecordAppliedSheet(application: app.raw, api: session.api, initialStage: item.stage, initialLabel: item.label, close: close, completed: reported)
+        } else if let app = item.application, item.kind == "category" {
+            CareerCategorySheet(application: app, api: session.api, close: close, saved: finished)
+        } else if let app = item.application, item.kind == "terminate" {
+            CareerTerminateSheet(application: app, api: session.api, close: close, done: finished)
+        } else if let app = item.application, item.kind == "delete" {
+            CareerDeleteSheet(application: app, api: session.api, close: close, done: { selected = nil; finished() })
+        } else if item.kind == "import" {
+            // 03A · 导入岗位：创建后留在看板，底部提示放进了「待投递」
+            CareerJobImportSheet(api: session.api, close: close, installPlugin: { open("plugin") }, created: { job in
+                if let id = job.applicationID { added = .init(application: id, text: "已放进「待投递」：" + [job.company, job.title].filter { !$0.isEmpty }.joined(separator: " · ")) }
+                finished()
+            })
+        } else if item.kind == "plugin" {
+            CareerPluginSheet(api: session.api, close: close)
         } else {
-            ScrollView {
-                V3EmptyCard(title: account.isEmpty ? "登录后查看求职进程" : "还没有求职进程",
-                            message: "装上浏览器插件，在招聘网站上一键把岗位存进来；也可以粘贴岗位文字导入。", stageHeight: 216, width: 560) {
-                    CareerEmptyBoardArt()
-                } actions: {
-                    Button { open("plugin") } label: { Image(systemName: "puzzlepiece.extension").font(.system(size: 12)); Text("安装浏览器插件") }
-                        .buttonStyle(V3ButtonStyle(kind: .ghost, height: 36))
-                    Button("粘贴岗位文字导入") { open("import") }.buttonStyle(CareerActionStyle(kind: .link))
-                    Button("创建第一条求职进程") { open("arranged") }.buttonStyle(CareerActionStyle(kind: .link))
-                }.frame(maxWidth: .infinity).padding(.top, 40)
-            }
+            CareerForm(action: item, applications: applications, api: session.api, completed: finished, close: close).modalFrame(width: 880, height: 780)
         }
     }
 
-    private func open(_ kind: String) { action = JobAction(kind: kind, application: nil) }
+    // MARK: 数据
+
     private func load() async {
         guard !account.isEmpty else { loading = false; failure = nil; return }
         loading = true; failure = nil
         let api = session.api
-        // Web `ApplicationsHeader`：本周面试数（overview）单独读、不挡看板；读不到就按本地排期计数。已有旧数字时先留着，到了再原地换
-        metricsPending = overview == .null
-        async let metrics = try? api.careerRequest(path: "/api/interview-overview", method: "GET", query: ["timezone": Beijing.identifier], body: nil)
         do {
             // Web `loadData`：求职进程与排期两张分页表一起读（`Promise.all`），每张表内部按 cursor 一页接一页
             async let listed = ConcurrentLoad.pages(base: ["limit": "200"]) {
@@ -598,66 +224,75 @@ struct JobsBoardView: View {
                 try await api.careerRequest(path: "/api/interview-sessions", method: "GET", query: $0, body: nil)
             }
             let result = try await listed.map { CareerApplication($0) }
-            let arrangements = try await listedSessions
+            let grouped = Dictionary(grouping: try await listedSessions) { $0.text("application_id") }
             try Task.checkCancellation()
-            let grouped = Dictionary(grouping: arrangements) { $0.text("application_id") }
             applications = result.map { $0.includingSessions(grouped[$0.id] ?? []) }
-            sessions = arrangements; sessionsByApplication = grouped; loadedAccount = account
+            loadedAccount = account
             if let target = openApplication.wrappedValue {
                 selected = applications.first { $0.id == target }; openApplication.wrappedValue = nil
                 materialsTarget = selected == nil ? nil : openMaterials.wrappedValue; openMaterials.wrappedValue = nil
             }
             if let target = openJob.wrappedValue { selected = nil; standaloneJob = target; openJob.wrappedValue = nil }
-            if let target = pendingOpen { pendingOpen = nil; if let app = applications.first(where: { $0.id == target }) { selected = app } }
         } catch is CancellationError { return }
         catch APIError.unauthorized { failure = "登录已失效，请重新登录。" }
         catch { failure = "岗位加载失败，请检查服务连接后重试。" }
         loading = false
-        let value = await metrics
-        guard !Task.isCancelled else { return }
-        if let value { overview = value }
-        metricsPending = false
     }
-}
 
-/// `.career-application-table-row` hover background.
-struct CareerRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { CareerRowBody(configuration: configuration) }
-    private struct CareerRowBody: View {
-        let configuration: ButtonStyleConfiguration
-        @State private var hover = false
-        var body: some View {
-            configuration.label.contentShape(Rectangle())
-                .background(hover || configuration.isPressed ? Color(hex: 0xFAFAF8) : .clear)
-                .onHover { hover = $0 }
+    private func loadStages() async {
+        guard !account.isEmpty else { return }
+        do {
+            let hidden = try await session.api.send(CareerAPI.hiddenColumns())
+            guard !Task.isCancelled else { return }
+            stages.loaded(hidden)
+        } catch {
+            guard !Task.isCancelled else { return }
+            notice = .failed("无法读取展示阶段设置", "请稍后重新打开投递看板。")
+        }
+    }
+
+    /// 先改界面再存。上一次还没存完时只记下，存完接着存最后的结果；存不上就退回上次保存的。
+    private func toggleStage(_ id: String) async {
+        guard stages.toggle(id) else { return }
+        let api = session.api, owner = account
+        while let ids = stages.next() {
+            do {
+                let value = try await api.send(CareerAPI.setHiddenColumns(ids))
+                guard owner == account else { return }
+                stages.saved(value)
+            } catch {
+                guard owner == account else { return }
+                if stages.failed() { notice = .failed("展示阶段设置保存失败", "已恢复上次保存的选择。") }
+            }
         }
     }
 }
 
-/// `EmptyBoardArt`: four mini columns with a sample card and a plugin badge.
-struct CareerEmptyBoardArt: View {
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(Array([("待投递", V3.fnt), ("笔试", V3.orange), ("面试中", V3.blue), ("Offer", V3.green)].enumerated()), id: \.offset) { index, column in
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xFBFBFA)).overlay(RoundedRectangle(cornerRadius: 8).stroke(V3.line))
-                    Circle().fill(column.1).frame(width: 6, height: 6).offset(x: 9, y: 12)
-                    Text(column.0).font(V3.sans(9.5, weight: .medium)).foregroundStyle(V3.sub).offset(x: 20, y: 8)
-                    RoundedRectangle(cornerRadius: 6).stroke(Color(hex: 0xE9E9E5), style: StrokeStyle(lineWidth: 1, dash: [3])).frame(width: 74, height: 44).offset(x: 6, y: 32)
-                }.frame(width: 86, height: 168).offset(x: 85 + CGFloat(index) * 96, y: 24)
-            }
-            Path { path in path.move(to: CGPoint(x: 175, y: 92)); path.addCurve(to: CGPoint(x: 447, y: 148), control1: CGPoint(x: 255, y: 102), control2: CGPoint(x: 375, y: 122)) }
-                .stroke(V3.fnt2, style: StrokeStyle(lineWidth: 1.4, dash: [3, 3]))
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 8).fill(.white).shadow(color: .black.opacity(0.06), radius: 4, y: 2)
-                Text("美团 · Java 开发").font(V3.sans(10, weight: .medium)).foregroundStyle(V3.txt).offset(x: 10, y: 9)
-                Text("校招").font(V3.sans(8, weight: .medium)).foregroundStyle(V3.sub).padding(.horizontal, 5).frame(height: 14).background(V3.field, in: RoundedRectangle(cornerRadius: 3)).offset(x: 10, y: 31)
-                Circle().fill(V3.red).frame(width: 4, height: 4).offset(x: 46, y: 36)
-                Text("09-30 截止").font(V3.number(8, weight: .regular)).foregroundStyle(V3.red).offset(x: 54, y: 32)
-            }.frame(width: 120, height: 54).offset(x: 95, y: 54)
-            Image(systemName: "puzzlepiece.extension.fill").font(.system(size: 17)).foregroundStyle(.white)
-                .frame(width: 40, height: 40).background(V3.txt, in: RoundedRectangle(cornerRadius: 12)).offset(x: 369, y: 146)
-        }.frame(width: 544, height: 216).accessibilityHidden(true)
+/// 「显示的列」：账号上存的是隐藏了哪些列。
+struct CareerStageVisibility {
+    private(set) var hidden = Set<String>()
+    /// 从账号读到之前不能改，免得把别处存的覆盖掉
+    private(set) var ready = false
+    private var confirmed = Set<String>(), saving = false, dirty = false
+
+    mutating func loaded(_ value: Set<String>) { hidden = value; confirmed = value; ready = true }
+    /// 返回 true 表示现在没有正在存的，要开始存
+    mutating func toggle(_ id: String) -> Bool {
+        guard ready else { return false }
+        hidden.formSymmetricDifference([id]); dirty = true
+        return !saving
+    }
+    /// 下一份要存的；没有新的改动时返回 nil
+    mutating func next() -> Set<String>? {
+        saving = dirty; dirty = false
+        return saving ? hidden : nil
+    }
+    mutating func saved(_ value: Set<String>) { confirmed = value; if !dirty { hidden = value } }
+    /// 返回 true 表示界面已经退回上次保存的；存的过程中又改过就接着存新的
+    mutating func failed() -> Bool {
+        if dirty { return false }
+        hidden = confirmed
+        return true
     }
 }
 
@@ -772,7 +407,7 @@ struct CareerForm: View {
                 VStack(alignment: .leading, spacing: 24) {
                     if kind == "plugin" {
                         Text("浏览器插件在 Chrome / Edge 中采集岗位，保存后刷新客户端即可查看。")
-                        Text("在 Web 的岗位看板选择安装浏览器插件，下载并解压 ZIP；打开浏览器扩展管理，启用开发者模式后加载已解压的扩展。")
+                        Text("在网页版的投递看板选择安装浏览器插件，下载并解压 ZIP；打开浏览器扩展管理，启用开发者模式后加载已解压的扩展。")
                     }
                     if kind == "arranged" {
                         Picker("岗位", selection: $selectedExisting) {

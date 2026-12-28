@@ -107,7 +107,7 @@ struct DatasetLibraryView: View {
     var body: some View {
         GeometryReader { geometry in
             let card = geometry.size.width, gutter = V3Page<EmptyView>.gutter(card: card)
-            let width = min(V3Page<EmptyView>.maxWidth(card: card), max(0, card - gutter * 2))
+            let width = max(0, card - gutter * 2)
             Group {
                 if view.hasPrefix("app:") { jobProject(String(view.dropFirst(4))) }
                 else if view.hasPrefix("ds:") { viewer(String(view.dropFirst(3))) }
@@ -116,9 +116,9 @@ struct DatasetLibraryView: View {
                         header(width:width).padding(.horizontal,gutter)
                         ScrollView {
                             VStack(alignment:.leading,spacing:0) {
-                                if loading && !loaded { if view == "home" { homeSkeleton } else { listSkeleton } }
+                                if loading && !loaded { if view == "home" { homeSkeleton.padding(.top,20) } else { listSkeleton } }
                                 else if !account.isEmpty && !loaded { loadFailed }
-                                else if view == "home" { home }
+                                else if view == "home" { home.padding(.top,20) }
                                 else { fileList }
                                 if let error {
                                     HStack(spacing:10) { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red); Spacer(); Button("重新刷新") { refresh = UUID() }.buttonStyle(CareerActionStyle(kind:.link)).disabled(busy) }.padding(.top,16)
@@ -156,29 +156,21 @@ struct DatasetLibraryView: View {
     private var listedProjects: [JobProjects.Project] { jobProjects.filter { $0.datasetCount > 0 || $0.recordCount > 0 } }
     private var projectCount: Int { folders.count + listedProjects.count }
 
-    /// 页头。首页（05.01）：30 号衬线「资料库」+ 13 灰字统计（项目 · 资料 · 存储用量），右侧搜索 / 全部文件 / 唯一黑按钮「新建项目」与统计行底对齐；
-    /// 下面一行是两个文字标签（选中 13.5 中粗墨黑，未选灰色，后跟数量）和右侧「最近活动 ⌄」排序。
+    /// 页头。首页：标题一行，右侧是项目数、资料数、已用空间；下面 44 高的标签栏，左边两个标签，右边排序、搜索、全部文件和唯一的黑按钮「新建项目」。
     /// 项目详情 / 全部文件（04.01）：11.5 面包屑 → 28 号衬线标题 → 13 灰字摘要 → 项目说明，最后一条分隔线。
     private func header(width:CGFloat) -> some View {
         VStack(alignment:.leading,spacing:0) {
             if view == "home" {
-                HStack(alignment:.bottom,spacing:16) {
-                    VStack(alignment:.leading,spacing:0) {
-                        Text("资料库").font(V3.serif(30)).foregroundStyle(V3.txt).frame(height:43)
-                        Group {
-                            if loaded { Text(homeSummary) } else { V3Skeleton(width:124,height:8,radius:4).frame(height:16) }
-                        }.font(V3.sans(13)).foregroundStyle(LibraryTone.faint).lineLimit(1).frame(height:16).padding(.top,4)
-                    }
-                    Spacer(minLength:0)
-                    headerActions
-                }
-                HStack(alignment:.center,spacing:22) {
+                V3PageHead(title:"资料库") { V3HeadStats(items:homeStats).accessibilityLabel("资料库统计") }
+                HStack(alignment:.bottom,spacing:24) {
                     tabButton("mine","我的项目",loaded ? "\(folders.count)" : "")
                     tabButton("jobs","求职进程",jobState == "ready" ? "\(listedProjects.count)" : "")
                     Spacer(minLength:0)
-                    if loaded, let storageSummary { Text(storageSummary).font(V3.sans(12)).foregroundStyle(LibraryTone.faint).lineLimit(1) }
-                    if loaded && tab == "mine" && !folders.isEmpty { sortMenu }
-                }.frame(height:20).padding(.top,30).padding(.bottom,17)
+                    headerActions.padding(.bottom,6)
+                }
+                .frame(height:44,alignment:.bottom)
+                .overlay(alignment:.bottom) { Rectangle().fill(V3.cl).frame(height:1) }
+                .padding(.top,V3PageMetrics.bar)
             } else {
                 HStack(spacing:8) {
                     Button { go("home") } label:{ HStack(spacing:5) { Image(systemName:"chevron.left").font(.system(size:9,weight:.semibold)); Text("资料库").font(V3.sans(11.5,weight:.medium)) }.foregroundStyle(V3.sub).contentShape(Rectangle()) }
@@ -200,23 +192,30 @@ struct DatasetLibraryView: View {
             }
         }
         .frame(width:width,alignment:.leading)
-        .padding(.top,view == "home" ? 68 : 52)
+        .padding(.top,V3PageMetrics.top)
     }
-    private var homeSummary: String {
-        "\(projectCount) 个项目 · \(datasets.count) 份资料"
-    }
-    /// 存储用量放到标签栏右端（Web `DatasetsPage`：「存储用量放到标签栏右端」；Figma 05.01 摘要只写项目与资料数）。
-    private var storageSummary: String? {
-        guard let storage else { return nil }
-        return "资料 \(JobProjects.size(storage["datasetBytesUsed"]?.numberValue ?? 0)) / \(JobProjects.size(storage["datasetBytesLimit"]?.numberValue ?? 0))"
-            + " · 音视频 \(JobProjects.size(storage["mediaBytesUsed"]?.numberValue ?? 0)) / \(JobProjects.size(storage["mediaBytesLimit"]?.numberValue ?? 0))"
+    /// 页头右侧三个数。已用空间是资料与音视频合计，任一类用到八成变橙色，悬停看两类各用多少（Web `StorageStat`）。
+    private var homeStats: [V3HeadStats.Item] {
+        var items: [V3HeadStats.Item] = [.init(label:"项目",value:loaded ? "\(projectCount)" : nil),.init(label:"资料",value:loaded ? "\(datasets.count)" : nil)]
+        if let storage {
+            let number = { (key:String) in storage[key]?.numberValue ?? 0 }
+            let used = (number("datasetBytesUsed"),number("mediaBytesUsed")), limit = (number("datasetBytesLimit"),number("mediaBytesLimit"))
+            let warn = (limit.0 > 0 && used.0 / limit.0 >= 0.8) || (limit.1 > 0 && used.1 / limit.1 >= 0.8)
+            items.append(.init(label:"已用 · 共 \(JobProjects.size(limit.0 + limit.1))",value:JobProjects.size(used.0 + used.1),labelTint:warn ? V3.orange : V3.fnt,
+                               help:"资料 \(JobProjects.size(used.0)) / \(JobProjects.size(limit.0)) · 音视频 \(JobProjects.size(used.1)) / \(JobProjects.size(limit.1))"))
+        }
+        return items
     }
     private func tabButton(_ id:String,_ label:String,_ count:String) -> some View {
         Button { tab = id; query = "" } label:{
-            HStack(alignment:.firstTextBaseline,spacing:5) {
-                Text(label).font(V3.sans(13.5,weight:tab == id ? .medium : .regular)).foregroundStyle(tab == id ? V3.txt : LibraryTone.faint)
-                if !count.isEmpty { Text(count).font(V3.number(12,weight:.regular)).foregroundStyle(tab == id ? V3.sub : LibraryTone.faint) }
-            }.frame(height:20).contentShape(Rectangle())
+            // 与岗位广场的标签同一个样子（`PoolTabs`）
+            HStack(spacing:5) {
+                Text(label).font(V3.sans(14,weight:tab == id ? .medium : .regular)).foregroundStyle(tab == id ? V3.txt : V3.sub)
+                if !count.isEmpty { Text(count).font(V3.number(12,weight:.regular)).foregroundStyle(V3.fnt) }
+            }
+            .lineLimit(1).fixedSize().frame(height:30,alignment:.top)
+            .overlay(alignment:.bottom) { if tab == id { RoundedRectangle(cornerRadius:1).fill(V3.txt).frame(height:2) } }
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(tab == id ? .isSelected : [])
     }
     /// 「最近活动 ⌄」：我的项目按最近活动 / 名称 / 资料数排序。
@@ -231,11 +230,12 @@ struct DatasetLibraryView: View {
     }
     private var sortLabel: String { ["name":"名称","count":"资料数量"][sortKey] ?? "最近活动" }
     @ViewBuilder private var headerActions: some View {
-        HStack(spacing:9) {
+        HStack(spacing:8) {
             if view == "home" {
-                LibrarySearchField(text:$query,placeholder:"搜索项目或文件",width:200,height:34)
-                Button("全部文件") { go("files") }.buttonStyle(V3ButtonStyle(kind:.ghost,height:36)).disabled(batchMode)
-                Button("新建项目") { show("createFolder") }.buttonStyle(V3ButtonStyle(kind:.dark,height:36)).disabled(busy || batchMode)
+                if loaded && tab == "mine" && !folders.isEmpty { sortMenu.padding(.trailing,8) }
+                LibrarySearchField(text:$query,placeholder:"搜索项目或文件",width:180,height:32)
+                Button("全部文件") { go("files") }.buttonStyle(V3ToolButtonStyle()).disabled(batchMode)
+                Button("新建项目") { show("createFolder") }.buttonStyle(V3ToolButtonStyle(dark:true)).disabled(busy || batchMode)
             } else {
                 LibrarySearchField(text:$query,placeholder:"搜索资料…",width:180,height:32).padding(.trailing,2)
                 Button(batchMode ? "取消操作" : "批量操作") { batchMode.toggle(); selected = [] }.buttonStyle(V3ButtonStyle(kind:.ghost,width:91)).disabled(busy)
@@ -514,7 +514,7 @@ struct DatasetLibraryView: View {
     }
     /// 加载失败（15 页 01 · D）：一行灰字 + 蓝色「重新加载」。
     private var loadFailed: some View {
-        V3LoadFailed(message:"资料没有加载出来。") { refresh = UUID() }.padding(.top,view == "home" ? 8 : 24)
+        V3LoadFailed(message:"资料没有加载出来。") { refresh = UUID() }.padding(.top,24)
     }
     /// 15 页「加载中 · 资料库 · 项目首页」92:5510：标签照常，六张卡片骨架（舞台里两三张白纸 + 名称与计数两道灰条 + ⋯）。
     private var homeSkeleton: some View {

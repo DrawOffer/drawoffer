@@ -2,44 +2,54 @@ import AppKit
 import DrawOfferCore
 import SwiftUI
 
-/// 看板卡片右下角的公司图标；没有图标或没读到时显示公司名的第一个字。
-/// 图片按内容哈希在内存里共用，读到后只重画这一个图标。
+/// 投递卡片、列表行、导入表单里的公司图标（圆角方块）；没有图标或没读到时显示公司名的第一个字。
+/// 图片在内存里共用，读到后只重画这一个图标。
 struct CompanyLogo: View {
-    let item: CareerApplication
+    let name: String
+    /// 后端给的图标地址：岗位自带的（要登录读）、公司库的 `/api/company-logos/…`，或 https 外链
+    let url: String
     let api: any APIClient
-    let account: String
     /// 看板刷新一次换一个值：没读到的图标跟着重试，读到过的直接用缓存。
-    let refresh: UUID
-    @State private var loaded: (key: NSString, image: NSImage)?
-    /// 键里带内容哈希，同一个键的图片永远不变。
+    var refresh = ""
+    var size: CGFloat = 36
+    var corner: CGFloat = 8
+    @State private var loaded: (url: String, image: NSImage)?
+    /// 岗位自带的和公司库的地址里都带内容版本，同一个地址的图片不变。
     private static let cache = { let cache = NSCache<NSString, NSImage>(); cache.countLimit = 512; return cache }()
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: corner)
         Group {
-            if let image = shown { Image(nsImage: image).resizable().scaledToFit() }
-            else { Text(initial).font(V3.sans(9, weight: .semibold)).foregroundStyle(V3.sub) }
+            if let image = shown { Image(nsImage: image).resizable().scaledToFit().background(.white) }
+            else { Text(initial).font(V3.sans(size * 0.42, weight: .semibold)).foregroundStyle(V3.sub) }
         }
-        .frame(width: 20, height: 20).background(V3.field).clipShape(Circle())
-        .overlay(Circle().stroke(Color(hex: 0xEBEBE7))).accessibilityHidden(true)
-        .task(id: account + item.raw.text("company_logo_url") + refresh.uuidString) { await load() }
+        .frame(width: size, height: size).background(V3.line).clipShape(shape)
+        .overlay(shape.strokeBorder(.black.opacity(0.06))).accessibilityHidden(true)
+        .task(id: url + "\n" + refresh) { await load() }
     }
 
     private var initial: String {
-        let first = item.company.trimmingCharacters(in: .whitespaces).prefix(1)
+        let first = name.trimmingCharacters(in: .whitespaces).prefix(1)
         return first.isEmpty ? "企" : String(first)
     }
-
-    private var key: NSString? { item.logoRequest.map { "\($0.path)?\($0.revision)" as NSString } }
-    private var shown: NSImage? {
-        guard let key else { return nil }
-        return loaded?.key == key ? loaded?.image : Self.cache.object(forKey: key)
-    }
+    private var shown: NSImage? { url.isEmpty ? nil : loaded?.url == url ? loaded?.image : Self.cache.object(forKey: url as NSString) }
 
     private func load() async {
-        guard let logo = item.logoRequest, let key else { loaded = nil; return }
-        if let hit = Self.cache.object(forKey: key) { loaded = (key, hit); return }
-        guard let result = try? await api.careerRequest(path: logo.path, method: "GET", query: ["v": logo.revision], body: nil), !Task.isCancelled,
-              let data = Data(base64Encoded: result.text("image_base64")), let made = NSImage(data: data) else { return }
-        Self.cache.setObject(made, forKey: key); loaded = (key, made)
+        guard !url.isEmpty, shown == nil else { return }
+        let address = url
+        guard let data = await Self.data(address, api: api), !Task.isCancelled, let image = NSImage(data: data) else { return }
+        Self.cache.setObject(image, forKey: address as NSString); loaded = (address, image)
+    }
+
+    private static func data(_ address: String, api: any APIClient) async -> Data? {
+        if let logo = CareerApplication.logoRequest(address) {
+            let result = try? await api.careerRequest(path: logo.path, method: "GET", query: ["v": logo.revision], body: nil)
+            return result.flatMap { Data(base64Encoded: $0.text("image_base64")) }
+        }
+        let url = address.hasPrefix("/api/company-logos/") ? URL(string: address, relativeTo: api.origin)
+            : URL(string: address).flatMap { $0.scheme == "https" && $0.user == nil && $0.host != nil ? $0 : nil }
+        guard let url, let (data, response) = try? await URLSession.shared.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 2_000_000 else { return nil }
+        return data
     }
 }

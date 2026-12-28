@@ -54,7 +54,7 @@ struct JobDetailView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = min(860, max(0, geometry.size.width - 80))
+            let width = max(0, geometry.size.width - V3Page<EmptyView>.gutter(card: geometry.size.width) * 2)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if loading && job == nil {
@@ -123,7 +123,7 @@ struct JobDetailView: View {
             topRow(job)
             HStack(alignment: .top, spacing: 16) {
                 Text(job.text("job_title")).font(V3.serif(28)).foregroundStyle(V3.txt).lineSpacing(2).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 580, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Menu {
                     Button { editing = true } label: { Label("编辑岗位信息", systemImage: "pencil") }
@@ -137,12 +137,11 @@ struct JobDetailView: View {
             facts(job).padding(.top, 10)
             if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).padding(.top, 10) }
             Rectangle().fill(V3.line).frame(height: 1).padding(.top, 22)
-            // 侧栏在时内容区最窄 839，两边各留 40
             if width >= 750 {
-                HStack(alignment: .top, spacing: 0) {
-                    descriptionColumn(job).frame(width: min(520, width - 340), alignment: .topLeading)
-                    Spacer(minLength: 40)
-                    rail(job).frame(width: 267, alignment: .topLeading)
+                // 描述吃掉多出来的宽度；右栏宽时 308（Web `.jd-columns`：332 里左边留 24），窄时 267
+                HStack(alignment: .top, spacing: width >= 1100 ? 64 : 48) {
+                    descriptionColumn(job).frame(maxWidth: .infinity, alignment: .topLeading)
+                    rail(job).frame(width: width >= 1100 ? 308 : 267, alignment: .topLeading)
                 }.padding(.top, 22)
             } else {
                 VStack(alignment: .leading, spacing: 32) { descriptionColumn(job); rail(job) }.padding(.top, 22)
@@ -560,6 +559,8 @@ struct CareerRailButtonStyle: ButtonStyle {
 
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
+    /// 行距，默认与间距相同
+    var lineSpacing: CGFloat?
     /// 每行靠右排（`justify-content: flex-end`）。
     var trailing = false
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -582,7 +583,7 @@ struct FlowLayout: Layout {
         for index in subviews.indices {
             let size = subviews[index].sizeThatFits(.unspecified)
             if !current.isEmpty && x + size.width > width {
-                rows.append((current, y, x - spacing, height)); y += height + spacing
+                rows.append((current, y, x - spacing, height)); y += height + (lineSpacing ?? spacing)
                 current = []; x = 0; height = 0
             }
             current.append(index); x += size.width + spacing; height = max(height, size.height)

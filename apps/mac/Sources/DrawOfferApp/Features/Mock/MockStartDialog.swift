@@ -19,7 +19,7 @@ struct MockStartRequest: Equatable, Identifiable {
 
     init(practice: MockPracticePlan) {
         self.init(applicationID: practice.applicationID, resumeID: practice.resumeID,
-                  plan: .practice(practice.items.map { MockStart.Item(label: $0.label, question: $0.question, signals: $0.signals, source: $0.source) }),
+                  plan: .practice(practice.items.map { MockStart.Item(label: $0.label, question: $0.question, signals: $0.signals, source: $0.source, basis: $0.basis) }),
                   interviewType: practice.interviewType, difficulty: practice.difficulty, mode: practice.mode)
     }
 
@@ -73,17 +73,31 @@ struct MockStartDialog: View {
     @State private var submitting = false
     @State private var notice: MockNotice?
     @State private var scope = "packaged"
-    /// 这段经历的延伸点（复习稿接口给的练习情况）；nil 是还没读到或读不出
-    @State private var points: [JSONValue]?
+    /// 练经历两个范围各会问几题（服务端按建场的同一个算法给）；nil 是还没读到
+    @State private var questions: MockExperienceQuestions?
+    @State private var countFailed = false
     @State private var started = false
 
     private var experience: MockStart.Experience? { if case .experience(let value) = request.plan { return value }; return nil }
-    private var packaged: Int { points?.count ?? 0 }
-    private var pendingPoints: Int { points?.filter { $0.text("state") != "rounded" }.count ?? 0 }
-    private var count: Int { MockStart.count(request.plan, packaged: packaged, pending: pendingPoints, scope: scope) }
+    private var note: (label: String, count: Int)? { if case .note(_, let label, let count) = request.plan { return (label, count) }; return nil }
+    /// 这段没有延伸点时只能整段练
+    private var activeScope: String { questions?.packaged == 0 ? "all" : scope }
+    private var counting: Bool { experience != nil && questions == nil }
+    private var count: Int { experience != nil ? (activeScope == "all" ? questions?.all : questions?.packaged) ?? 0 : MockStart.count(request.plan) }
+    /// 带来的题原来那场用的简历，或从简历页等处带来的
+    private var source: MockStart.Source {
+        switch request.plan {
+        case .set(_, _, let source) where source.resumeID != nil: source
+        case .single(_, _, _, _, let source) where source.resumeID != nil: source
+        case .practice: .init(resumeID: request.resumeID, fixed: request.resumeID != nil)
+        default: .init(resumeID: request.resumeID)
+        }
+    }
+    private var resumeLocked: Bool { source.fixed && resume == source.resumeID && selectedResume != nil }
     private var activeType: String { type ?? (target.session?.text("stage_type") == "hr" ? "hr" : "technical") }
     private var cost: MockStart.Cost? {
         let price = { (code: String) in prices.first { $0.text("featureCode") == code } }
+        if counting { return nil }
         return MockStart.cost(text: price("mock_interview"), voice: mode == "voice" ? price("mock_interview_voice") : nil, count: count)
     }
     private var short: Bool { if let points = cost?.points, let balance { return balance < points }; return false }
@@ -93,7 +107,7 @@ struct MockStartDialog: View {
     private var genderVoices: [JSONValue] { voices.filter { $0.text("gender") == voice } }
     private var voiceValue: String { voiceIDs[voice] ?? defaultVoices[voice] ?? genderVoices.first?.display("id") ?? "" }
     private var title: String { MockStart.title(request.plan, hasSession: target.session != nil) }
-    private var subtitle: String { MockStart.subtitle(request.plan, count: count, packaged: packaged) }
+    private var subtitle: String { MockStart.subtitle(request.plan, count: count, counted: questions != nil) }
     private var targetLabel: String { target.session.map { "\(MockHome.sessionTitle($0)) · \(MockHome.mmdd($0.text("start_at")))" } ?? "通用练习 · 不针对岗位" }
 
     var body: some View {
@@ -103,12 +117,14 @@ struct MockStartDialog: View {
                 Text(verbatim: subtitle).font(V3.sans(14, weight: .medium)).foregroundStyle(MockPalette.mute).lineHeight(14, 21)
             }
             VStack(alignment: .leading, spacing: 6) {
-                if let experience {
+                if let note {
+                    row("面经") { Text(verbatim: note.label).font(V3.sans(14, weight: .medium)).foregroundStyle(MockPalette.ink).lineLimit(1).help(note.label) }
+                } else if let experience {
                     row("范围") {
-                        MockSeg(label: "范围", options: [("packaged", "只练延伸点", points != nil && packaged == 0), ("all", "整段完整练", false)],
-                                current: packaged > 0 ? scope : "all", pill: true) { scope = $0 }
+                        MockSeg(label: "范围", options: [("packaged", "只练延伸点", questions?.packaged == 0), ("all", "整段完整练", false)],
+                                current: activeScope, pill: true) { scope = $0 }
                     }
-                    Text(verbatim: MockStart.scopeNote(experience, scope: packaged > 0 ? scope : "all", packaged: packaged, loaded: points != nil))
+                    Text(verbatim: MockStart.scopeNote(experience, scope: activeScope, questions: questions, failed: countFailed))
                         .font(V3.sans(13)).foregroundStyle(MockPalette.mute).lineHeight(13, 19).padding(.leading, 84).padding(.top, -6)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
@@ -134,8 +150,9 @@ struct MockStartDialog: View {
                 }
                 row("简历") {
                     Text(verbatim: selectedResume?.text("title") ?? "还没有简历").font(V3.sans(14, weight: .medium)).foregroundStyle(MockPalette.ink).lineLimit(1)
+                        .help(resumeLocked ? "这几道题出自这份简历上的经历" : selectedResume?.text("title") ?? "")
                     Spacer(minLength: 12)
-                    change("resume", disabled: resumes.isEmpty)
+                    if !resumeLocked { change("resume", disabled: resumes.isEmpty) }
                 }
                 .zIndex(menu == "resume" ? 2 : 0)
                 .overlay(alignment: .topTrailing) {
@@ -170,8 +187,8 @@ struct MockStartDialog: View {
             HStack(spacing: 12) {
                 footNote.frame(maxWidth: .infinity, alignment: .leading)
                 Button("取消", action: close).buttonStyle(MockDialogButton(dark: false))
-                Button(short ? "去充值" : submitting ? "正在准备…" : blocking != nil ? "继续上一场" : experience != nil ? "开始练习" : "开始面试") { start() }
-                    .buttonStyle(MockDialogButton(dark: true)).disabled(submitting).keyboardShortcut(.defaultAction)
+                Button(short ? "去充值" : submitting ? "正在准备…" : blocking != nil ? "继续上一场" : experience != nil || note != nil ? "开始练习" : "开始面试") { start() }
+                    .buttonStyle(MockDialogButton(dark: true)).disabled(submitting || (counting && blocking == nil)).keyboardShortcut(.defaultAction)
             }
             .padding(.top, 6)
         }
@@ -187,7 +204,7 @@ struct MockStartDialog: View {
         .background { Button("", action: { if menu != nil { menu = nil } else { close() } }).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         .overlay(alignment: .bottom) { MockNoticeToast(notice: $notice).offset(y: 80) }
         .task { await load() }
-        .task(id: "\(experience?.ref ?? ""):\(resume)") { await loadPoints() }
+        .task(id: "\(experience?.ref ?? ""):\(resume)") { await loadQuestions() }
         .onChange(of: target) { _, _ in applyResume() }
     }
 
@@ -233,7 +250,7 @@ struct MockStartDialog: View {
         if !started {
             started = true
             mode = request.mode ?? mode; difficulty = request.difficulty ?? difficulty; type = request.interviewType
-            if let id = request.resumeID { resume = id }
+            if let id = source.resumeID { resume = id }
             if case .experience(let value) = request.plan { scope = value.scope ?? "packaged" }
             applyResume()
         }
@@ -257,40 +274,40 @@ struct MockStartDialog: View {
     private func applyResume() {
         guard !resumes.isEmpty else { return }
         let has = { (id: String) in resumes.contains { $0.display("id") == id } }
-        if let id = request.resumeID, has(id) { resume = id; return }
+        if let id = source.resumeID, has(id) { resume = id; return }
         if let linked = target.application?.display("resume_id").nonEmptyValue, has(linked) { resume = linked; return }
         if has(resume) { return }
         resume = sortedResumes.first?.display("id") ?? ""
     }
 
-    /// 练经历：这段经历的延伸点（`GET /api/resumes/{id}/experience/{entry}/doc`，桌面端未开放时读不到，按整段估题数）。
-    private func loadPoints() async {
+    /// 练经历：这段经历在哪份简历里就只能用哪份，换了简历重新数。
+    private func loadQuestions() async {
         guard let experience, !resume.isEmpty else { return }
-        points = nil
-        let doc = try? await get("/api/resumes/\(resume)/experience/\(experience.ref)/doc")
-        if let doc, !Task.isCancelled { points = doc["points"]?.items ?? [] }
+        questions = nil; countFailed = false
+        let read = try? await session.api.send(MockInterviewAPI.experienceQuestions(resumeID: resume, ref: experience.ref, hook: experience.hook, short: experience.short))
+        if !Task.isCancelled { questions = read; countFailed = read == nil }
     }
 
     private func start() {
-        guard !submitting else { return }
+        guard !submitting, !counting || blocking != nil else { return }
         if short { close(); router?.jump(.plans); return }
         if let blocking { open(blocking.display("id")); return }
         guard !resume.isEmpty else { notice = MockNotice(title: "这场没有开始", message: "先导入或新建一份简历，面试官按简历出题。"); return }
         submitting = true
         var body: [String: JSONValue] = [
-            "resume_id": .string(resume), "interview_type": .string(activeType), "difficulty": .string(difficulty), "question_count": .number(Double(count)),
+            "resume_id": .string(resume), "interview_type": .string(activeType), "difficulty": .string(difficulty), "question_count": .number(Double(note != nil ? min(count, 10) : count)),
             "follow_up_enabled": .bool(followUp), "language": .string(language), "answer_mode": .string(mode),
         ]
         let session = target.session
-        if experience == nil, let id = target.application?.display("id").nonEmptyValue ?? session?.display("application_id").nonEmptyValue {
+        if experience == nil, note == nil, let id = target.application?.display("id").nonEmptyValue ?? session?.display("application_id").nonEmptyValue {
             body["job_application_id"] = .string(id)
         }
-        if session == nil || experience != nil, let targetRole { body["target_role"] = .string(targetRole) }
+        if note == nil, session == nil || experience != nil, let targetRole { body["target_role"] = .string(targetRole) }
         if mode == "voice" {
             body["interviewer_voice"] = .string(voice)
             if !voiceValue.isEmpty { body["interviewer_voice_id"] = .string(voiceValue) }
         }
-        if let focus = MockStart.practiceFocus(request.plan, scope: scope, packaged: packaged) { body["practice_focus"] = focus }
+        if let focus = MockStart.practiceFocus(request.plan, scope: activeScope) { body["practice_focus"] = focus }
         Task {
             do {
                 let result = try await self.session.api.careerRequest(path: "/api/mock-interviews", method: "POST", query: [:], body: .object(body))
@@ -337,13 +354,15 @@ struct MockPopRow: View {
     let on: Bool
     let title: String
     var sub: String? = nil
+    /// 导入弹窗里的场次：标题 14 常规、说明 12
+    var light = false
     let action: () -> Void
     @State private var hover = false
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title).font(V3.sans(15, weight: .medium)).foregroundStyle(MockPalette.ink).lineLimit(1).frame(height: 22)
-                if let sub { Text(verbatim: sub).font(V3.sans(13)).foregroundStyle(MockPalette.mute).lineLimit(1).frame(height: 18) }
+                Text(verbatim: title).font(V3.sans(light ? 14 : 15, weight: light ? .regular : .medium)).foregroundStyle(MockPalette.ink).lineLimit(1).frame(height: 22)
+                if let sub { Text(verbatim: sub).font(V3.sans(light ? 12 : 13)).foregroundStyle(MockPalette.mute).lineLimit(1).frame(height: 18) }
             }
             .padding(.horizontal, 15).padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading)
             .background(on ? Color(hex: 0xF1F0ED) : hover ? Color(hex: 0xF6F5F2) : .clear, in: RoundedRectangle(cornerRadius: 8))
@@ -389,59 +408,12 @@ struct MockBackCrumb: View {
             Button(action: action) {
                 HStack(spacing: 6) { Image(systemName: "arrow.left").font(.system(size: 13)); Text(verbatim: label) }.contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(disabled).accessibilityLabel("返回\(label)")
+            .buttonStyle(.plain).disabled(disabled).accessibilityLabel("返回\(label)").titleRowControl()
             if let current {
                 Text("/").accessibilityHidden(true)
                 Text(verbatim: current).foregroundStyle(MockPalette.ink).lineLimit(1)
             }
         }
         .font(V3.sans(16)).foregroundStyle(MockPalette.fnt).frame(height: 20).fixedSize()
-    }
-}
-
-/// 在模拟面试首页、复盘报告里就地打开首页那张知识图谱（Web `KnowledgeGraphLayer`）：盖住整块内容区，点「收起」或 Esc 回到原页面。
-struct MockKnowledgeGraphLayer: View {
-    @Environment(\.titleRowTaken) private var taken
-    @Environment(SessionStore.self) private var session
-    let close: () -> Void
-    @State private var graph: HomeGraph?
-    @State private var stage: HomeGraphStage?
-    @State private var failed = false
-    @State private var attempt = 0
-
-    var body: some View {
-        Group {
-            if let graph, graph.points > 0 {
-                HomeGraphExpandedView(graph: graph, stage: stage, compact: false, chatKey: nil, collapse: close, chat: nil).padding([.horizontal, .bottom], 24).padding(.top, taken ? MainWindowSize.titleRow : 24)
-            } else {
-                ZStack(alignment: .topTrailing) {
-                    VStack(spacing: 12) {
-                        if failed {
-                            Text("知识图谱暂时无法读取").font(V3.serif(20)).foregroundStyle(V3.txt)
-                            Button("重试") { attempt += 1 }.buttonStyle(MockPillStyle(kind: .ghost, height: 32, padding: 18, size: 13))
-                        } else if graph != nil {
-                            Text("图谱里还没有内容").font(V3.serif(20)).foregroundStyle(V3.txt)
-                            Text("简历里的经历和技术、练过的面试，都会画在这里。").font(V3.sans(13)).foregroundStyle(V3.fnt)
-                        } else {
-                            V3Loading("正在加载知识图谱…")
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Button(action: close) {
-                        HStack(spacing: 4) { Text("收起"); Image(systemName: "xmark").font(.system(size: 11)) }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.txt).padding(.top, 34).padding(.trailing, 32)
-                }
-                .background(Color(hex: 0xFAFAF8), in: RoundedRectangle(cornerRadius: 16)).padding([.horizontal, .bottom], 24).padding(.top, taken ? MainWindowSize.titleRow : 24)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.white)
-        .onExitCommand(perform: close)
-        .task(id: attempt) {
-            failed = false
-            guard let json = try? await session.api.careerRequest(path: "/api/memory/home/graph", method: "GET", query: [:], body: nil) else { failed = true; return }
-            let next = HomeGraph(json: json)
-            graph = next
-            stage = await Task.detached(priority: .userInitiated) { HomeGraphStage(graph: next) }.value
-        }
     }
 }

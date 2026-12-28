@@ -13,6 +13,10 @@ enum V3 {
     static let hl = Color(hex: 0xE6E6E2)
     static let stage = Color(hex: 0xF4F4F1)
     static let column = Color(hex: 0xF7F7F5)
+    /// Web `--ds-color-bg-page`：看板的列、骨架底
+    static let page = Color(hex: 0xFAFAF8)
+    /// Web `--ds-color-text-quaternary`：卡片和菜单里最弱的一级文字、图标
+    static let quiet = Color(hex: 0x8A8A83)
     static let sk2 = Color(hex: 0xDCDCD8)
     static let blue = Color(hex: 0x3F6FD8)
     static let link = Color(hex: 0x2E53AA)
@@ -30,34 +34,54 @@ enum V3 {
     static func number(_ size: CGFloat, weight: Font.Weight = .semibold) -> Font { .system(size: size, weight: weight, design: .default).monospacedDigit() }
 }
 
-/// `.career-v3-head`: eyebrow, serif page title, subtitle and right-aligned actions (31px from the top).
-/// `compact` 是「我的简历」的 `.hv3-head`：标题距眉题 9、说明 13px / 16 行高距标题 6、按钮距顶 32。
+/// 一级页面的页头（Web `.v3-page-title` 那一行）：只有衬线标题，行高 36、距顶 52；右侧的按钮、统计、切换都在这一行里垂直居中。
+/// 标题上面不放小标签，下面不放说明。所有一级页面都用它，标题才会在同一高度。
 struct V3PageHead<Actions: View>: View {
-    let eyebrow: [String]
     let title: String
-    var subtitle: String? = nil
-    var compact = false
-    /// 求职页 `CareerPageHead` 的副标题行高 20（简历页为文字自然高度）。
-    var subtitleHeight: CGFloat? = nil
-    /// 副标题还在等数据：同一行画这么宽的文字占位（Web `<Reveal inline placeholder={<LoadingText width />}>`）。
-    var subtitleLoading: CGFloat? = nil
     @ViewBuilder var actions: () -> Actions
     var body: some View {
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(eyebrow.joined(separator: " · ")).font(V3.sans(12, weight: .medium)).foregroundStyle(V3.fnt).frame(height: 18)
-                Text(title).font(V3.serif(28)).foregroundStyle(V3.txt).frame(height: 36).padding(.top, compact ? 9 : 8)
-                if let subtitleLoading {
-                    V3LoadingText(width: subtitleLoading, size: compact ? 13 : 14)
-                        .frame(height: compact ? 16 : subtitleHeight ?? 20, alignment: .leading).padding(.top, 6)
-                } else if let subtitle {
-                    Text(subtitle).font(V3.sans(compact ? 13 : 14)).foregroundStyle(V3.sub).lineLimit(1)
-                        .frame(height: compact ? 16 : subtitleHeight).padding(.top, compact ? 6 : 6)
-                }
-            }
+        HStack(alignment: .center, spacing: 24) {
+            Text(title).font(V3.serif(28)).foregroundStyle(V3.txt).fixedSize().accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            HStack(spacing: compact ? 8 : 10) { actions() }.padding(.top, compact ? 32 : 31)
-        }
+            actions()
+        }.frame(height: V3PageMetrics.head)
+    }
+}
+
+/// 一级页面从上到下的几个固定高度。
+enum V3PageMetrics {
+    /// 页头距顶、页头行高
+    static let top: CGFloat = 52, head: CGFloat = 36
+    /// 页头到下面标签工具栏（44 高）的距离；到卡片网格的距离
+    static let bar: CGFloat = 14, grid: CGFloat = 24
+}
+
+/// 页头右侧的几个数（Web `.pool-stats`）：24 数字在上、12 说明在下，竖线分隔。整块 50 高，在 36 高的页头里上下各多出 7，不撑高页头。
+struct V3HeadStats: View {
+    struct Item: Identifiable {
+        let label: String
+        /// 还没读到时为 nil，画一条占位
+        let value: String?
+        var tint: Color = V3.txt
+        var labelTint: Color = V3.fnt
+        var help = ""
+        var id: String { label }
+    }
+    let items: [Item]
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(items) { item in
+                if item.id != items.first?.id { Rectangle().fill(V3.cl).frame(width: 1, height: 32).padding(.horizontal, 11.5) }
+                VStack(spacing: 2) {
+                    Group {
+                        if let value = item.value { Text(value).font(V3.number(24)).foregroundStyle(item.tint) }
+                        else { V3Skeleton(width: 44, height: 24, radius: 5) }
+                    }.frame(height: 30)
+                    Text(item.label).font(V3.sans(12)).foregroundStyle(item.labelTint).frame(height: 18)
+                }
+                .fixedSize().help(item.help).accessibilityElement(children: .combine)
+            }
+        }.accessibilityElement(children: .contain)
     }
 }
 
@@ -94,6 +118,20 @@ struct V3ButtonStyle: ButtonStyle {
             }
             .opacity(enabled ? 1 : 0.38)
             .contentShape(shape)
+    }
+}
+
+/// 工具栏里的方角按钮（Web `.v3-btn.is-tool`）：32 高、圆角 8，和搜索框、筛选同形。
+struct V3ToolButtonStyle: ButtonStyle {
+    var dark = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        HStack(spacing: 6) { configuration.label }
+            .font(V3.sans(13, weight: .medium)).foregroundStyle(dark ? Color.white : V3.txt).lineLimit(1).fixedSize()
+            .padding(.horizontal, 12).frame(height: 32)
+            .background(dark ? (configuration.isPressed ? Color(hex: 0x0E0E0D) : V3.txt) : (configuration.isPressed ? V3.field : .white), in: shape)
+            .overlay(shape.strokeBorder(dark ? .clear : V3.cl)).opacity(enabled ? 1 : 0.38).contentShape(shape)
     }
 }
 
@@ -151,23 +189,6 @@ struct V3Segmented<Value: Hashable>: View {
         .padding(3).frame(height: height)
         .background(Color(hex: 0xF0F0EE), in: RoundedRectangle(cornerRadius: 8))
         .fixedSize()
-    }
-}
-
-/// macOS 稿 ScopeButton（Finder 搜索范围栏 / `.accessoryBar` 观感）：筛选标签无描边，选中 10% 黑底。
-struct V3ScopeButton: View {
-    let label: String
-    let selected: Bool
-    let action: () -> Void
-    @State private var hover = false
-    var body: some View {
-        Button(action: action) {
-            Text(label).font(V3.sans(12, weight: selected ? .medium : .regular)).lineLimit(1).fixedSize()
-                .foregroundStyle(selected || hover ? V3.txt : V3.sub)
-                .padding(.horizontal, 10).frame(height: 24)
-                .background(selected ? Color.black.opacity(0.1) : hover ? Color.black.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hover = $0 }.accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -255,15 +276,17 @@ enum LineFace {
     }
 }
 
-/// `.v3-page`：内容卡里的页面容器。最大宽度随内容卡宽度分档（<1180 为 860、≥1180 为 1100、≥1800 为 1400），
-/// 左右留白取 `max(24, 3% 卡宽)` 与居中余量中较大者，上 52、下 60，与 Web 的容器查询一致。
+/// `.v3-page`：内容区里的页面容器。左右留白和 Web `v3.css`「页边距」同一条规则（全站唯一定义，页面里不再另写）：
+/// 内容区宽的 4%，最小 24、最大 80；正文跟着窗口变宽，到 1400 封顶后才居中。上 52、下 60。
 struct V3Page<Content: View>: View {
-    var top: CGFloat = 52
+    var top: CGFloat = V3PageMetrics.top
     var bottom: CGFloat = 60
     @ViewBuilder var content: () -> Content
 
-    static func maxWidth(card: CGFloat) -> CGFloat { card >= 1800 ? 1400 : card >= 1180 ? 1100 : 860 }
-    static func gutter(card: CGFloat) -> CGFloat { max(max(24, card * 0.03), (card - maxWidth(card: card)) / 2) }
+    static func gutter(card: CGFloat) -> CGFloat { max(min(80, max(24, card * 0.04)), (card - 1400) / 2) }
+    /// 左右分栏的阅读页（岗位详情、面试记录、单题复盘）：主栏吃掉多出来的宽度，侧栏贴页边。
+    /// 侧栏宽和栏间距按内容区宽取（Web `--v3-side-w` / `--v3-split-gap`）
+    static func split(card: CGFloat) -> (side: CGFloat, gap: CGFloat) { card >= 1600 ? (360, 96) : card >= 1280 ? (320, 80) : (280, 64) }
 
     var body: some View {
         GeometryReader { geometry in

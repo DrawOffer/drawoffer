@@ -89,7 +89,7 @@ private actor DelayedIdentityAPI: APIClient {
 }
 
 @Test func navigationMatchesWebOrder() {
-    #expect(WorkspaceSection.sidebar.map(\.title) == ["首页", "我的简历", "简历模板", "投递看板", "面试日程", "模拟面试", "岗位广场", "资料库"])
+    #expect(WorkspaceSection.sidebar.map(\.title) == ["首页", "我的简历", "简历模板", "投递看板", "面试日程", "模拟面试", "面经题库", "岗位广场", "资料库"])
 }
 
 @Test func guestCannotListTemplates() async throws {

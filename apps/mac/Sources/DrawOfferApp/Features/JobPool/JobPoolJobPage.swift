@@ -1,36 +1,38 @@
 import SwiftUI
 import DrawOfferCore
 
-/// 岗位广场 C · 岗位详情（Web `JobView`；macOS 稿 01.09 标准多板块、01.10 含键值规格、01.11 空正文与右栏占位）：
-/// 左侧标题、标签与正文（正文区单独滚动），右侧公司、同方向岗位，底部固定「加入求职进程」「去官网投递」与投递截止。
+/// 岗位广场 C · 岗位详情（Web `JobView`；macOS 稿 01.13–01.17、01.20、01.21）：
+/// 左侧标题、标签与正文（正文区单独滚动），右侧简历匹配、公司、同方向岗位，底部固定「加入求职进程」「去官网投递」与投递截止。
 struct JobPoolJob: View {
     @Environment(SessionStore.self) private var session
     @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
     let jobID: String
+    let shelf: PoolShelf
+    /// 从哪家公司的页面点进来的
+    let fromCompany: String?
     let root: () -> Void
-    let openCompany: (String, JobPoolView.Query) -> Void
+    /// 第二个参数为 nil 时接着上次在那家公司选的条件
+    let openCompany: (String, PoolPlaza?) -> Void
+    let backToCompany: () -> Void
     let openJob: (String) -> Void
-    let openPlaza: (PoolPlaza) -> Void
+    /// 带着一个方向回到广场
+    let openCategory: (String) -> Void
     let openApplication: (String) -> Void
 
     @State private var job: JSONValue?
     @State private var state = "loading"
     @State private var company: JSONValue?
     @State private var companyLoading = true
-    @State private var related: [JSONValue] = []
+    @State private var related: [PoolJob] = []
     @State private var relatedLoading = true
     @State private var relatedTotal: Int?
     @State private var relatedTotalLoading = true
     @State private var revision = 0
     @State private var join = PoolJoin()
-    /// J2 / J3：求职进程里还没有岗位时说明加入有什么用；加入的是第一个岗位时接一句去练面试。
-    @State private var noApplications: Bool?
-    /// 点「加入」那一刻求职进程里是不是还没有岗位（加入之后再读就不是了）。
-    @State private var firstBeforeJoin = false
-    @State private var justJoinedFirst: String?
+    @State private var match: PoolJobMatch?
+    @State private var matchState = MatchState.loading
 
-    private var jobFirst: CoachSlot { CoachSlot(id: "plaza-job-first", user: session.coachUser) }
-    private var joinedFirst: CoachSlot { CoachSlot(id: "plaza-joined-first", user: session.coachUser) }
+    private enum MatchState { case loading, ready, failed, hidden }
 
     var body: some View {
         Group {
@@ -41,7 +43,7 @@ struct JobPoolJob: View {
                         PoolCrumbs(back: root, current: "岗位不存在")
                         PoolState(title: "没有找到这个岗位", message: "岗位可能已被移除，或链接不完整。", width: 314, stage: 96,
                                   art: { PoolUnavailableArt(tag: "链接已失效") }) {
-                            Button("返回岗位广场", action: root).buttonStyle(.plain).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.link)
+                            Button("返回岗位广场", action: root).buttonStyle(PoolGhostStyle())
                         }
                     }
                 }
@@ -58,27 +60,20 @@ struct JobPoolJob: View {
             }
         }
         .task(id: revision) { await load() }
-        .task(id: jobFirst.open || joinedFirst.open) {
-            guard jobFirst.open || joinedFirst.open else { return }
-            let list = try? await session.api.careerRequest(path: "/api/job-applications", method: "GET", query: ["limit": "1"], body: nil)
-            noApplications = list.map { ($0["items"]?.items ?? []).isEmpty }
-            if noApplications == true { firstBeforeJoin = true }
-        }
         .modifier(PoolJoinFeedback(join: join, open: openApplication, retry: { job in Task { await joinJob(job) } }))
-        .coachMarkHost()
     }
 
     private func detail(_ job: JSONValue) -> some View {
         let companyID = job["company"]?.text("id") ?? ""
         let companyName = job["company"]?.text("name") ?? ""
         return GeometryReader { proxy in
-            let gutter = V3Page<EmptyView>.gutter(card: proxy.size.width)
+            let gutter = V3Page<EmptyView>.gutter(card: proxy.size.width), split = V3Page<EmptyView>.split(card: proxy.size.width)
             VStack(alignment: .leading, spacing: 0) {
-                PoolCrumbs(back: root, trail: [(companyName, { openCompany(companyID, JobPoolView.Query()) })], current: job.text("title"))
-                HStack(alignment: .top, spacing: 48) {
-                    main(job, companyName: companyName).frame(maxWidth: 680, maxHeight: .infinity, alignment: .topLeading)
-                    Spacer(minLength: 0)
-                    side(job, companyID: companyID, companyName: companyName).frame(width: 300).frame(maxHeight: .infinity)
+                if fromCompany == companyID { PoolCrumbs(label: companyName, back: backToCompany, current: job.text("title")) }
+                else { PoolCrumbs(back: root, trail: [(companyName, { openCompany(companyID, nil) })], current: job.text("title")) }
+                HStack(alignment: .top, spacing: split.gap) {
+                    main(job, companyName: companyName).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    side(job, companyID: companyID, companyName: companyName).frame(width: split.side).frame(maxHeight: .infinity)
                 }
             }
             .padding(.horizontal, gutter).pageTop(38).padding(.bottom, 28)
@@ -91,8 +86,8 @@ struct JobPoolJob: View {
         let closed = job.text("availability_status") == "closed"
         let sections = JobPool.body(job)
         return VStack(alignment: .leading, spacing: 0) {
-            poolTitle(job).font(.system(size: 28, weight: .regular)).foregroundStyle(V3.txt).lineHeight(28, 40, .system)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 28)
+            poolTitle(job).font(V3.sans(28, weight: .medium)).foregroundStyle(V3.txt).lineHeight(28, 40, .system)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 20)
             tags(job, closed: closed).padding(.top, 10)
             if !closed && job.text("availability_status") == "missing" {
                 PoolNote(text: "本轮同步未发现该岗位，暂时保留；请到官网确认招聘状态。", icon: true).padding(.top, 16)
@@ -103,15 +98,14 @@ struct JobPoolJob: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(sections.enumerated()), id: \.offset) { _, section in bodySection(section) }
-                        sourceNote(companyName)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 12).padding(.bottom, 4)
                 }
             }
-            if sections.isEmpty { sourceNote(companyName) }
+            sourceNote(companyName)
         }
     }
 
-    /// 01.09 来源说明紧跟正文；正文为空时留在栏底。
+    /// 来源说明固定在栏底，不随正文滚动。
     private func sourceNote(_ companyName: String) -> some View {
         Text("内容同步自\(companyName)招聘官网，投递要求与最新状态以官网为准。").font(V3.sans(12)).foregroundStyle(V3.fnt).padding(.top, 20)
     }
@@ -120,7 +114,7 @@ struct JobPoolJob: View {
     private func tags(_ job: JSONValue, closed: Bool) -> some View {
         let education = job.text("education").nonEmptyValue ?? JobPool.attribute(job, "education_requirement")
         var parts: [AnyView] = [AnyView(HStack(spacing: 3) {
-            Image(systemName: "mappin").font(.system(size: 11))
+            SideIconView(icon: .pin, size: 12)
             Text(JobPool.cities(job).joined(separator: "、").nonEmptyValue ?? "地点未标明")
         }.foregroundStyle(V3.txt).fontWeight(.medium))]
         for tag in [JobPool.jobType(job), job.text("category"), education ?? ""] where !tag.isEmpty { parts.append(AnyView(Text(tag))) }
@@ -131,21 +125,25 @@ struct JobPoolJob: View {
 
     private func bodySection(_ section: JobPool.Section) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(section.title).font(.system(size: 15, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22)
-            ForEach(Array(section.blocks.enumerated()), id: \.offset) { _, block in
+            Text(section.title).font(V3.sans(15, weight: .semibold)).foregroundStyle(V3.txt).frame(height: 22)
+            ForEach(Array(section.blocks.enumerated()), id: \.offset) { index, block in
+                let underHead = index > 0 && section.blocks[index - 1].isHeading
                 switch block {
+                case .heading(let text):
+                    Text(text).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineHeight(14, 22)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, index == 0 ? 12 : 16)
                 case .paragraph(let line):
-                    paragraph(line).padding(.top, 10)
-                case .points(let points):
+                    paragraph(line).padding(.top, underHead ? 4 : 10)
+                case .points(let points, let from):
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(points.enumerated()), id: \.offset) { index, point in
                             HStack(alignment: .top, spacing: 0) {
-                                Text(String(format: "%02d", index + 1)).font(V3.number(12, weight: .regular)).foregroundStyle(V3.fnt2)
+                                Text(String(format: "%02d", from + index)).font(V3.number(12, weight: .regular)).foregroundStyle(V3.fnt2)
                                     .frame(width: 26, alignment: .leading).padding(.top, 4)
                                 paragraph(point)
                             }
                         }
-                    }.padding(.top, 12)
+                    }.padding(.top, underHead ? 8 : 12)
                 case .pairs(let pairs):
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
@@ -155,7 +153,7 @@ struct JobPoolJob: View {
                                 Text(pair.value).font(V3.sans(14)).foregroundStyle(V3.txt).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                             }.padding(.vertical, 2)
                         }
-                    }.padding(.top, 12)
+                    }.padding(.top, underHead ? 4 : 12)
                 }
             }
         }
@@ -187,6 +185,7 @@ struct JobPoolJob: View {
         VStack(alignment: .leading, spacing: 24) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if matchState != .hidden { matchBlock }
                     companyBlock(job, companyID: companyID, companyName: companyName)
                     relatedBlock(job)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -197,8 +196,54 @@ struct JobPoolJob: View {
         .padding(.top, 30)
     }
 
+    /// 简历匹配：进详情就用默认简历（或求职画像）在后端现算一份，不扣积分。
+    private var matchBlock: some View {
+        let result = matchState == .ready ? match : nil
+        let shown = result?.match?.ready == true ? result?.match : nil
+        let note = matchState == .failed ? "匹配度读取失败，请刷新页面重试。" : result?.note
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("简历匹配").font(V3.sans(15, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22).help(matchSource(result))
+                Spacer(minLength: 8)
+                if result?.needsResume == true { matchLink("去创建简历 ›") { router?.jump(.section(.resumes)) } }
+                else if let id = result?.resumeID, result?.match != nil { matchLink("按 JD 优化简历 ›") { router?.jump(.editResume(id)) } }
+            }
+            PoolMatchRing(score: shown?.score, busy: matchState == .loading).padding(.top, 14).frame(maxWidth: .infinity)
+            if let note {
+                Text(note).font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 21).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity).padding(.top, 12)
+            }
+            if let shown, !shown.hits.isEmpty || !shown.gaps.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !shown.hits.isEmpty { matchRow("已覆盖", shown.hits) }
+                    if !shown.gaps.isEmpty { matchRow("还缺", shown.gaps) }
+                }.padding(.top, 16)
+            }
+        }
+        .padding(.bottom, 20).overlay(alignment: .bottom) { Rectangle().fill(V3.line).frame(height: 1) }.padding(.bottom, 24)
+        .accessibilityElement(children: .contain).accessibilityLabel("简历匹配")
+    }
+
+    /// 悬停标题时说明分数按哪份算的。
+    private func matchSource(_ result: PoolJobMatch?) -> String {
+        guard let result else { return "" }
+        if result.resumeID != nil { return "\(result.linked ? "投递简历" : "默认简历") · \(result.resumeTitle)" }
+        return result.byProfile ? "求职画像" : ""
+    }
+
+    private func matchLink(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(label, action: action).buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.blue).pointingHandCursor()
+    }
+
+    private func matchRow(_ label: String, _ words: [String]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label).foregroundStyle(V3.fnt).frame(width: 52, alignment: .leading)
+            Text(PoolJobMatch.words(words)).foregroundStyle(V3.txt).lineSpacing(21 - 13 * 1.2).fixedSize(horizontal: false, vertical: true)
+        }.font(V3.sans(13))
+    }
+
     private func companyBlock(_ job: JSONValue, companyID: String, companyName: String) -> some View {
-        let facts = [company?.text("industry") ?? "", company?.text("company_size") ?? "", company?.text("financing_stage") ?? ""].filter { !$0.isEmpty }
+        let industry = company?.text("industry") ?? ""
         let hot = Array(((company?["city_counts"]?.items ?? []).map { $0.text("name") }.nonEmptyArray
                          ?? (company?["cities"]?.items ?? []).compactMap(\.stringValue)).prefix(5))
         return VStack(alignment: .leading, spacing: 12) {
@@ -207,11 +252,8 @@ struct JobPoolJob: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(companyName).font(V3.sans(16, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 21)
                     if companyLoading { V3Skeleton(width: 56, height: 10, radius: 3).frame(height: 19) }
-                    else if !facts.isEmpty { Text(facts.joined(separator: " · ")).font(V3.sans(12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 19) }
+                    else if !industry.isEmpty { Text(industry).font(V3.sans(12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 19) }
                 }
-            }
-            if let description = company?.text("description").nonEmptyValue {
-                Text(description).font(V3.sans(12.5)).foregroundStyle(V3.sub).lineSpacing(5).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             if companyLoading {
                 HStack(spacing: 12) { Text("热招城市").foregroundStyle(V3.fnt); V3Skeleton(width: 132, height: 11, radius: 3) }.font(V3.sans(13)).frame(height: 21)
@@ -221,14 +263,14 @@ struct JobPoolJob: View {
                     Text(hot.joined(separator: "、")).foregroundStyle(V3.txt).fixedSize(horizontal: false, vertical: true)
                 }.font(V3.sans(13))
             }
-            Button { openCompany(companyID, JobPoolView.Query()) } label: { Text("查看\(companyName)全部岗位 ›") }
+            Button { openCompany(companyID, PoolPlaza()) } label: { Text("查看\(companyName)全部岗位 ›") }
                 .buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.blue).pointingHandCursor()
         }
         .padding(.bottom, 28).frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Rectangle().fill(V3.line).frame(height: 1) }
     }
 
-    /// 同方向岗位：所有公司里同一方向的最新三个；「全部 N 个」带着这个方向回到广场。
+    /// 同方向岗位：内容相近的三个别家岗位；「全部 N 个」带着这个方向回到广场（「其他」不算同方向，没有这个链接）。
     @ViewBuilder private func relatedBlock(_ job: JSONValue) -> some View {
         let category = job.text("category")
         if !category.isEmpty && (relatedLoading || !related.isEmpty) {
@@ -237,10 +279,8 @@ struct JobPoolJob: View {
                     Text("同方向岗位").font(V3.sans(15, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22)
                     Spacer(minLength: 8)
                     if relatedTotalLoading { V3Skeleton(width: 64, height: 11, radius: 3) }
-                    else {
-                        Button {
-                            var next = PoolPlaza(); next.panel.categories = [category]; openPlaza(next)
-                        } label: { Text("全部\(relatedTotal.map { $0 > 0 ? " \(JobPool.grouped($0)) 个" : "" } ?? "") ›") }
+                    else if category != JobPool.catchAllCategory {
+                        Button { openCategory(category) } label: { Text("全部\(relatedTotal.map { $0 > 0 ? " \(JobPool.grouped($0)) 个" : "" } ?? "") ›") }
                             .buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.blue).pointingHandCursor()
                     }
                 }.padding(.top, 24).padding(.bottom, 4)
@@ -252,12 +292,13 @@ struct JobPoolJob: View {
                         }.padding(.vertical, 10)
                     }.accessibilityElement(children: .ignore).accessibilityLabel("正在加载同方向岗位…")
                 } else {
-                    ForEach(related, id: \.["id"]) { item in
-                        Button { openJob(item.text("id")) } label: {
+                    ForEach(related) { item in
+                        Button { openJob(item.id) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                poolTitle(item).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 20)
-                                Text([item["company"]?.text("name") ?? "", JobPool.cities(item).first ?? "", JobPool.recruitment(item),
-                                      JobPool.relative(item.text("published_at"))].filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text([item.title, item.department ?? ""].filter { !$0.isEmpty }.joined(separator: " - "))
+                                    .font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 20)
+                                Text([item.company.name, item.locations.cities.first ?? "", item.recruitment,
+                                      JobPool.relative(item.publishedAt ?? "")].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(V3.sans(12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 18)
                             }.padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.buttonStyle(.plain)
@@ -299,14 +340,6 @@ struct JobPoolJob: View {
             }
             if let deadline, !closed, let parsed = JobPool.deadline(deadline) { deadlineText(parsed) }
         }
-        .coachTarget(joined == nil && !closed && jobFirst.open && noApplications == true, label: "岗位详情引导",
-                     message: "加入后，模拟面试就能对着这个岗位出题，\n投递进度也在投递看板跟进。",
-                     actions: [CoachAction(label: "知道了")]) { jobFirst.dismiss() }
-        .coachTarget(joined != nil && justJoinedFirst != nil && joinedFirst.open, label: "加入岗位后的下一步",
-                     message: "第一个岗位加好了。要不要对着它练一场？\n练完就有第一份报告。",
-                     actions: [CoachAction(label: "对着这个岗位练一场") { practiceJoined() }, CoachAction(label: "先接着看岗位")]) {
-            joinedFirst.dismiss(); jobFirst.dismiss()
-        }
     }
 
     /// 「11月30日截止，还剩 48 天」：剩余天数橙色；已过期整行灰色。
@@ -330,34 +363,89 @@ struct JobPoolJob: View {
         } catch is CancellationError { return }
         catch APIError.server(_, let code) where code == "JOB_POOL_NOT_FOUND" { state = "missing"; return }
         catch { state = "error"; return }
-        // 侧栏是附加信息：失败时直接不显示。
-        let companyID = job?["company"]?.text("id") ?? ""
-        let category = job?.text("category") ?? ""
-        async let companyValue: JSONValue? = companyID.isEmpty ? nil
-            : try? await session.api.careerRequest(path: "/api/job-pool/companies/\(companyID)", method: "GET", query: [:], body: nil)
-        async let relatedValue: JSONValue? = category.isEmpty ? nil
-            : try? await session.api.careerRequest(path: "/api/job-pool", method: "GET", query: ["job_category": category, "sort": "published"], body: nil)
-        async let totalValue: JSONValue? = category.isEmpty ? nil
-            : try? await session.api.careerRequest(path: "/api/job-pool/count", method: "GET", query: ["job_category": category], body: nil)
-        company = await companyValue; companyLoading = false
-        related = Array(((await relatedValue)?["items"]?.items ?? []).filter { $0.text("id") != jobID }.prefix(3)); relatedLoading = false
-        relatedTotal = (await totalValue)?["total"]?.integer; relatedTotalLoading = false
+        // 右栏是附加信息：各读各的，失败时直接不显示。
+        async let companyDone: Void = loadCompany()
+        async let relatedDone: Void = loadRelated()
+        async let totalDone: Void = loadRelatedTotal()
+        async let matchDone: Void = loadMatch()
+        _ = await (companyDone, relatedDone, totalDone, matchDone)
+    }
+
+    private func loadCompany() async {
+        if let id = job?["company"]?.text("id").nonEmptyValue {
+            company = try? await session.api.careerRequest(path: "/api/job-pool/companies/\(id)", method: "GET", query: [:], body: nil)
+        }
+        companyLoading = false
+    }
+
+    private func loadRelated() async {
+        if job?.text("category").isEmpty == false {
+            let items = (try? await session.api.send(JobPoolAPI.similar(jobID, limit: 3)))?.items ?? []
+            related = Array(items.filter { $0.id != jobID }.prefix(3))
+        }
+        relatedLoading = false
+    }
+
+    private func loadRelatedTotal() async {
+        if let category = job?.text("category").nonEmptyValue, category != JobPool.catchAllCategory {
+            relatedTotal = (try? await session.api.careerRequest(path: "/api/job-pool/count", method: "GET", query: ["job_category": category], body: nil))?["total"]?.integer
+        }
+        relatedTotalLoading = false
+    }
+
+    private func loadMatch() async {
+        matchState = .loading
+        do { match = try await session.api.send(JobPoolAPI.match(jobID)); matchState = .ready }
+        catch APIError.unauthorized { matchState = .hidden }
+        catch { if !Task.isCancelled { matchState = .failed } }
     }
 
     private func joinJob(_ value: JSONValue) async {
         await join.join(value, api: session.api, open: openApplication,
-            joined: { _, application in
+            joined: { id, application in
                 job = job?.with("joined_application_id", .string(application))
-                if firstBeforeJoin { justJoinedFirst = application }
+                shelf.patch(id, "joined_application_id", application)
             },
-            closed: { _ in job = job?.with("availability_status", .string("closed")) })
+            closed: { id in
+                job = job?.with("availability_status", .string("closed"))
+                shelf.patch(id, "availability_status", "closed")
+            })
+    }
+}
+
+/// 匹配分圆环（Web `MatchRing`）：下方开口约 260° 的圆弧，低于 60 红、60–79 黄、80 及以上蓝；没有分数时只有底轨。
+private struct PoolMatchRing: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    let score: Int?
+    let busy: Bool
+
+    private struct Arc: Shape {
+        var part: Double
+        var animatableData: Double { get { part } set { part = newValue } }
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.addArc(center: CGPoint(x: 80, y: 72), radius: 64, startAngle: .degrees(130), endAngle: .degrees(130 + 260 * part), clockwise: false)
+            return path
+        }
     }
 
-    /// 「对着这个岗位练一场」：进模拟面试设置页，面试岗位预选刚加入的这个（设置页读走 `pendingMockApplication`）。
-    private func practiceJoined() {
-        guard let application = justJoinedFirst else { return }
-        CoachGuide.shared.pendingMockApplication = application
-        router?.jump(.mock(nil))
+    private var color: Color { (score ?? 0) >= 80 ? V3.blue : (score ?? 0) >= 60 ? Color(hex: 0xD9A23A) : V3.red }
+
+    var body: some View {
+        let style = StrokeStyle(lineWidth: 6, lineCap: .round)
+        let track = Arc(part: 1).stroke(V3.line, style: style)
+        ZStack(alignment: .top) {
+            if busy && !still {
+                track.phaseAnimator([1, 0.45]) { view, value in view.opacity(value) } animation: { _ in .easeInOut(duration: 0.7) }
+            } else { track }
+            if let score, score > 0 { Arc(part: Double(min(100, score)) / 100).stroke(color, style: style) }
+            VStack(spacing: 2) {
+                Text(score.map(String.init) ?? "—").font(V3.number(40, weight: .bold)).foregroundStyle(V3.txt).frame(height: 48)
+                Text("匹配度").font(V3.sans(13)).foregroundStyle(V3.fnt).frame(height: 18)
+            }.padding(.top, 46)
+        }
+        .frame(width: 160, height: 140, alignment: .top)
+        .accessibilityElement(children: .ignore).accessibilityLabel(score.map { "匹配度 \($0) 分" } ?? "暂无匹配度")
     }
 }
 

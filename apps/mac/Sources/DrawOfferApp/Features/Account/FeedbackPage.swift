@@ -372,7 +372,7 @@ private struct FeedbackChipStyle: ButtonStyle {
 private struct FeedbackBackStyle: ButtonStyle {
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(hover || configuration.isPressed ? V3.txt : Color(hex: 0x73736E)).onHover { hover = $0 }
+        configuration.label.foregroundStyle(hover || configuration.isPressed ? V3.txt : Color(hex: 0x73736E)).onHover { hover = $0 }.titleRowControl()
     }
 }
 

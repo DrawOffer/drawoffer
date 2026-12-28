@@ -33,9 +33,9 @@ struct WorkspaceSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // 顶行 52 高，开关和铃铛与红绿灯同一水平中线（y=26）；左 88 起是侧栏开关，右侧铃铛与导航行右边对齐
+            // 顶行 52 高，开关和铃铛与红绿灯同一水平中线（y=26）；左 88 起是侧栏开关（全屏没有红绿灯，移到左边），右侧铃铛与导航行右边对齐
             HStack(spacing: 0) {
-                SidebarToggleButton(action: toggleSidebar).padding(.leading, 88)
+                SidebarToggleButton(action: toggleSidebar).padding(.leading, TitleRow.start)
                 Spacer()
                 AnnouncementBell(surface: Self.background).padding(.trailing, 8)
             }.frame(height: MainWindowSize.titleRow).background(Self.background).titleRowAbove()
@@ -181,7 +181,7 @@ struct TitleIconStyle: ButtonStyle {
             configuration.label.foregroundStyle(V3.sub).frame(width: 28, height: 28)
                 .background(.black.opacity(open || configuration.isPressed ? 0.07 : hovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
-        }
+        }.titleRowControl()
     }
 }
 
@@ -206,6 +206,7 @@ extension WorkspaceSection {
         case .jobs: .kanban
         case .schedule: .cal
         case .mock: .mic
+        case .notes: .book
         case .opportunities: .brief
         default: .folder
         }

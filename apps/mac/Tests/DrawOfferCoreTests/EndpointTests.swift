@@ -94,8 +94,8 @@ private func check<T>(_ endpoint: Endpoint<T>, _ expected: String, query: [Strin
     check(HomeAPI.openNudge("5"), "POST /api/xiaohui/home/nudges/5/open")
     check(HomeAPI.suggestions(), "GET /api/agent/suggestions")
     check(HomeAPI.suggestions(wait: true), "GET /api/agent/suggestions", query: ["wait": "true"])
-    check(HomeAPI.mockHook(topic: "缓存一致性", hint: "上次差一点", wait: true), "GET /api/mock-interviews/home-hook",
-          query: ["topic": "缓存一致性", "hint": "上次差一点", "wait": "true"])
+    check(HomeAPI.mockHook(topic: "缓存一致性"), "GET /api/mock-interviews/home-hook",
+          query: ["topic": "缓存一致性"])
     check(ProfileAPI.jobReadiness(), "GET /api/account/career-profile/job-readiness")
     check(LibraryAPI.jobArchives(), "GET /api/datasets/job-archives")
     check(LibraryAPI.updateJobArchive("12", color: .blue), "PUT /api/datasets/job-archives/12")

@@ -167,8 +167,7 @@ struct CareerApplicationDetailView: View {
         let advancing = step.primary?.action == .advance || step.secondary?.action == .advance
         let top = TitleRow.top(40, taken: taken)
         return GeometryReader { geometry in
-            // 稿：内容区 1179 宽时左边 64；更宽时内容最多 1200 居中
-            let gutter = max(max(40, geometry.size.width * 0.054), (geometry.size.width - 1200) / 2)
+            let gutter = V3Page<EmptyView>.gutter(card: geometry.size.width)
             let width = max(0, geometry.size.width - gutter * 2)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -287,7 +286,7 @@ struct CareerApplicationDetailView: View {
         let files = details.values.reduce(0) { $0 + ($1["assets"]?.items.count ?? 0) }
         let removed = ["\(deck.stations.count) 站记录", "面试记录", "笔试题", reviews > 0 ? "\(reviews) 篇复盘" : nil].compactMap { $0 }.joined(separator: "、")
         let kept = files > 0 ? "资料库里的 \(files) 份文件（只是不再关联这条投递）" : "资料库里的文件"
-        return "删除后无法恢复。岗位也会从岗位看板上移除。\n会删除：\(removed)\n会保留：\(kept)"
+        return "删除后无法恢复。岗位也会从投递看板上移除。\n会删除：\(removed)\n会保留：\(kept)"
     }
 
     /// 从电脑选资料：选好后进资料页底部浮层，逐个选放进哪一轮、怎么处理。录音入口只收录音和视频，

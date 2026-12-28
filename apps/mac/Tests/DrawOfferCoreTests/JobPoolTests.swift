@@ -49,7 +49,7 @@ import Testing
     plaza.panel.cities = ["上海", "北京"]
     plaza.panel.categories = ["研发"]
     plaza.type = "campus"; plaza.intent = true
-    #expect(plaza.filterLabel == "上海、北京 · 研发")
+    #expect(plaza.filterLabel == "筛选 · 3")
     #expect(plaza.filter(keyword: "后端") == ["keyword": "后端", "recruitment_type": "campus", "intent": "true", "city": JobPool.multi(["北京", "上海"]), "job_category": "研发"])
     // 搜索时综合改按相关度，不带种子；最新发布也不带种子。
     #expect(plaza.listQuery(keyword: "后端", seed: "abc", cursor: "c1")["sort"] == "relevance")
@@ -57,17 +57,20 @@ import Testing
     plaza.panel.sort = "published"
     #expect(plaza.listQuery(keyword: "", seed: "abc")["seed"] == nil)
     plaza.panel.cities = ["北京", "上海", "深圳"]
-    #expect(plaza.filterLabel == "北京、上海 等 3 城 · 研发")
+    #expect(plaza.filterLabel == "筛选 · 5")
     var timeOnly = PoolPlaza(); timeOnly.panel.within = "7d"; timeOnly.panel.excludeJoined = true
-    #expect(timeOnly.filterLabel == "筛选 · 2 项")
+    #expect(timeOnly.filterLabel == "筛选 · 2")
     #expect(timeOnly.panel.query == ["published_within": "7d", "exclude_joined": "true"])
     plaza.q = "后端"
     #expect(plaza.emptySummary == "后端 · 北京 · 上海 · 深圳 · 研发 · 校招")
     plaza.mode = .company
     #expect(plaza.cleared().mode == .company && !plaza.cleared().filtered)
-    #expect(PoolPlaza.keyword(" 后 ") == "" && PoolPlaza.keyword(" 后端 ") == "后端")
-    var one = PoolPlaza(); one.panel.cities = ["杭州"]; one.panel.categories = ["产品", "设计"]
-    #expect(one.carry(keyword: "运营") == ("运营", "杭州", "", ""))
+    #expect(PoolPlaza.keyword(" 后 ") == "后" && PoolPlaza.keyword(" 后端 ") == "后端")
+    // 进公司页带上全部条件；清除筛选仍留在这家公司。
+    let company = plaza.carried(to: "9", keyword: "运营")
+    #expect(company.mode == .job && company.panel == plaza.panel && company.type == "campus")
+    #expect(company.filter(keyword: "运营")["company_ids"] == "9")
+    #expect(company.cleared().companyID == "9" && !company.cleared().filtered)
 }
 
 @Test func jobPoolMultiValueQueryExpandsToRepeatedParameters() {
@@ -78,26 +81,44 @@ import Testing
     #expect(JobPool.multi(["上海", "北京"]) == JobPool.multi(["北京", "上海"]))
 }
 
-@Test func jobPoolPanelKeepsCityOrderAndPickedItems() {
-    let order = ["北京", "上海", "深圳", "杭州", "广州", "成都", "南京", "武汉", "西安", "苏州", "宁波"]
-    #expect(JobPool.panelCities(order: order, counted: order, picked: ["宁波"], needle: "", all: false) == ["宁波"] + Array(order.prefix(9)))
-    #expect(JobPool.panelCities(order: order, counted: order, picked: [], needle: "", all: true) == order)
-    #expect(JobPool.panelCities(order: order, counted: order + ["南通"], picked: [], needle: "南", all: false) == ["南京", "南通"])
-    #expect(JobPool.hasMoreCities(order: order, needle: ""))
-    #expect(!JobPool.hasMoreCities(order: order, needle: "南"))
-    let categories = JobPool.sortCategories(["其他", "运营", "研发", "产品", "法务", "设计", "技术", "职能", "质量", "供应链", "市场与销售"])
-    #expect(Array(categories.prefix(4)) == ["研发", "技术", "产品", "设计"])
-    #expect(JobPool.panelCategories(categories, picked: ["法务"], all: false).count == 10)
+@Test func jobPoolPanelKeepsOrderAndGroupsDirections() {
+    let order = ["北京", "上海", "深圳", "南京"]
+    #expect(JobPool.panelCities(pinned: ["宁波"], order: order, counted: order, picked: ["宁波", "上海"], needle: "") == ["宁波"] + order)
+    #expect(JobPool.panelCities(pinned: [], order: order, counted: order + ["南通"], picked: [], needle: "南") == ["南京", "南通"])
+    let names = JobPool.panelCategories(pinned: ["产品"], order: ["后端", "其他", "产品"], counted: [], fallback: ["前端"], picked: ["法务"])
+    #expect(names == ["产品", "后端", "前端", "法务"])
+    let groups = [PoolCategoryGroup(name: "技术开发", categories: ["前端", "后端", "算法"]), PoolCategoryGroup(name: "产品设计", categories: ["产品", "设计"])]
+    #expect(JobPool.directionRows(groups, names: names, pinned: ["产品"]) == [
+        PoolCategoryGroup(name: "产品设计", categories: ["产品"]), PoolCategoryGroup(name: "技术开发", categories: ["前端", "后端"]),
+        PoolCategoryGroup(name: "更多", categories: ["法务"]),
+    ])
+    #expect(JobPool.directionRows([], names: names, pinned: []).isEmpty)
+}
+
+@Test func jobPoolBodyKeepsCountingAcrossSubheads() {
+    let item = { (type: String, text: String) in JSONValue.object(["type": .string(type), "text": .string(text)]) }
+    let job: JSONValue = .object(["description_sections": .object(["sections": .array([.object(["title": .string("任职要求"), "items": .array([
+        item("subhead", "必备"), item("list", "甲"), item("list", "乙"), item("subhead", "加分"), item("list", "丙"),
+    ])])])])])
+    #expect(JobPool.body(job).first?.blocks == [.heading("必备"), .points(["甲", "乙"]), .heading("加分"), .points(["丙"], from: 3)])
+}
+
+@Test func jobPoolMatchNotes() {
+    let none = PoolJobMatch(match: nil, resumeID: nil, resumeTitle: "", linked: false, byProfile: false)
+    #expect(none.needsResume && none.note?.hasPrefix("创建第一份简历") == true)
+    let empty = PoolJobMatch(match: nil, resumeID: "1", resumeTitle: "示例", linked: false, byProfile: false)
+    #expect(empty.note == "官网没有写岗位正文，暂时算不出匹配度。")
+    #expect(PoolJobMatch.words(["一", "二", "三", "四", "五", "六", "七"]) == "一、二、三、四、五、六 等 7 项")
 }
 
 @Test func jobPoolIntentDeadlineAndHighlight() {
     let ready = PoolIntent(.object(["state": .string("ready"), "target_role": .string("后端工程师"), "category": .string("研发"),
                                     "cities": .array([.string("上海"), .string("杭州")]), "types": .array([.string("campus")]),
                                     "profile_ready": .bool(false), "missing": .array([.object(["key": .string("skills"), "label": .string("技能")])])]))
-    #expect(ready.ready && ready.summary == "研发 · 上海、杭州 · 校招")
-    #expect(ready.tip == "补全技能后可按匹配度优先排序")
-    #expect(PoolIntent(.object(["state": .string("ready"), "target_role": .string("产品经理"), "cities": .array([]), "types": .array([])])).summary == "产品经理")
-    #expect(PoolIntent(nil).state == "signed_out")
+    #expect(ready.ready && ready.link == "去完善求职画像")
+    #expect(ready.tip == "当前按已有信息推荐；完善求职画像（补全技能）后，推荐定位会更准确。")
+    #expect(PoolIntent(.object(["state": .string("missing_role")])).link == "去设置求职画像")
+    #expect(PoolIntent(nil).state == "signed_out" && PoolIntent(nil).link == nil)
     var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
     let now = ISO8601DateFormatter().date(from: "2026-10-13T04:00:00Z")!
     #expect(JobPool.deadline("2026-11-30", now: now, calendar: calendar) == .left("11月30日", days: 48))

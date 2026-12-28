@@ -27,7 +27,7 @@ private struct ScheduleCreate: Identifiable {
 }
 
 /// 08 · 面试日程（Figma `5:20` 分区 214:7895）：07.1 月视图 / 07.2 周视图，日历占满整页（与 Web 一致，没有日历下方的「接下来」）；
-/// 页头「SCHEDULE · 本月 N 个日程 / 面试日程 / 今天几场 + 下一场」，右侧月 | 周胶囊和「‹ 日期 ›」，点日期选月（07.3）或选周（07.4）。
+/// 页头右侧是月 | 周切换和「‹ 日期 ›」，点日期选月（07.3）或选周（07.4）。
 /// 新建面试只从投递看板已有岗位推进（推进弹窗），场次详情与没有岗位的提示在 ScheduleDialogs.swift。
 struct InterviewScheduleView: View {
     @Environment(SessionStore.self) private var session
@@ -65,7 +65,6 @@ struct InterviewScheduleView: View {
     private func format(_ date: Date, _ pattern: String) -> String { ScheduleInk.format(date, pattern) }
     private func at(_ day: Date, minute: Int) -> Date { calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day)! }
     private var heading: String { SchedulePage.title(month: mode == "month", anchor: anchor) }
-    private var subtitle: String { SchedulePage.subtitle(interviews, now: Date()) }
     /// 首次加载、还没有任何日程数据。
     private var firstLoad: Bool { !account.isEmpty && loading && loadedAccount != account }
     /// 场次能否改期 / 改作答计划：仍为 scheduled。
@@ -147,10 +146,10 @@ struct InterviewScheduleView: View {
                 if firstLoad { V3SkeletonCalendar(label: "正在加载求职数据…") }
                 else if mode == "month" { monthView } else { weekView }
             }
-                .frame(minHeight: 280, maxHeight: .infinity, alignment: .top).padding(.top, 14)
+                .frame(minHeight: 280, maxHeight: .infinity, alignment: .top).padding(.top, 20)
                 .overlay(alignment: .topTrailing) { if loading && !firstLoad { ProgressView().controlSize(.small).padding(6) } }
         }
-        .padding(.top, 64).padding(.bottom, 32)
+        .padding(.top, V3PageMetrics.top).padding(.bottom, 32)
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, max(0, pageGutter))
         .background { GeometryReader { geometry in Color.clear.onAppear { pageGutter = V3Page<EmptyView>.gutter(card: geometry.size.width) }
@@ -158,29 +157,18 @@ struct InterviewScheduleView: View {
         .background { Button("") { create(start: at(calendar.startOfDay(for: anchor), minute: 9 * 60)) }.keyboardShortcut("n", modifiers: .command).opacity(0) }
     }
 
-    // MARK: Head（07.1 / 07.2：眉题、衬线页面名、一句说明；右侧月 | 周胶囊 + 无框翻页「‹ 日期 ›」，点日期打开选择）
+    // MARK: Head（右侧月 | 周切换 + 无框翻页「‹ 日期 ›」，点日期打开选择）
 
     private var head: some View {
-        HStack(alignment: .top, spacing: 24) {
-            VStack(alignment: .leading, spacing: 0) {
-                // Web `SkeletonSchedule`：眉题里的数量与副标题在首次加载时是文字占位（96 / 220 宽）
-                HStack(spacing: 0) {
-                    Text(verbatim: "SCHEDULE · ")
-                    if firstLoad { V3LoadingText(width: 96, size: 11) } else { Text(verbatim: SchedulePage.rangeCount(interviews, month: mode == "month", anchor: anchor)) }
-                }.font(V3.sans(11)).foregroundStyle(ScheduleInk.faint).frame(height: 13)
-                Text("面试日程").font(V3.serif(28)).foregroundStyle(V3.txt).frame(height: 40).padding(.top, 13)
-                Group {
-                    if firstLoad { V3LoadingText(width: 220, size: 13) } else { Text(subtitle).font(V3.sans(13)).foregroundStyle(V3.sub).lineLimit(1) }
-                }.frame(height: 16).padding(.top, 2)
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                ScheduleModeSwitch(selection: $mode).accessibilityElement(children: .contain).accessibilityLabel("日程视图")
+        V3PageHead(title: "面试日程") {
+            HStack(spacing: 16) {
+                V3Segmented(options: [("month", "月"), ("week", "周")], selection: $mode, segmentWidth: 40, height: 32)
+                    .accessibilityElement(children: .contain).accessibilityLabel("日程视图")
                 HStack(spacing: 2) {
                     navButton(systemImage: "chevron.left", label: mode == "month" ? "上个月" : "上一周") { shift(-1) }
                     Button { datePicker.toggle() } label: {
                         Text(heading).font(.system(size: 13, weight: .medium).monospacedDigit()).foregroundStyle(V3.txt).lineLimit(1)
-                            .frame(width: 132, height: 28).background(datePicker ? V3.field : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+                            .frame(width: 132, height: 32).background(datePicker ? V3.field : .clear, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("选择其他日期").accessibilityLabel("\(heading)，选择其他日期")
                     .popover(isPresented: $datePicker, arrowEdge: .bottom) {
@@ -193,12 +181,12 @@ struct InterviewScheduleView: View {
                         }
                     }
                     navButton(systemImage: "chevron.right", label: mode == "month" ? "下个月" : "下一周") { shift(1) }
-                }.padding(.leading, 20)
-            }.frame(height: 30).padding(.top, 25)
+                }
+            }
         }
     }
     private func navButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: systemImage).font(.system(size: 11, weight: .medium)).foregroundStyle(V3.sub).frame(width: 28, height: 28).contentShape(Rectangle()) }
+        Button(action: action) { Image(systemName: systemImage).font(.system(size: 11, weight: .medium)).foregroundStyle(V3.sub).frame(width: 28, height: 32).contentShape(Rectangle()) }
             .buttonStyle(.plain).accessibilityLabel(label)
     }
     private func shift(_ amount: Int) {
@@ -546,25 +534,6 @@ struct InterviewScheduleView: View {
             interviews = items.map(ScheduledInterview.init); applications = jobs
         } catch { if !Task.isCancelled { failure = "排期加载失败，请检查连接或重新登录后重试。" } }
         if !Task.isCancelled { loading = false }
-    }
-}
-
-/// 07.1 月 | 周：浅灰胶囊槽，选中项白底细描边胶囊。
-private struct ScheduleModeSwitch: View {
-    @Binding var selection: String
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach([("month", "月"), ("week", "周")], id: \.0) { value, label in
-                let on = selection == value
-                Button { selection = value } label: {
-                    Text(label).font(V3.sans(12, weight: on ? .medium : .regular)).foregroundStyle(on ? V3.txt : V3.fnt)
-                        .frame(width: 40, height: 22)
-                        .background { if on { Capsule().fill(.white).overlay(Capsule().strokeBorder(V3.line)) } }
-                        .contentShape(Capsule())
-                }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(2).background(Color(hex: 0xF0F0EE), in: Capsule()).fixedSize()
     }
 }
 

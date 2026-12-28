@@ -36,7 +36,7 @@ struct CareerStageDetailView: View {
     private var transcribing: Bool { ["queued", "running"].contains(transcription?.text("status") ?? "") }
 
     var body: some View {
-        ScrollView {
+        GeometryReader { geometry in ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if session.text("id").isEmpty {
                     CareerBreadcrumb(back: "← 求职进度", current: "阶段记录", action: back)
@@ -60,9 +60,9 @@ struct CareerStageDetailView: View {
                     }
                 }
             }
-            .pageTop(35).padding(.bottom, 64).frame(maxWidth: 860).padding(.horizontal, 32)
+            .pageTop(35).padding(.bottom, 64).padding(.horizontal, V3Page<EmptyView>.gutter(card: geometry.size.width))
             .frame(maxWidth: .infinity, alignment: .top)
-        }
+        } }
         .foregroundStyle(CareerPalette.text).font(LibraryTypography.sans(13))
         .task(id: refreshed) { await load() }
         // Transcription and review generation finish in the background; refresh while they run.

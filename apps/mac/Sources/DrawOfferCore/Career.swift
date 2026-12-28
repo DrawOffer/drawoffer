@@ -22,8 +22,10 @@ public struct CareerApplication: Identifiable, Sendable {
     public var title: String { raw.text("job_title_snapshot") }
     public var lockVersion: Int { raw["lock_version"]?.integer ?? 0 }
     public var ended: Bool { raw.text("lifecycle_status") == "terminated" || !["", "active"].contains(raw.text("status")) }
-    public var logoRequest: (path: String, revision: String)? {
-        guard let url = URLComponents(string: raw.text("company_logo_url")), url.scheme == nil, url.host == nil, url.fragment == nil,
+    public var logoRequest: (path: String, revision: String)? { Self.logoRequest(raw.text("company_logo_url")) }
+    /// 存在岗位里的公司图标（`/api/job-descriptions/{id}/logo?v=<内容哈希>`）要带登录读；别的地址返回 nil。
+    public static func logoRequest(_ address: String) -> (path: String, revision: String)? {
+        guard let url = URLComponents(string: address), url.scheme == nil, url.host == nil, url.fragment == nil,
               DesktopRoutes.match(path: url.path, method: "GET")?.template == "/api/job-descriptions/{id}/logo",
               url.queryItems?.count == 1, let query = url.queryItems?.first, query.name == "v", let revision = query.value,
               revision.count == 64, revision.allSatisfy({ ("0"..."9").contains(String($0)) || ("a"..."f").contains(String($0)) }) else { return nil }
@@ -61,7 +63,6 @@ public struct CareerApplication: Identifiable, Sendable {
         return stageLabel
     }
     public var movable: Bool { !ended && stage != "offer" }
-    public var scheduleDate: Date? { guard ["assessment", "written_test", "ai_interview", "interview"].contains(stage) else { return nil }; return Self.date(raw.text("next_session_start_at")) }
     public static func date(_ text: String) -> Date? {
         // 不带时区的时间（如 `2026-10-31T06:28:41.227684`）按本地时间读，与浏览器 `new Date()` 一致。
         ISOTime.parse(text, zoneless: .current)
@@ -76,39 +77,7 @@ public enum CareerStage {
         let rank = keys.firstIndex(of: item.stage) ?? 0
         return candidates.filter { $0 == "interview" ? rank <= (keys.firstIndex(of: $0) ?? 0) : rank < (keys.firstIndex(of: $0) ?? 0) }
     }
-    public static func canAdvance(_ item: CareerApplication, to column: String, stage: String? = nil) -> Bool {
-        let target = stage ?? (column.hasPrefix("interview:") ? "interview" : column)
-        guard item.movable, item.column != column, target != "pending" else { return false }
-        return target == "ended" || (keys.firstIndex(of: target) ?? -1) >= (keys.firstIndex(of: item.stage) ?? Int.max)
-    }
     public static func label(_ key: String) -> String { ["pending": "待投递", "screening": "筛选中", "assessment": "测评", "written_test": "笔试", "ai_interview": "AI 面试", "interview": "面试中", "offer": "Offer", "ended": "已结束"][key] ?? key }
-    public static func columns(_ applications: [CareerApplication]) -> [String] {
-        let rounds = Dictionary(grouping: applications.filter { ["interview", "ai_interview"].contains($0.stage) }, by: \.column)
-        let ordered = rounds.keys.sorted {
-            let left = rounds[$0]?.compactMap { $0.raw["current_round_no"]?.integer }.filter { $0 > 0 }.min() ?? Int.max
-            let right = rounds[$1]?.compactMap { $0.raw["current_round_no"]?.integer }.filter { $0 > 0 }.min() ?? Int.max
-            return left == right ? $0 < $1 : left < right
-        }
-        return keys.filter { $0 != "ai_interview" }.flatMap { $0 == "interview" ? (ordered.isEmpty ? ["interview:面试中"] : ordered) : [$0] }
-    }
-    public static func sorted(_ applications: [CareerApplication], earliest: Bool) -> [CareerApplication] {
-        // 比较器会被调用几千次，时间先各取一次。
-        struct Keyed { let item: CareerApplication; let id: String; let schedule, completed: Date?; let created: Date }
-        return applications.map {
-            Keyed(item: $0, id: $0.id, schedule: earliest ? nil : $0.scheduleDate, completed: earliest ? nil : $0.completedSchedule,
-                  created: CareerApplication.date($0.raw.text("created_at")) ?? .distantFuture)
-        }.sorted { left, right in
-            if left.schedule != right.schedule {
-                guard let l = left.schedule, let r = right.schedule else { return left.schedule != nil }
-                return l < r
-            }
-            if left.completed != right.completed {
-                guard let l = left.completed, let r = right.completed else { return left.completed != nil }
-                return l > r
-            }
-            return left.created == right.created ? left.id.localizedStandardCompare(right.id) == .orderedAscending : left.created < right.created
-        }.map(\.item)
-    }
 }
 
 private extension String { func nonempty(_ fallback: String) -> String { isEmpty ? fallback : self } }

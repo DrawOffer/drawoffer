@@ -102,7 +102,7 @@ struct WorkspaceView: View {
                         HStack(spacing: 4) {
                             SidebarToggleButton(action: showSidebar)
                             AnnouncementBell(surface: .white)
-                        }.frame(height: MainWindowSize.titleRow).padding(.leading, 88)
+                        }.frame(height: MainWindowSize.titleRow).padding(.leading, TitleRow.start)
                     }
                 }
             }
@@ -122,7 +122,7 @@ struct WorkspaceView: View {
         .centeredAlert("安装浏览器插件", isPresented: $pluginNotice) {
             Button("在浏览器打开") { WebBridge.open("/career/applications", api: session.api) }
             Button("知道了", role: .cancel) {}
-        } message: { Text("浏览器插件在 Chrome / Edge 中使用，安装包与安装说明在 Web 的岗位看板页面提供。") }
+        } message: { Text("浏览器插件在 Chrome / Edge 中使用，安装包与安装说明在网页版的投递看板页面提供。") }
         // 反馈得积分（10.03–10.05）：整窗页面盖住侧栏，右上角「← 返回」回到原处；登录失效时压在登录页下面，写到一半的反馈还在
         .overlay {
             if router.feedbackShown {
@@ -191,12 +191,13 @@ struct WorkspaceView: View {
         switch router.section {
         case .home:
             if user != nil { // 离线示例没有账号，不读首页接口
-                // macOS 设计稿 02A：新用户 / 练第一场 / 有记忆三种首页，按长期记忆和模拟面试场次自动选
+                // macOS 设计稿 02A1：新用户 / 练第一场 / 日常三种首页，按长期记忆和模拟面试场次自动选
                 HomeMemoryView(editResume: { router.jump(.editResume($0)) },
                                practice: { router.jump(.mock($0)) },
                                openMock: { id, _ in router.jump(.mockSession(id)) },
                                navigate: { router.select($0) },
-                               addJob: { router.jump(.importJob) },
+                               practicePlan: { router.jump(.mockPractice($0)) },
+                               prepare: { id in router.jump(id.map { .application($0) } ?? .section(.schedule)) },
                                talk: { router.jump(.talk($0)) },
                                // 知识图谱「聊一聊」侧栏：↗ 在对话页接着聊同一条；新建对话后刷新侧栏「最近对话」
                                openChat: { router.jump(.chat($0)) },
@@ -206,6 +207,7 @@ struct WorkspaceView: View {
         case .mock:
             MockInterviewView(showSchedule: { router.select(.schedule) }, navigate: { router.select($0) }, incomingFocus: $router.mockFocus,
                               incomingSession: $router.mockSession, incomingPlan: $router.mockPlan, incomingApplication: $router.mockApplication,
+                              incomingNote: $router.mockNote, incomingRecords: $router.openMockRecords,
                               fullScreen: $mockFullScreen)
         case .schedule: InterviewScheduleView()
         case .jobs: JobsBoardView(openApplication: $router.openApplication, openMaterials: $router.openMaterials, openImport: $router.openImport, openJob: $router.openJob)
@@ -219,14 +221,16 @@ struct WorkspaceView: View {
                                   created: { _ in reloadChats() },
                                   deleted: { router.chatDeleted(); reloadChats() },
                                   sessionsChanged: reloadChats,
-                                  initialModelID: nil, initialDraft: chat.draft, nudge: chat.nudge,
+                                  initialModelID: nil, initialDraft: chat.draft, nudge: chat.nudge, note: chat.note,
                                   runningChanged: { id, running in
                                       if running { agentSessions.runningIDs.insert(id) } else { agentSessions.runningIDs.remove(id) }
                                   })
                     .id(chat.token)
             } else { Color.white }
+        case .notes:
+            if user != nil { InterviewNotesView(incoming: $router.openNote) }
         case .opportunities:
-            if user != nil { JobPoolView(openApplication: { router.jump(.application($0)) }, openCareerProfile: { router.jump(.careerProfile) }) }
+            if user != nil { JobPoolView(incomingJob: $router.openPoolJob, openApplication: { router.jump(.application($0)) }, openCareerProfile: { router.jump(.careerProfile) }) }
         case .account:
             if user != nil { AccountSection(career: $router.careerProfile) }
         }

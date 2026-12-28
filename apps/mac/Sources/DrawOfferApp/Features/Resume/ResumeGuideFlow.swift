@@ -239,9 +239,9 @@ struct ResumeGuideHead: View {
                         Image(systemName: "arrow.left").font(.system(size: 13))
                         Text("写第一份简历").font(V3.sans(15, weight: .medium)).foregroundStyle(V3.txt)
                     }.frame(height: 28).contentShape(Rectangle())
-                }.buttonStyle(.plain).help("返回").accessibilityLabel("返回")
+                }.buttonStyle(.plain).help("返回").accessibilityLabel("返回").titleRowControl()
                 Spacer(minLength: 16)
-                Button("不用引导") { flow.leaving = true }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.sub).disabled(flow.busy)
+                Button("不用引导") { flow.leaving = true }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.sub).disabled(flow.busy).titleRowControl()
             }
             HStack(spacing: 16) {
                 ForEach(ResumeGuideModel.Step.allCases, id: \.self) { item in
@@ -257,7 +257,7 @@ struct ResumeGuideHead: View {
                     .buttonStyle(.plain).disabled(!done || flow.busy)
                     .accessibilityLabel(item.label).accessibilityAddTraits(current ? .isSelected : [])
                 }
-            }
+            }.titleRowControl()
         }
         .centeredSheet(isPresented: $flow.leaving) {
             V3StandardDialog(title: "不用引导了？", subtitle: "写上的都留着，接下来在编辑器里自己改。", close: { flow.leaving = false }) {

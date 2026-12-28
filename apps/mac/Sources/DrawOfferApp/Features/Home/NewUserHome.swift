@@ -1,246 +1,137 @@
-import AppKit
 import DrawOfferCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: 01 新用户首页（Figma 02A·01 P1–P5）
-
+/// 新用户首页（Web `home/NewUserHome.tsx`，Figma 02A1）：左边欢迎和两个入口，右边小人推着一张空白简历，点它或把文件拖上来就开始导入。
+/// 正在读：纸上铺开用户自己的简历原件，小绘逐行读、把读到的技术搬到左下角（`HomeReadingPlan`）；读完直接打开编辑器。
+/// 这一屏里小绘只提示怎么开始，不能点。
 struct NewUserHome: View {
-    @Environment(SessionStore.self) private var session
     let reload: () -> Void
     let editResume: (String) -> Void
 
-    private enum Mode { case idle, drag }
-    @State private var mode: Mode = .idle
-    @State private var hovering = false
-    @State private var importFile: URL?
-    @State private var importOpen = false
-    @State private var readingID: String?
-    @State private var read = 0
-    @State private var busy = false
-    @State private var notice: String?
+    @Environment(SessionStore.self) private var session
+    @Environment(\.sketchScale) private var k
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var intake = ResumeIntake()
+    @State private var hovered = false
+    @State private var dragging = false
+    @State private var creating = false
+    @State private var cost = FeatureCostLabel.label(nil)
+    @State private var notice: MockNotice?
+    /// 进场只放一次
+    @State private var entered = false
+    @State private var clock = HomeReadingClock()
+    @State private var sheet: HomeResumeSheet?
+    @State private var plan = HomeReadingPlan(nil)
+    @State private var unreadable = false
 
-    private static let parts = ["基本信息", "教育经历", "实习经历", "项目经历", "技能"]
+    private var file: URL? { unreadable ? nil : intake.file }
 
     var body: some View {
-        let reading = readingID != nil
-        HomeHero(greeting: "欢迎来到职绘", title: reading ? "正在读你的简历" : "从第一份简历开始",
-                 intro: reading ? ["读完以后，经历和技术都会记下来，", "可以先去别处看看，这里会自动更新。"]
-                     : ["职绘会记住你写过的经历、练过的题、面过的每一场，", "之后改简历、练面试、复盘，都接着这些往下帮你。"],
-                 notice: notice) { layout in
-            if !reading {
-                Button("导入简历", action: pickFile).buttonStyle(HomePillStyle(height: layout.buttonHeight, font: 14, leading: 22, trailing: 22))
-                Button(action: writeOne) {
-                    HStack(spacing: 3) { Text("没有现成的，写一份"); Image(systemName: "chevron.right").font(.system(size: 11, weight: .medium)) }
-                }.buttonStyle(HomeTextLinkStyle()).disabled(busy)
-            }
-        } papers: { layout in stack(layout) }
-        .centeredSheet(isPresented: $importOpen) {
-            ResumeImportSheet(initialFile: importFile, close: { importOpen = false }, accepted: { _ in
-                importOpen = false
-                Task { await findReading() }
-            })
+        SketchCanvas {
+            if intake.active { reading } else if entered { idle(.infinity) } else { SketchTimeline(2700, key: "enter", content: idle) }
         }
-        .task { await findReading() }
-        .task(id: readingID) { await pollReading() }
-    }
-
-    // 右边的纸（Web `.nuh-stack`）：默认后面一张反向倾 5°、前面一张顺时针 4°（都绕纸的中心）；
-    // 悬停、拖文件进来、正在读时前一张摆正抬起、后一张收起。点纸和“导入简历”一样直接选文件。
-    private func stack(_ layout: HomeHeroLayout) -> some View {
-        let flat = mode != .idle || hovering || readingID != nil
-        let lifted = flat && readingID == nil
-        let k: CGFloat = layout.large ? 1 : 286 / 360, width = 360 * k, height = (480 * k).rounded()
-        let shape = RoundedRectangle(cornerRadius: 6)
-        // 位置都从内容区竖直中线、纸的水平中心算起
-        let rest: CGFloat = layout.large ? 0 : 13
-        return ZStack {
-            shape.fill(Color(hex: 0xF6F5F0)).overlay(shape.strokeBorder(HomePaper.edge))
-                .frame(width: width, height: height)
-                .shadow(color: .black.opacity(0.05), radius: 9, y: 6)
-                .rotationEffect(.degrees(flat ? -2 : -5))
-                .opacity(flat ? 0 : 1)
-                .offset(x: layout.large ? -33 : -15, y: rest - 4)
-            paper(scale: k)
-                .frame(width: width, height: height)
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(mode == .drag ? V3.blue : HomePaper.edge, style: StrokeStyle(lineWidth: mode == .drag ? 1.5 : 1, dash: mode == .drag ? [5, 4] : [])))
-                .shadow(color: .black.opacity(lifted ? 0.12 : 0.08), radius: lifted ? 22 : 14, y: lifted ? 22 : 10)
-                .rotationEffect(.degrees(flat ? 0 : 4))
-                .offset(y: rest - (flat ? (readingID != nil ? 12 : 20) * k : 0))
-            if let hint {
-                Text(hint).font(V3.sans(13)).foregroundStyle(readingID != nil ? V3.blue : V3.fnt).fixedSize()
-                    .offset(y: layout.hintY - layout.size.height / 2 - (flat ? 8 : 0))
-            }
-        }
-        .frame(width: width + 100, height: (layout.hintY + 16 - layout.size.height / 2) * 2)
-        .position(x: layout.paperCenterX, y: layout.size.height / 2)
-        .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.32), value: flat)
-        .onDrop(of: [.fileURL], isTargeted: Binding(get: { mode == .drag }, set: { targeted in
-            guard readingID == nil else { return }
-            mode = targeted ? .drag : .idle
-        })) { providers in
-            guard readingID == nil, let provider = providers.first else { return false }
+        .contentShape(Rectangle())
+        .onDrop(of: [.fileURL], isTargeted: Binding(get: { dragging }, set: { dragging = $0 && !intake.active && !creating })) { providers in
+            guard !intake.active, !creating, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
-                Task { @MainActor in mode = .idle; importFile = url; importOpen = true }
+                Task { @MainActor in dragging = false; upload(url) }
             }
             return true
         }
-    }
-
-    private var hint: String? {
-        if readingID != nil { return "正在读\(Self.parts[read])…  大约还要 \([40, 32, 20, 12, 6][min(read, 4)]) 秒" }
-        switch mode {
-        case .drag: return nil
-        case .idle: return hovering ? "支持 PDF、Word、Markdown" : "点这张纸，或者把简历文件拖上来"
+        .overlay { MockNoticeToast(notice: $notice) }
+        .task {
+            await intake.refresh(session.api)
+            let prices = try? await session.api.careerRequest(path: "/api/billing/feature-prices", method: "GET", query: [:], body: nil)
+            cost = FeatureCostLabel.label(prices?["items"]?.items.first { $0.text("featureCode") == "resume_import" })
+        }
+        .task(id: intake.taskID) { await intake.watch(session.api) }
+        .task(id: intake.file) { await open() }
+        .onChange(of: intake.active) { _, active in if active { entered = true; clock.reset() } }
+        .onChange(of: intake.parsed) { _, parsed in
+            guard parsed else { return }
+            if let id = intake.resultID { editResume(id) } else { reload() }
+        }
+        .onChange(of: intake.problem) { _, text in if let text { notice = MockNotice(title: "没有导入简历", message: text); intake.problem = nil } }
+        .centeredSheet(isPresented: Binding(get: { intake.fallback != nil }, set: { if !$0 { intake.fallback = nil } })) {
+            ResumeImportSheet(initialFile: intake.fallback?.url, close: { intake.fallback = nil }, accepted: { _ in
+                intake.fallback = nil
+                Task { await intake.refresh(session.api) }
+            })
         }
     }
 
-    @ViewBuilder private func paper(scale: CGFloat) -> some View {
-        if readingID != nil {
-            PaperSkeleton(read: read, scale: scale).background(HomePaper.fill)
-        } else if mode == .drag {
-            VStack(spacing: 14) {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 30, weight: .light))
-                Text("松手，开始读这份简历").font(V3.sans(17, weight: .medium))
-            }.foregroundStyle(V3.blue).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0xF3F6FD))
-        } else {
-            Button(action: pickFile) {
-                ZStack {
-                    PaperSkeleton(read: -1, scale: scale)
-                    if hovering {
-                        Color.white.opacity(0.6)
-                        Text("点一下，放进你的简历").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt)
-                    }
-                }.background(HomePaper.fill).contentShape(Rectangle())
-            }.buttonStyle(.plain).onHover { hovering = $0 }.accessibilityLabel("放进你的简历")
+    // MARK: 还没开始
+
+    private func idle(_ time: Double) -> some View {
+        SketchCanvas {
+            HomeIntro(eyebrow: "欢迎来到职绘", title: "从第一份简历开始", word: "简历", lines: ["职绘会记住你写过的经历、练过的题、面过的每一场，", "之后改简历、练面试、复盘，都接着这些往下帮你。"])
+            HStack(spacing: 12 * k) {
+                Button("导入简历", action: pick).buttonStyle(SketchButton(height: .xl))
+                Button("新建一份", action: create).buttonStyle(SketchButton(dark: false, height: .xl)).disabled(creating)
+            }.sketchTop(56, 248)
+            HomePaperScene(time: time) {
+                blank.opacity(dragging ? 0.3 : 1).animation(still ? nil : .easeOut(duration: 0.2), value: dragging)
+                if dragging { Text("松手，开始读这份简历").font(V3.sans(SketchType.size(18, k), weight: .medium)).foregroundStyle(V3.txt).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            HomeHit(box: HomeFigures.paper, action: pick).disabled(creating).onHover { hovered = $0 }.accessibilityLabel("放进你的简历").sketchTop(HomeFigures.paper.minX, HomeFigures.paper.minY)
+            HomeXiaohui(perch: .paper, speech: HomeSpeech(hovered ? ["支持 PDF、Word、Markdown", cost] : ["点一下这张纸，", "或者把简历文件拖上来"], at: .paper), time: time, from: 1250, to: 2350)
         }
     }
 
-    /// “导入简历”和点纸：打开导入窗口选文件。Web 2026-12-01 起点纸不再展开“上传 / 从空白写”两个选项。
-    private func pickFile() {
-        importFile = nil; importOpen = true
+    /// 空白简历，按纸里面的位置摆。
+    private var blank: some View {
+        let inside = HomePaperScene<EmptyView>.inside
+        return SketchCanvas { SketchLayer(HomeArt.blank) }.frame(width: HomeFigures.stage.width * k, height: HomeFigures.stage.height * k)
+            .offset(x: -inside.minX * k, y: -inside.minY * k)
     }
 
-    /// 首页“写一份”：用默认模板新建（固定名字，重名加序号）并进编辑器引导。
-    private func writeOne() {
-        guard !busy else { return }
-        busy = true; notice = nil
+    // MARK: 正在读
+
+    private var reading: some View {
+        let ready = !intake.uploading && (sheet != nil || file == nil), skip = intake.seen || still
+        return TimelineView(.animation(paused: still)) { context in
+            let b = still ? plan.end : clock.step(context.date, plan: plan, ready: ready, skip: skip), frame = plan.frame(b)
+            SketchCanvas {
+                HomeIntro(eyebrow: intake.fileName ?? "你的简历", title: "正在读你的简历", word: "简历", lines: ["读完会自动打开，经历和技能都会记下来。", "可以先去别处看看。"])
+                SketchWords(status, x: 56, y: 276, size: 13, tone: .faint)
+                HomeReadingTiles(plan: plan, frame: frame)
+                HomePaperScene(gaze: frame.gaze) {
+                    blank
+                    HomeReadingSheet(sheet: sheet, plan: plan, frame: frame)
+                }
+                HomeFlower(floating: false).frame(width: HomePerch.size * k, height: HomePerch.size * k)
+                    .offset(x: (frame.flower.x - HomePerch.size / 2) * k, y: (frame.flower.y - HomePerch.size / 2) * k).accessibilityHidden(true).sketchTop(0, 0)
+            }
+            .onChange(of: ready && b >= plan.end, initial: true) { _, over in if over { intake.markSeen() } }
+        }
+    }
+
+    private var status: String { intake.uploading ? "正在上传…" : file != nil && !intake.seen ? "正在逐行读" : "正在整理成可以编辑的简历" }
+
+    /// 打开原文件；打不开时照着空白简历看。
+    private func open() async {
+        sheet = nil; unreadable = false; plan = HomeReadingPlan(nil)
+        guard let url = intake.file else { return }
+        let next = await HomeResumeSheet.open(url)
+        guard !Task.isCancelled else { return }
+        if let next { plan = HomeReadingPlan(next); sheet = next } else { unreadable = true }
+    }
+
+    // MARK: 操作
+
+    private func pick() { if !creating, let url = intake.pick() { upload(url) } }
+    private func upload(_ url: URL) { Task { await intake.upload(url, api: session.api) } }
+
+    /// 用默认模板新建一份进编辑器。
+    private func create() {
+        guard !creating else { return }
+        creating = true
         Task {
-            defer { busy = false }
-            for title in ["我的第一份简历", "我的第一份简历 2", "我的第一份简历 3"] {
-                do {
-                    let result = try await session.api.careerRequest(path: "/api/resumes", method: "POST", query: [:],
-                                                                     body: .object(["title": .string(title), "guide": .bool(true)]))
-                    let id = (result["resume"] ?? result).display("id")
-                    if !id.isEmpty { editResume(id) }
-                    return
-                } catch APIError.server(_, "RESUME_TITLE_CONFLICT") {
-                    continue
-                } catch APIError.server(_, let code) {
-                    notice = code == "RESUME_LIMIT_REACHED" ? "简历数量已到上限，删掉一份再新建。" : code == "TEMPLATE_INACTIVE" ? "暂时没有可用的模板，稍后再试。" : "没能新建简历，请重试。"
-                    return
-                } catch { notice = "没能新建简历，请重试。"; return }
-            }
-            notice = "没能新建简历，请重试。"
-        }
-    }
-
-    /// 刷新后也要知道还有一份在读：取导入列表里还没读完的一份。
-    /// 导入任务只在 `/api/resume-overview` 里（简历列表接口不带）；它不进读缓存，轮询直接查它。
-    private func findReading() async {
-        guard let result = try? await session.api.careerRequest(path: "/api/resume-overview", method: "GET", query: [:], body: nil) else { return }
-        let active = (result["active_imports"]?.items ?? []).first { item in
-            !["failed"].contains(item.text("upload_status")) && !["failed", "succeeded"].contains(item.text("parse_status"))
-        }
-        let wasReading = readingID != nil
-        readingID = active.map { $0.display("id") }.flatMap { $0.isEmpty ? nil : $0 }
-        if readingID == nil, !(result["resumes"]?.items ?? []).isEmpty {
-            if wasReading { await session.api.purgeCache() }
-            reload()
-        }
-    }
-
-    /// P5 正在读：纸上每 2.4 秒亮一段；每 3 秒查一次，读完由首页重新取数换成有简历的首页。
-    private func pollReading() async {
-        guard readingID != nil else { return }
-        read = 0
-        var tick = 0
-        var parseMark = EventHub.shared.mark("parse_task", nil)
-        while !Task.isCancelled, readingID != nil {
-            try? await Task.sleep(for: .milliseconds(600))
-            tick += 1
-            if tick % 4 == 0 { withAnimation(.easeOut(duration: 0.42)) { read = min(read + 1, Self.parts.count - 1) } }
-            // 每 3 秒查一次；实时事件连着时只在导入任务有变化或每 30 秒兜底时查。App 不在前台时只走动画不查
-            let changed = EventHub.shared.mark("parse_task", nil) != parseMark
-            if NSApp.isActive, EventHub.shared.live ? (changed || tick % 50 == 0) : tick % 5 == 0 {
-                parseMark = EventHub.shared.mark("parse_task", nil)
-                await findReading()
-            }
-        }
-    }
-}
-
-/// 纸面骨架（Web `PaperSkeleton`，取自 02A·01 P2）；part：0 抬头 1 教育 2 实习 3 项目 4 技能，“正在读”按 part 依次变深。
-private struct PaperSkeleton: View {
-    let read: Int
-    /// 相对 360 × 480 的比例：只有色块，没有字
-    var scale: CGFloat = 1
-    private enum Kind { case name, role, dot, contact, rule, brand, head, unit, date, bullet, line, tag, avatar }
-    private struct Bar { let kind: Kind; let x, y, w, h: CGFloat; let part: Int }
-    private static func entry(_ y: CGFloat, _ lines: [CGFloat], _ part: Int) -> [Bar] {
-        [Bar(kind: .unit, x: 31, y: y, w: 116, h: 6, part: part), Bar(kind: .date, x: 281, y: y, w: 46, h: 5, part: part)]
-            + lines.enumerated().flatMap { i, w in
-                [Bar(kind: .bullet, x: 33, y: y + 15 + CGFloat(i) * 12, w: 3, h: 3, part: part), Bar(kind: .line, x: 42, y: y + 14 + CGFloat(i) * 12, w: w, h: 5, part: part)]
-            }
-    }
-    private static let bars: [Bar] = [
-        Bar(kind: .name, x: 31, y: 33, w: 132, h: 15, part: 0), Bar(kind: .role, x: 31, y: 57, w: 86, h: 8, part: 0), Bar(kind: .avatar, x: 281, y: 29, w: 46, h: 46, part: 0),
-        Bar(kind: .dot, x: 31, y: 81, w: 6, h: 6, part: 0), Bar(kind: .contact, x: 42, y: 81.5, w: 52, h: 5, part: 0),
-        Bar(kind: .dot, x: 113, y: 81, w: 6, h: 6, part: 0), Bar(kind: .contact, x: 124, y: 81.5, w: 60, h: 5, part: 0),
-        Bar(kind: .dot, x: 195, y: 81, w: 6, h: 6, part: 0), Bar(kind: .contact, x: 206, y: 81.5, w: 44, h: 5, part: 0),
-        Bar(kind: .rule, x: 31, y: 105, w: 296, h: 1, part: 0), Bar(kind: .brand, x: 31, y: 104, w: 28, h: 3, part: 0),
-        Bar(kind: .head, x: 31, y: 125, w: 54, h: 7, part: 1),
-    ] + entry(143, [176.7], 1) + [Bar(kind: .head, x: 31, y: 185, w: 54, h: 7, part: 2)] + entry(203, [262.2, 222.3, 156.75], 2)
-      + [Bar(kind: .head, x: 31, y: 269, w: 54, h: 7, part: 3)] + entry(287, [250.8, 199.5], 3) + entry(331, [228], 3)
-      + [Bar(kind: .head, x: 31, y: 373, w: 40, h: 7, part: 4)]
-      + [(31, 44), (82, 58), (147, 38), (192, 52), (251, 46)].map { Bar(kind: .tag, x: $0.0, y: 391, w: $0.1, h: 15, part: 4) }
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            ForEach(Array(Self.bars.enumerated()), id: \.offset) { _, bar in
-                shape(bar).frame(width: bar.w * scale, height: max(1, bar.h * scale)).offset(x: bar.x * scale, y: bar.y * scale)
-            }
-        }.frame(width: 360 * scale, height: 480 * scale, alignment: .topLeading).accessibilityHidden(true)
-    }
-
-    @ViewBuilder private func shape(_ bar: Bar) -> some View {
-        let on = bar.part <= read
-        switch bar.kind {
-        case .avatar, .dot, .bullet: Circle().fill(color(bar.kind, on))
-        case .tag: RoundedRectangle(cornerRadius: 8).fill(.white).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color(hex: 0xBDBBB3) : Color(hex: 0xD6D4CC)))
-        case .rule: Rectangle().fill(color(bar.kind, on))
-        case .name, .role: RoundedRectangle(cornerRadius: 4).fill(color(bar.kind, on))
-        default: RoundedRectangle(cornerRadius: bar.kind == .head || bar.kind == .brand ? 2 : 3).fill(color(bar.kind, on))
-        }
-    }
-
-    private func color(_ kind: Kind, _ on: Bool) -> Color {
-        switch kind {
-        case .name: on ? Color(hex: 0x2D2D2A) : Color(hex: 0xCBC9C0)
-        case .role: on ? Color(hex: 0x8F8D86) : Color(hex: 0xDAD8D0)
-        case .avatar: on ? Color(hex: 0xDCDAD3) : Color(hex: 0xEBE9E3)
-        case .dot, .bullet: on ? Color(hex: 0x8F8D86) : Color(hex: 0xD3D1C9)
-        case .contact: on ? Color(hex: 0xB3B1A9) : Color(hex: 0xDDDBD4)
-        case .rule: Color(hex: 0xE7E5DE)
-        case .brand: on ? V3.blue : Color(hex: 0x9FB6EA)
-        case .head: on ? Color(hex: 0x2D2D2A) : Color(hex: 0xC2C0B7)
-        case .unit: on ? Color(hex: 0x6F6E68) : Color(hex: 0xD3D1C9)
-        case .date: on ? Color(hex: 0xAEACA4) : Color(hex: 0xE0DED7)
-        case .line: on ? Color(hex: 0xCFCDC5) : Color(hex: 0xE4E2DC)
-        case .tag: .white
+            defer { creating = false }
+            do throws(ResumeIntake.CreateFailure) { if let id = try await ResumeIntake.create(session.api) { editResume(id) } }
+            catch { notice = MockNotice(title: "没有新建简历", message: error.message) }
         }
     }
 }

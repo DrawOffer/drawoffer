@@ -146,6 +146,7 @@ extension DesktopRoutes {
     PUT /api/interview-sessions/{id}/written-questions
     PATCH /api/interview-sessions/{id}/written-questions/{id}
     POST /api/interview-sessions/{id}/written-questions:extract
+    POST /api/interview-sessions/{id}/written-questions:judge
     GET /api/job-applications ? cursor keyword lifecycle_status limit phase stage_type status
     POST /api/job-applications
     DELETE /api/job-applications/{id}
@@ -156,7 +157,10 @@ extension DesktopRoutes {
     POST /api/job-applications/{id}/offer
     POST /api/job-applications/{id}/reopen
     POST /api/job-applications/{id}/stages
+    GET /api/job-applications/{id}/study-sheet ? round
     POST /api/job-applications/{id}/terminate
+    GET /api/job-applications/{id}/written-bank ? company season
+    GET /api/job-applications/{id}/written-sheet
     GET /api/job-descriptions ? cursor keyword limit
     POST /api/job-descriptions
     GET /api/job-descriptions/company-logo ? name
@@ -203,7 +207,9 @@ extension DesktopRoutes {
     GET /api/memory/summary ? application_id days job_id limit
     GET /api/mock-interviews ? cursor job_application_id limit resume_id status
     POST /api/mock-interviews
-    GET /api/mock-interviews/home-hook ? hint topic wait
+    GET /api/mock-interviews/board
+    GET /api/mock-interviews/experience-questions ? hook ref resume_id short
+    GET /api/mock-interviews/home-hook ? topic
     GET /api/mock-interviews/import-targets
     POST /api/mock-interviews/imports
     GET /api/mock-interviews/overview
@@ -277,7 +283,11 @@ extension DesktopRoutes {
     GET /api/uploads/{hex}
     PUT /api/uploads/{hex}/chunks/{index}
     POST /api/uploads/{hex}/complete
+    POST /api/written-papers
+    GET /api/written-papers/sessions/{token}
+    POST /api/written-papers/sessions/{token}/withdraw
     GET /api/xiaohui/home/nudge
     POST /api/xiaohui/home/nudges/{token}/open
+    POST /api/xiaohui/home/stacks/open
     """
 }

@@ -36,7 +36,7 @@ struct TemplateSwitchSheet: View {
     @State private var shown = 20
 
     /// Figma 03 页 07.1：贴编辑器右边一整列（跟 Web 一样放右侧；343 宽、与画布同底色、左侧一条细线，内边距按稿左右镜像）。标题「换模板」14/500 + 一句说明，
-    /// 下面一行「场景 全部 / 风格 全部」两个浅灰胶囊和总数；两列缩略图（134 宽、间距 16，名称 12，当前那套黑框 +「当前」），底部一行已显示几套。
+    /// 下面一行「岗位 全部 / 风格 全部」两个浅灰胶囊和总数；两列缩略图（134 宽、间距 16，名称 12，当前那套黑框 +「当前」），底部一行已显示几套。
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
@@ -51,7 +51,7 @@ struct TemplateSwitchSheet: View {
             let ready = !loading && !failed && !templates.isEmpty
             if ready {
                 HStack(spacing: 8) {
-                    filterMenu("场景", TemplateFilter.useOptions, $uses)
+                    filterMenu("岗位", ResumeCreatePicker.useCases, $uses)
                     filterMenu("风格", TemplateFilter.styleOptions, $styles)
                     Spacer()
                     Text("\(filtered.count) 套").font(V3.sans(11.5)).foregroundStyle(Color(hex: 0x96968F))
@@ -111,7 +111,7 @@ struct TemplateSwitchSheet: View {
         }
     }
 
-    /// 07.1 筛选：「场景 全部」「风格 全部」两个无边框下拉，单选；灰字标签 + 墨黑当前值。
+    /// 07.1 筛选：「岗位 全部」「风格 全部」两个无边框下拉，单选；灰字标签 + 墨黑当前值。
     private func filterMenu(_ title: String, _ options: [String], _ values: Binding<[String]>) -> some View {
         Menu {
             Button("全部") { values.wrappedValue = [] }

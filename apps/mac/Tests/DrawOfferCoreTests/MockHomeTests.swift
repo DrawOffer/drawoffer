@@ -30,42 +30,49 @@ private let sessions = [json(#"{"id": "n2", "application_id": "a1", "status": "s
 @Test func mockHomeUpcomingSkipsOfferApplications() {
     let upcoming = MockHome.upcomingSessions(sessions, applications: applications, now: now)
     #expect(upcoming.map { $0.display("id") } == ["n2"])
-    #expect(MockHome.switchLabel(upcoming[0], now: now) == "3 天后 · 示例科技 后端二面")
     #expect(MockHome.sessionLine(upcoming[0], records: overview["records"]?.items ?? [], now: now) == "3 天后 · 上一轮 71 分")
 }
 
-@Test func mockHomeRoundItemsAndHero() throws {
-    let session = MockHome.upcomingSessions(sessions, applications: applications, now: now)[0]
-    let model = MockHome.build(target: .session(session, application: applications[0]), overview: overview, now: now, outline: nil, match: nil)
-    #expect(model.title == "示例科技二面")
-    #expect(model.items.map(\.name) == ["缓存一致性", "索引"])
-    #expect(model.items[0].source == "real:s1:2" && model.items[0].tone == "orange" && model.items[0].right == "达到「熟悉」，要求「掌握」")
-    // 索引之后已经掌握：算练过，层级取要求与答到的较高者
-    #expect(model.items[1].practised && model.items[1].sub == "之后已练到位" && model.items[1].level == 3)
-    let hero = try #require(MockHome.hero(overview, model: model))
-    #expect(hero.eyebrow == "接着上次卡住的第 1 题" && hero.tail == "缓存一致性 · 已停过 2 场" && hero.stuck)
-    #expect(hero.sub == "11-20 示例科技一面你说到：“先删缓存再写库……”")
-    #expect(MockHome.splitQuestion(hero.question) == ["你提到先删缓存。", "删完到写库之间来了读请求，怎么办？"])
-    let primary = MockHome.primary(model: model, hero: hero, active: false, evaluating: false)
-    #expect(primary.label == "接着练" && primary.minutes == 5 && primary.showSecondary)
-    #expect(MockHome.settingsLine(target: .session(session, application: nil), resumeTitle: "后端简历") == "针对示例科技二面 · 专业面 · 中级 · 语音 · 后端简历")
+@Test func mockBoardMissedRows() throws {
+    let board = MockBoard(overview: overview, data: MockBoardData())
+    #expect(board.missed.map(\.name) == ["缓存一致性", "线程池"])
+    let first = board.missed[0]
+    #expect(first.note == "示例科技一面" && first.mark == .status(.partial) && first.from == "示例科技一面问过，还没有答好")
+    #expect(first.said.text == "上次没有答到位。" && first.said.foot == "全场 3 题答出 1 题" && first.said.link == .real("s1", application: "a1") || first.said.link == .real("", application: nil))
+    #expect(board.missed[1].note == "11 月 10 日模拟" && board.missed[1].ask == "请讲一讲线程池。" && board.missed[1].mark == .status(.weak))
+    #expect(board.together?.count == 2 && board.opening(first: false) == .missed && board.opening(first: true) == .experiences)
 }
 
-@Test func mockHomeIdleAndFirstRound() throws {
-    var plain = overview
-    if case .object(var fields) = plain { fields["stuck"] = .null; fields["open_topics"] = .array([]); plain = .object(fields) }
-    let idle = MockHome.idle(plain)
-    #expect(idle.items.isEmpty && MockHome.hero(plain, model: idle) == nil)
-    #expect(MockHome.primary(model: idle, hero: nil, active: false, evaluating: false).label == "完整模拟")
-    // 第一次面这家：提纲里的经历先问，主按钮先练一场 3 题
-    let outline = json(#"{"enabled": true, "hooks": [{"id": "h1", "experience": "订单中台", "text": "订单中台高并发", "held": {"status": "untested", "level": null}, "target_level": 3, "follow_ups": [{"question": "分库分表后怎么防超卖？"}]}], "basics": [{"name": "线程池", "node": "k1", "kind": "knowledge_gap"}]}"#)
-    let fresh = json(#"{"id": "n9", "application_id": "a9", "status": "scheduled", "stage_type": "interview", "company_name": "新公司", "stage_label": "一面", "start_at": "2026-11-26T14:00:00+08:00", "end_at": "2026-11-26T15:00:00+08:00"}"#)
-    let first = MockHome.build(target: .session(fresh, application: nil), overview: plain, now: now, outline: outline, match: nil)
-    #expect(first.primary == "先练一场" && first.items.map(\.name) == ["订单中台", "线程池"])
-    let hero = try #require(MockHome.hero(plain, model: first))
-    #expect(hero.eyebrow == "上次 4 题已全部答稳" && hero.question == "分库分表后怎么防超卖？" && hero.sub == "已答稳的 2 处自动跳过 · 简历里的经历，面试通常从这里问起")
-    #expect(MockHome.openLine(overview["open_topics"]!.items[1]) == "11-10 模拟 · 拒绝策略没讲")
-    #expect(MockHome.reachedIn(overview["records"]!.items, name: "TCP 握手") == "11-10 模拟")
+@Test func mockBoardNotesAndExperiences() throws {
+    let data = MockBoardData(
+        notes: [.init(id: "n1", title: "示例科技后端一面", company: "示例科技", jobTitle: "后端", round: "一面", logoUrl: nil, count: 6, question: "怎么设计短链？", practised: nil)],
+        experiences: [.init(ref: "e1", hook: "h1", resumeId: "r1", name: "订单中台", experience: "示例科技", text: "负责订单中台", status: .untested, latest: nil)])
+    let board = MockBoard(overview: json("{}"), data: data)
+    #expect(board.notes[0].name == "示例科技一面" && board.notes[0].start.hint == "6 题，约 30 分钟，按原来的顺序提问" && board.notes[0].said.link == .note("n1"))
+    #expect(board.experiences[0].from == "简历上的经历，还没有被问过" && board.experiences[0].said.title == "简历原文" && board.experiences[0].resumeID == "r1")
+}
+
+@Test func sketchTextWrapsBetweenWords() {
+    let short = SketchText.asked("请讲一讲线程池。")
+    #expect(short.lines == ["请讲一讲线程池。"] && short.size == 36)
+    let long = SketchText.asked("你提到先删缓存再写库，那么删完缓存到写库之间来了一个读请求，把旧值又写回缓存，这时候应该怎么办？")
+    #expect(long.lines.count <= 3 && long.lines.joined() == "你提到先删缓存再写库，那么删完缓存到写库之间来了一个读请求，把旧值又写回缓存，这时候应该怎么办？")
+    #expect(!long.lines.contains { "，。？".contains($0.first!) })
+}
+
+@Test func resumeReadingFindsCompaniesAndProjects() {
+    let text = """
+    教育经历
+    示例大学  计算机科学  2020.09 - 2024.06
+    实习经历
+    示例科技有限公司  后端开发实习生  2023.06 - 2023.12
+    • 负责订单接口的开发
+    项目经历
+    校园二手平台  负责人  2022.03 - 2022.09
+    技能
+    Java、MySQL
+    """
+    #expect(ResumeReading.experiences(text) == ["示例科技有限公司", "校园二手平台"])
 }
 
 @Test func mockStartPlanWording() {
@@ -75,12 +82,13 @@ private let sessions = [json(#"{"id": "n2", "application_id": "a1", "status": "s
     #expect(MockStart.subtitle(.set([item, item, item], title: nil), count: 3) == "3 题 · 约 15 分钟")
     #expect(MockStart.subtitle(.single(item, ref: nil, focusKind: nil, origin: nil), count: 1) == "单题练习 · 约 5 分钟")
     let experience = MockStart.Experience(ref: "e1", label: "订单中台")
-    #expect(MockStart.count(.experience(experience)) == 6)
-    #expect(MockStart.count(.experience(experience), packaged: 3, pending: 2, scope: "packaged") == 3)
-    let focus = MockStart.practiceFocus(.set([item], title: nil), scope: "packaged", packaged: 0)
+    #expect(MockStart.subtitle(.experience(experience), count: 6) == "订单中台 · 共 6 题" && MockStart.subtitle(.experience(experience), count: 0, counted: false) == "订单中台")
+    #expect(MockStart.practiceFocus(.experience(experience), scope: "all")?.text("scope") == "all")
+    let focus = MockStart.practiceFocus(.set([item], title: nil), scope: "packaged")
     #expect(focus?.text("ref") == "free:缓存一致性" && focus?.text("mode") == "single" && focus?["items"]?.items.first?.text("source") == "real:s1:2")
-    #expect(MockStart.practiceFocus(.full(count: 3, title: nil), scope: "packaged", packaged: 0) == nil)
-    #expect(MockStart.practiceFocus(.experience(experience), scope: "packaged", packaged: 0)?.text("scope") == "all")
+    #expect(MockStart.practiceFocus(.full(count: 3, title: nil), scope: "packaged") == nil)
+    let note = MockStart.Plan.note(ref: "n1", label: "示例科技后端一面", count: 6)
+    #expect(MockStart.practiceFocus(note, scope: "packaged")?.text("mode") == "note" && MockStart.subtitle(note, count: 6) == "6 题 · 约 30 分钟 · 按原来的顺序提问")
     let text = json(#"{"priceMode": "fixed", "unitPoints": "2.5"}"#), voice = json(#"{"priceMode": "fixed", "unitPoints": "4"}"#)
     #expect(MockStart.cost(text: text, voice: voice, count: 3) == MockStart.Cost(label: "消耗 12 积分", points: 12))
     #expect(MockStart.cost(text: text, voice: nil, count: 3)?.label == "消耗 7.5 积分")

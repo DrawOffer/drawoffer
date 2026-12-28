@@ -92,7 +92,7 @@ struct ChatPreviewPanel: View {
                     headerIcon(fullscreen.wrappedValue ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                                label: fullscreen.wrappedValue ? "恢复面板大小" : "全屏查看") { fullscreen.wrappedValue.toggle() }
                     headerIcon("xmark", label: "关闭预览", action: close).keyboardShortcut(.cancelAction)
-                }.foregroundStyle(V3.sub)
+                }.foregroundStyle(V3.sub).titleRowControl()
             }.padding(.leading, TitleRow.leading(11, taken: titleRowTaken && fullscreen.wrappedValue)).padding(.trailing, 8).frame(height: 50).background(.white).titleRowAbove()
             Rectangle().fill(V3.line).frame(height: 1).titleRowAbove()
             Group {
@@ -172,7 +172,7 @@ struct ChatPreviewPanel: View {
             Button { closeTab(tab.key) } label: { Image(systemName: "xmark").font(.system(size: 7.5, weight: .semibold)).foregroundStyle(V3.fnt).frame(width: 14, height: 14).contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityLabel("关闭 \(tab.label)")
         }.padding(.leading, 10).padding(.trailing, 6).frame(height: 28)
-            .background(selected ? V3.field : .clear, in: RoundedRectangle(cornerRadius: 7)).help(tab.label)
+            .background(selected ? V3.field : .clear, in: RoundedRectangle(cornerRadius: 7)).help(tab.label).titleRowControl()
     }
 
     /// 页脚（02B·06 / 02B·08）：左边只读或保存状态，右边动作；生成文档的「保存到资料库」是这一页唯一的黑色按钮。

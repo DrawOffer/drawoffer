@@ -107,6 +107,8 @@ final class DesktopTransport: DesktopRequesting {
         let value = try? JSONValue(data: body)
         // 排期撞上本人另一场安排：带回被占用的那一场，界面据此说清是哪家哪一轮（Web `scheduleOverlapMessage`）。
         if let overlap = ScheduleOverlapError(status: status, body: value) { return overlap }
+        // 来源链接已经有岗位：带回原来那条，界面让用户选择更新它。
+        if let duplicate = JobDuplicateError(body: value) { return duplicate }
         return APIError.server(status: status, code: value?["error"]?.stringValue ?? "HTTP_\(status)")
     }
 

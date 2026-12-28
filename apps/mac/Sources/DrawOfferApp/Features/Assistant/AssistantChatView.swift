@@ -94,6 +94,8 @@ struct AssistantChatView: View {
     var initialDraft: String? = nil
     /// 小绘在首页说的那句话（Web `homeNudge`）：她先说的两段画在最前面，第一条消息带 `nudge_id`。
     var nudge: HomeNudge? = nil
+    /// 面经详情「问 AI 这道题」：带着这道题的引用，进来就问一次（Web `/assistant/new?note=`）。
+    var note: WorkspaceRouter.NoteQuestionTarget? = nil
     /// 生成状态回报给侧栏：生成中的对话不能删除（与 Web 一致）。
     var runningChanged: (String, Bool) -> Void = { _, _ in }
     /// 从首页知识图谱「聊一聊」打开（Web `openHomeChat`）：新对话的第一条带 knowledge_point，由 AI 先开口。
@@ -346,7 +348,7 @@ struct AssistantChatView: View {
         guard let current = opening else { return nil }
         if openedNudge != nil { return current }
         do {
-            let next = try await api.send(HomeAPI.openNudge(current.id))
+            let next = try await api.send(current.stack.map(HomeAPI.openStack) ?? HomeAPI.openNudge(current.id))
             openedNudge = next
             return next
         } catch APIError.server(let status, _) where [404, 409].contains(status) {
@@ -427,7 +429,7 @@ struct AssistantChatView: View {
                     .padding(.leading, 10).padding(.trailing, 10).frame(height: 28)
                     .background(.white, in: RoundedRectangle(cornerRadius: 7.5)).overlay(RoundedRectangle(cornerRadius: 7.5).stroke(V3.cl))
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("查看本会话的 \(files) 个文件").padding(16)
+            }.buttonStyle(.plain).accessibilityLabel("查看本会话的 \(files) 个文件").titleRowControl().padding(16)
         }
     }
 
@@ -461,8 +463,12 @@ struct AssistantChatView: View {
         let attached = (message["contexts"]?.items ?? []).filter { !$0.text("label").isEmpty }
         // 正文里没 @ 到的简历引用排在气泡上方（24 高小标签、靠右），其余引用作为正文内的蓝色字
         let resumes = attached.filter { ["resume", "resume_version"].contains($0.text("type")) && !message.text("content").contains("@" + $0.text("label")) }
-        let inline = attached.filter { context in !resumes.contains(context) }
+        let notes = attached.filter { $0.text("type") == "interview_note" }
+        let inline = attached.filter { context in !resumes.contains(context) && !notes.contains(context) }
         VStack(alignment: .trailing, spacing: 0) {
+            ForEach(notes, id: \.self) { context in
+                if let quote = NoteQuote(context) { AssistantNoteQuote(quote: quote).padding(.bottom, 8) }
+            }
             if !resumes.isEmpty {
                 FlowLayout(spacing: 6, trailing: true) {
                     ForEach(resumes, id: \.self) { context in resumeTag(context) }
@@ -1206,7 +1212,7 @@ struct AssistantChatView: View {
     }
 
     private func contextTypeLabel(_ type: String) -> String {
-        ["user_profile": "求职资料", "resume": "简历", "resume_version": "简历版本", "dataset": "资料", "job": "岗位", "application": "求职进程", "interview": "面试记录"][type] ?? type
+        ["user_profile": "求职资料", "resume": "简历", "resume_version": "简历版本", "dataset": "资料", "job": "岗位", "application": "求职进程", "interview": "面试记录", "interview_note": "面经"][type] ?? type
     }
 
     // MARK: Actions
@@ -1241,6 +1247,10 @@ struct AssistantChatView: View {
         if let initialMessage, !consumedInitial, !initialMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             consumedInitial = true
             await send(initialMessage)
+        } else if let note, sessionID == nil, !consumedInitial {
+            consumedInitial = true
+            contexts = [.object(["type": .string("interview_note"), "id": .string(note.id), "label": .string(note.label), "question_no": .number(Double(note.number))])]
+            await send("这道题怎么回答？")
         } else if let knowledge, sessionID == nil, !consumedInitial {
             consumedInitial = true
             await send("聊聊\(knowledge.name)", kickoff: true)
@@ -1357,6 +1367,7 @@ struct AssistantChatView: View {
         .array(items.map { item in
             var ref: [String: JSONValue] = ["type": .string(item.text("type")), "id": .string(item.text("id")), "presentation": .string("mention")]
             if !item.text("version_id").isEmpty { ref["version_id"] = .string(item.text("version_id")) }
+            if let number = NoteQuote(item)?.number { ref["question_no"] = .number(Double(number)) }
             return .object(ref)
         })
     }

@@ -109,12 +109,6 @@ enum MockRV {
         return q.outcome == .reached || asReached ? at : "\(at) · 要到「\(levelLabel(q.expected))」"
     }
 
-    /// 每道题右边、单题分数下面的一句：达到「熟悉」，要求「掌握」（Web `reachLine`）
-    static func reachLine(_ q: Question) -> String {
-        MockPracticeResult.reachLine(layered: q.layered, level: q.level, reached: q.outcome == .reached, expected: q.expected,
-                                     start: q.start, belowStart: q.belowStart, outcome: outcomeText(q))
-    }
-
     static func gaps(_ q: Question) -> [String] { q.signals.filter { $0.state != "hit" }.map(\.label) }
 
     /// 建议先补的几处：分低的在前，同分按题号。
@@ -127,81 +121,10 @@ enum MockRV {
 
     static func advice(_ q: Question) -> String { q.advice ?? q.line ?? "先把这一段补上，再练一次。" }
 
-    /// 单题「达标」线：单题 60 分以上（和后端 interview_scoring.REACHED_SCORE 同一条线）。
-    static let passScore = 60
-
     static func monthDay(_ value: String) -> String {
         guard let date = CareerApplication.date(value) else { return "" }
         let parts = Beijing.calendar.dateComponents([.month, .day], from: date)
         return String(format: "%02d-%02d", parts.month ?? 0, parts.day ?? 0)
-    }
-
-    private static let clean = CharacterSet(charactersIn: " \n\t，。！？、,.!?：:“”\"'（）()")
-
-    /// 原话在回答里的位置：评分引的原话可能和回答差几个标点。
-    static func quoteIn(_ answer: String, _ quote: String?) -> String? {
-        guard let text = quote?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        if answer.contains(text) { return text }
-        let isClean = { (c: Character) in !c.unicodeScalars.allSatisfy { clean.contains($0) } }
-        let wanted = String(text.filter(isClean))
-        guard wanted.count >= 4 else { return nil }
-        let chars = Array(answer)
-        let kept = chars.indices.filter { isClean(chars[$0]) }
-        let joined = String(kept.map { chars[$0] })
-        guard let range = joined.range(of: wanted) else { return nil }
-        let start = joined.distance(from: joined.startIndex, to: range.lowerBound)
-        return String(chars[kept[start]...kept[start + wanted.count - 1]])
-    }
-
-    static func turnLabel(_ position: Int) -> String { position == 0 ? "主问题" : "追问 \(position)" }
-
-    /// 单题复盘右边的一条批注，挂在某一轮回答里的一句原话上（Web `commentsOf`）。
-    struct Comment: Equatable, Identifiable { var id: String; var turnID: String; var quote: String; var title: String; var body: String?; var add: Bool }
-
-    private static func trimEnd(_ text: String) -> String {
-        var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        while let last = value.last, "。；;，,. ".contains(last) { value.removeLast() }
-        return value
-    }
-
-    private static func lastSentence(_ answer: String) -> String? {
-        var parts: [String] = [], current = ""
-        for char in answer.trimmingCharacters(in: .whitespacesAndNewlines) {
-            current.append(char)
-            if "。！？!?；;".contains(char) { parts.append(current); current = "" }
-        }
-        parts.append(current)
-        return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.last
-    }
-
-    /// 说了一半的要点、说错的地方、表达问题挂在原话上；没说到的要点没有原话，挂在主回答最后一句，提醒收尾补上。按在回答里的先后排。
-    static func comments(_ q: Question) -> [Comment] {
-        let answered = q.turns.filter { $0.answer != nil }
-        var found: [(Comment, Double)] = []
-        var taken = Set<String>()
-        func add(_ key: String, _ quote: String?, _ title: String, _ body: String?, add: Bool = false) {
-            for (position, turn) in answered.enumerated() {
-                guard let answer = turn.answer, let at = quoteIn(answer, quote), !taken.contains("\(turn.id):\(at)") else { continue }
-                taken.insert("\(turn.id):\(at)")
-                let offset = answer.range(of: at).map { answer.distance(from: answer.startIndex, to: $0.lowerBound) } ?? 0
-                found.append((Comment(id: key, turnID: turn.id, quote: at, title: title, body: body?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmptyValue, add: add), Double(position * 100_000 + offset)))
-                return
-            }
-        }
-        for (index, signal) in q.signals.enumerated() where signal.state == "partial" {
-            add("s\(index)", signal.quote, signal.gap.map(trimEnd) ?? "只说了一半：\(signal.name ?? signal.label)", signal.explain)
-        }
-        for (index, slip) in q.slips.enumerated() {
-            add("e\(index)", slip.quote, trimEnd(slip.description), slip.correction.map { "正确的说法：\($0)" })
-        }
-        if let expression = q.expression, expression.state != "hit", let note = expression.note { add("x", expression.quote, trimEnd(note), nil) }
-        if let main = answered.first, let answer = main.answer, let tail = lastSentence(answer) {
-            let at = answer.range(of: tail, options: .backwards).map { answer.distance(from: answer.startIndex, to: $0.lowerBound) } ?? 0
-            for (index, signal) in q.signals.enumerated() where signal.state == "miss" {
-                found.append((Comment(id: "m\(index)", turnID: main.id, quote: tail, title: "收尾可以补一句\(signal.name ?? signal.label)", body: signal.explain, add: true), Double(at) + 0.5))
-            }
-        }
-        return found.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
     // MARK: 模拟面试评估报告 → 统一结构
@@ -310,7 +233,6 @@ enum MockRV {
             expression: expression.map { Expression(state: $0.text("verdict"), quote: $0.text("evidence").nonEmptyValue, note: $0.text("note").nonEmptyValue) })
     }
 
-    /// 重练同一道题时接上那题上次的分（复盘的「较练习前」、单题的「上次」）。
     private static func sentence(_ text: String?) -> String? {
         guard let value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
         return "。！？!?".contains(value.last!) ? value : value + "。"
@@ -329,6 +251,7 @@ enum MockRV {
         return "语速 \(speed) 字/分，\(pace)。"
     }
 
+    /// 重练同一道题时接上那题上次的分（复盘的「较练习前」、单题的「上次」）。
     private static func withPrevious(_ q: Question, context: JSONValue?) -> Question {
         guard let found = (context?["questions"]?.items ?? []).first(where: { $0.display("ref") == q.ref }),
               let previous = found["previous_score"]?.numberValue else { return q }
@@ -345,8 +268,6 @@ enum MockRV {
         return (gap > 0 ? "比上一场高 \(gap) 分" : gap < 0 ? "比上一场低 \(-gap) 分" : "和上一场同分") + "，" + tally
     }
 
-    private static let outside: Set<String> = ["knowledge", "job_fit", "professional_depth", "resume_consistency"]
-
     private static func abilities(_ report: JSONValue, _ context: JSONValue?) -> [Ability] {
         let competencies = report["competencies"]?.items ?? []
         let items: [(String, Double)] = competencies.isEmpty
@@ -355,19 +276,6 @@ enum MockRV {
         return items.map { key, score in
             Ability(key: key, label: MockReview.dimensionLabels[key] ?? key, score: Int(score.rounded()), past: context?["competencies"]?[key]?["average"]?.numberValue)
         }
-    }
-
-    /// 2026-11-24 起每道答过的题都判这五项（有 adaptability 的报告），图上固定按这个顺序画满五个方向。
-    private static let five = [("knowledge", "专业深度"), ("problem_solving", "分析与方案"), ("ownership", "实践与成果"), ("adaptability", "应变与学习"), ("communication", "表达与条理")]
-
-    /// 通用能力：新报告固定五项；更早的报告只看怎么说，不含知识和岗位匹配，能评的太少时才把它们放回来，最多 6 项。
-    static func generalAbilities(_ abilities: [Ability]) -> [Ability] {
-        if abilities.contains(where: { $0.key == "adaptability" }) {
-            return five.compactMap { key, label in abilities.first { $0.key == key }.map { var item = $0; item.label = label; return item } }
-        }
-        let general = abilities.filter { !outside.contains($0.key) }
-        let shown = general.count >= 3 ? general : abilities
-        return shown.prefix(6).map { item in var item = item; if item.key == "communication" { item.label = "表达水平" }; return item }
     }
 
     /// 复盘里「练这几题」「练这一处」带到配置页的内容（Web `practicePlan.ts`）。
