@@ -108,14 +108,8 @@ struct CareerJourneyButtonStyle: ButtonStyle {
             }
             .font(V3.sans(16, weight: .medium)).foregroundStyle(main ? .white : JS.ink)
             .padding(.horizontal, 26).frame(minWidth: main ? 176 : 148, minHeight: 48, maxHeight: 48)
-            .background {
-                ZStack {
-                    Capsule().fill(main ? (hover && enabled ? Color(hex: 0x2F2F2C) : JS.ink) : .white)
-                    Capsule().strokeBorder(main ? .clear : hover && enabled ? JS.check : JS.line, lineWidth: 1)
-                }
-            }
-            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.55)
-            .contentShape(Capsule())
+            .glass(main ? .dark : .light, pressed: configuration.isPressed, hover: hover && enabled)
+            .opacity(enabled ? 1 : 0.55)
             .onHover { hover = $0 }
         }
     }

@@ -577,7 +577,7 @@ private struct MockPlanCard: View {
                 VStack(spacing: 8) {
                     Button(action: again.action) {
                         Text(verbatim: single ? "针对本题再练一次" : "针对以上问题再练一场").font(V3.sans(14, weight: .medium)).foregroundStyle(.white)
-                            .frame(maxWidth: .infinity).frame(height: 36).background(V3.txt, in: Capsule()).contentShape(Capsule())
+                            .frame(maxWidth: .infinity).frame(height: 36).glass(.dark)
                     }.buttonStyle(.plain)
                     MockCardNote(text: "\(again.count) 题 · 约 \(again.count * MockHome.minutesPerQuestion) 分钟")
                 }.frame(maxWidth: .infinity)

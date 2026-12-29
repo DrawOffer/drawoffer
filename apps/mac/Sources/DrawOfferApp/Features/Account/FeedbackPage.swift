@@ -439,7 +439,7 @@ private struct FeedbackCommunity: View {
 }
 
 /// 群邀请链接画成二维码（纠错 H，中间盖品牌花不影响识别），与 Web `CommunityQr` 一致。
-private struct CommunityQRCode: View {
+struct CommunityQRCode: View {
     let link: String
     let size: CGFloat
     var body: some View {
@@ -463,7 +463,8 @@ private struct CommunityQRCode: View {
         tint.inputImage = filter.outputImage
         tint.color0 = CIColor(red: 0x1D / 255, green: 0x1D / 255, blue: 0x1B / 255)
         tint.color1 = CIColor(red: 1, green: 1, blue: 1)
-        guard let output = tint.outputImage, let cg = CIContext().createCGImage(output, from: output.extent) else { return nil }
+        // 一个码点画成 10×10 像素再缩放，边缘才是实的
+        guard let output = tint.outputImage?.samplingNearest().transformed(by: CGAffineTransform(scaleX: 10, y: 10)), let cg = CIContext().createCGImage(output, from: output.extent) else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
 }
@@ -478,7 +479,7 @@ private enum CommunityIcon {
 }
 
 /// 按画板实心填充一组 SVG 路径（奇偶规则），颜色取前景色。
-private struct SVGFillShape: View {
+struct SVGFillShape: View {
     let paths: [String]
     let box: CGFloat
     var body: some View {

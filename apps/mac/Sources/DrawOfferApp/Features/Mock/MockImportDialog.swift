@@ -44,12 +44,12 @@ struct MockImportDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("导入真实面试").font(V3.serif(20)).foregroundStyle(MockPalette.ink).lineHeight(20, 29, .serif)
                 Text("支持录音或文字稿，导入后会生成复盘并更新长期记忆。").font(V3.sans(14)).foregroundStyle(MockPalette.mute).lineHeight(14, 21)
             }
             MockSeg(label: "导入方式", options: [("file", "文件导入", false), ("paste", "粘贴文字", false)], current: paste ? "paste" : "file", pill: true) { paste = $0 == "paste" }
-                .padding(.top, 24)
+                .padding(.top, 20)
             Group {
                 if paste { pasteBox } else if let file { fileRow(file) } else { dropZone }
             }.padding(.top, 16)
@@ -64,14 +64,14 @@ struct MockImportDialog: View {
                 Button("取消", action: close).buttonStyle(.mock(false)).disabled(busy)
                 Button(busy ? "正在导入…" : "开始导入") { Task { await run() } }.buttonStyle(.mock()).disabled(!ready || busy)
             }
-            .padding(.top, 30)
+            .padding(.top, 24)
         }
         .environment(\.sketchScale, 1)
-        .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 24)
-        .frame(width: 462, alignment: .leading)
+        .padding(24)
+        .frame(width: 520, alignment: .leading)
         .background {
             ZStack {
-                RoundedRectangle(cornerRadius: 18).fill(.white).shadow(color: .black.opacity(0.08), radius: 14, y: 8)
+                RoundedRectangle(cornerRadius: 16).fill(.white).shadow(color: .black.opacity(0.08), radius: 14, y: 8)
                 if menu { Color.white.opacity(0.001).onTapGesture { menu = false } }
             }
         }
@@ -82,7 +82,7 @@ struct MockImportDialog: View {
                     Color.white.opacity(0.001)
                     MockConfirmCard(title: "替换这场的记录？", desc: "\(picked.text("title"))已经有面试记录，替换后会按新记录重新生成复盘。", confirm: "替换并重新复盘",
                                        onConfirm: { Task { await run(replace: true) } }, onCancel: { confirmReplace = false })
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 16)).shadow(color: .black.opacity(0.12), radius: 20, y: 10)
                 }
             }
         }

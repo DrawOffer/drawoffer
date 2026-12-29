@@ -48,8 +48,9 @@ struct CareerApplicationDetailView: View {
     @State private var viewKey: String?
     @State private var details: [String: JSONValue] = [:]
     @State private var confirmDelete = false
+    @State private var viewingOffer = false
     @State private var delivering = false
-    @State private var deciding = false
+    @State private var deciding: CareerOfferDecisionSheet.Decision?
     @State private var reviewCost: String?
     /// 待投递、回看投递时画出来的那份简历（`GET /api/resumes/{id}` 的 `resume.data`）。
     @State private var resumeDoc: (id: String, doc: JSONValue)?
@@ -269,7 +270,10 @@ struct CareerApplicationDetailView: View {
             CareerWrittenAddSheet(detail: details[entry.id] ?? .object(["session": entry.value]), api: api, close: { writtenAdding = nil },
                                   saved: { count in writtenAdding = nil; notice = "已导入 \(count) 道题。"; refreshed = UUID() })
         }
-        .centeredSheet(isPresented: $deciding) { decideSheet }
+        .centeredSheet(item: $deciding) { decision in
+            CareerOfferDecisionSheet(decision: decision, application: raw, api: api, close: { deciding = nil }, done: { deciding = nil; refreshed = UUID() })
+        }
+        .centeredSheet(isPresented: $viewingOffer) { CareerOfferFactsSheet(application: raw, api: api, close: { viewingOffer = false }) }
         .centeredSheet(isPresented: $delivering) {
             CareerDeliverySheet(application: raw, stageLabel: deliveryStage, api: api, close: { delivering = false },
                                 saved: { delivering = false; refreshed = UUID(); notice = "已保存投递信息。" })
@@ -306,7 +310,9 @@ struct CareerApplicationDetailView: View {
     private func menuItems(deck: CareerDeck, step: CareerJourneyStep, shown: CareerStation, session: JSONValue?, detail: JSONValue?) -> [CareerDetailMenu.Item] {
         let ended = deck.ended != nil
         let currentKind = deck.current?.kind
-        let offerMenu = currentKind == .offer || currentKind == .oc || deck.ended?.kind == .accepted || deck.ended?.kind == .declined
+        // 口头 Offer 的修改接口没有对桌面端开放，和结束后的 Offer 一样只能看
+        let offerMenu = currentKind == .offer && !ended
+        let offerView = !ended && currentKind == .oc || ["accepted", "declined"].contains(raw.text("offer_status"))
         var items: [CareerDetailMenu.Item] = []
         if let session {
             let name = session.text("stage_label").trimmingCharacters(in: .whitespaces).nonEmptyOr(shown.title)
@@ -315,6 +321,7 @@ struct CareerApplicationDetailView: View {
             items.append(.init(title: "编辑投递信息") { delivering = true })
         }
         if offerMenu { items.append(.init(title: "编辑 Offer 信息") { perform("offer", item) }) }
+        else if offerView { items.append(.init(title: "查看 Offer 内容") { viewingOffer = true }) }
         for more in step.more { items.append(.init(title: more.label) { journeyAction(more.action, shown: shown, session: session) }) }
         let files = session == nil ? details.values.reduce(0) { $0 + ($1["assets"]?.items.count ?? 0) } : detail?["assets"]?.items.count ?? 0
         items.append(.init(title: "资料", trailing: files > 0 ? String(files) : nil) { route = .materials(session?.text("id")) })
@@ -544,25 +551,6 @@ struct CareerApplicationDetailView: View {
         router?.jump(.mock(PracticeFocus(kind: "topic", ref: ref, label: label, applicationID: application.id)))
     }
 
-    /// 09.03 做决定：460 宽，只写这份 Offer、答复截止、接受后会怎样。
-    private var decideSheet: some View {
-        let due = CareerJourney.offerDate(raw.text("offer_reply_due_on"))
-        return VStack(alignment: .leading, spacing: 0) {
-            Text("处理「\(item.company)」的 Offer").font(V3.serif(20)).foregroundStyle(PD.ink)
-            Text([CareerJourney.offerSalary(raw).map { "这份 Offer：\($0)" }, due.map { "答复截止 \(CareerDeckFormat.monthDay($0))" }].compactMap { $0 }.joined(separator: " · "))
-                .font(V3.sans(13)).foregroundStyle(PD.body).padding(.top, 10)
-            Text("接受或婉拒后，这条投递会结束；各站记录、资料和复盘都会保留。").font(V3.sans(13)).foregroundStyle(PD.body).lineHeight(13, 21)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-            HStack(spacing: 10) {
-                Spacer()
-                Button("再想想") { deciding = false }.buttonStyle(PDButtonStyle()).disabled(busy)
-                Button("婉拒") { Task { await decide("declined") } }.buttonStyle(PDButtonStyle()).disabled(busy)
-                Button("接受 Offer") { Task { await decide("accepted") } }.buttonStyle(PDButtonStyle(kind: .primary)).disabled(busy).keyboardShortcut(.defaultAction)
-            }.padding(.top, 24)
-        }
-        .padding(24).frame(width: 460)
-    }
-
     private func journeyAction(_ action: CareerJourneyAction, shown: CareerStation, session: JSONValue?) {
         let deck = CareerDeck(application: raw, sessions: sessions, now: now)
         // 资料放进哪一轮：正在看的那一轮，没有就放当前这一轮
@@ -574,7 +562,8 @@ struct CareerApplicationDetailView: View {
         case .reschedule: rescheduling = session ?? CareerDetailModel(application: raw, sessions: sessions, now: now).currentSession
         case .recordOffer: perform("advance-offer", item)
         case .editOffer: perform("offer", item)
-        case .decide: deciding = true
+        case .acceptOffer: deciding = .accepted
+        case .declineOffer: deciding = .declined
         case .reopen: Task { await reopen() }
         case .backToNow: withAnimation(.easeOut(duration: 0.2)) { viewKey = nil }
         case .openSource:
@@ -669,16 +658,6 @@ struct CareerApplicationDetailView: View {
         busy = true; defer { busy = false }
         do {
             _ = try await api.careerRequest(path: "/api/interview-sessions/\(session.text("id"))/transcriptions/\(datasetID):retry", method: "POST", query: [:], body: nil)
-            refreshed = UUID()
-        } catch { notice = CareerErrors.message(error) }
-    }
-
-    private func decide(_ decision: String) async {
-        busy = true; defer { busy = false }
-        do {
-            _ = try await api.careerRequest(path: "/api/job-applications/\(application.id)/close", method: "POST", query: [:],
-                                            body: .object(["base_lock_version": .number(Double(raw["lock_version"]?.integer ?? 0)), "status": .string("closed"), "offer_status": .string(decision)]))
-            deciding = false
             refreshed = UUID()
         } catch { notice = CareerErrors.message(error) }
     }

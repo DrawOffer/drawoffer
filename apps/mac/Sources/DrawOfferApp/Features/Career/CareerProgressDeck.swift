@@ -21,9 +21,6 @@ struct PDButtonStyle: ButtonStyle {
         configuration.label.font(V3.sans(13.5, weight: .medium)).lineLimit(1).fixedSize()
             .padding(.horizontal, 20).frame(height: 36)
             .foregroundStyle(kind == .primary ? .white : kind == .reject ? PD.red : PD.ink)
-            .background(kind == .primary ? (configuration.isPressed ? Color(hex: 0x2F2F2C) : PD.ink) : (configuration.isPressed ? Color(hex: 0xF4F4F2) : .white), in: Capsule())
-            .overlay(Capsule().stroke(kind == .primary ? PD.ink : kind == .reject ? Color(hex: 0xEFD2CC) : Color(hex: 0xE4E4E0)))
-            .opacity(enabled ? 1 : 0.55)
-            .contentShape(Capsule())
+            .glass(kind == .primary ? .dark : .light, pressed: configuration.isPressed).opacity(enabled ? 1 : 0.55)
     }
 }

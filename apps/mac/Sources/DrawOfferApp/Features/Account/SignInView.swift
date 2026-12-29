@@ -193,12 +193,10 @@ private struct SignInPrimaryStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10)
-        return HStack(spacing: 6) { configuration.label }
+        HStack(spacing: 6) { configuration.label }
             .font(V3.sans(14, weight: .medium)).foregroundStyle(.white).lineLimit(1).fixedSize()
             .padding(.leading, 20).padding(.trailing, 16).frame(height: 40)
-            .background(configuration.isPressed ? Color.black : hovering ? Color(hex: 0x30302E) : SignInPalette.ink, in: shape)
-            .opacity(enabled ? 1 : 0.38).contentShape(shape).onHover { hovering = $0 }
+            .glass(.dark, pressed: configuration.isPressed, hover: hovering && enabled).opacity(enabled ? 1 : 0.38).onHover { hovering = $0 }
     }
 }
 
@@ -208,13 +206,13 @@ private struct SignInSmallStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8)
+        let shape = Capsule()
         let active = hovering || configuration.isPressed
         return configuration.label.font(V3.sans(14)).foregroundStyle(quiet && !active ? SignInPalette.sub : SignInPalette.ink).lineLimit(1).fixedSize()
             .padding(.horizontal, quiet ? 16 : 17).frame(height: 32)
             .background {
                 if quiet { shape.fill(SignInPalette.ink.opacity(configuration.isPressed ? 0.09 : hovering ? 0.05 : 0)) }
-                else { shape.fill(configuration.isPressed ? Color(hex: 0xF0EEE6) : hovering ? SignInPalette.page : .white).overlay(shape.strokeBorder(SignInPalette.line)) }
+                else { GlassCapsule(pressed: configuration.isPressed, hover: hovering) }
             }
             .opacity(enabled ? 1 : 0.38).contentShape(shape).onHover { hovering = $0 }
     }

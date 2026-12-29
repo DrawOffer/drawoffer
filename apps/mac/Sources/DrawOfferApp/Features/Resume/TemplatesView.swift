@@ -231,7 +231,7 @@ private struct TemplatePreview: View {
                             .padding(.top, 34).padding(.horizontal, 76).padding(.bottom, 80)
                             .frame(minWidth: 0, maxWidth: .infinity)
                     } else if let error { Text(error).font(V3.sans(13)).foregroundStyle(V3.red).padding(40) }
-                    else { ProgressView().controlSize(.small).padding(40) }
+                    else { V3SpinnerLine(label: "正在加载预览…").padding(40) }
                 }
                 HStack {
                     navButton(previous, left: true)
@@ -306,11 +306,12 @@ private struct CreateResumeSheet: View {
     @State private var uncertain = false
 
     var body: some View {
-        V3Dialog(closable: !busy, close: close) {
-            V3DialogHead(title: "创建简历", sub: "基于“\(template.name)”创建简历，输入一个便于识别的名称。")
-            V3TextInput(label: "简历名称", placeholder: "例如：2026 产品经理简历", text: $title, error: error, disabled: busy, submit: submit)
-                .padding(.top, 20).onChange(of: title) { if error != nil && !uncertain { error = nil } }
-        } foot: {
+        V3StandardDialog(title: "创建简历", subtitle: "基于“\(template.name)”创建简历，输入一个便于识别的名称。", close: { if !busy { close() } }) {
+            ResumeDialogInput(label: "简历名称", placeholder: "例如：2026 产品经理简历", text: $title, error: error, disabled: busy, submit: submit)
+                .onChange(of: title) { if error != nil && !uncertain { error = nil } }
+        } note: {
+            EmptyView()
+        } actions: {
             Button("取消", action: close).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36)).disabled(busy)
             Button(busy ? "正在创建…" : uncertain ? "查看简历列表" : "确认创建", action: submit)
                 .buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).disabled(busy)

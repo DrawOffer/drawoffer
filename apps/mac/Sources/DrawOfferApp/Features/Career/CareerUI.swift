@@ -81,22 +81,21 @@ struct CareerActionStyle: ButtonStyle {
         return Group {
             switch kind {
             case .outline:
-                label.foregroundStyle(CareerPalette.text).padding(.horizontal, large ? 14 : 10).frame(height: large ? 32 : 28)
-                    .background(configuration.isPressed ? CareerPalette.field : .white, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.black.opacity(0.1)))
+                label.foregroundStyle(CareerPalette.text).padding(.horizontal, large ? 14 : 12).frame(height: large ? 32 : 28)
+                    .glass(pressed: configuration.isPressed)
             case .primary:
-                label.foregroundStyle(.white).padding(.horizontal, large ? 14 : 10).frame(height: large ? 32 : 28)
-                    .background(enabled ? (configuration.isPressed ? Color.black : CareerPalette.text) : Color(hex: 0x9E9E99), in: RoundedRectangle(cornerRadius: 6))
+                label.foregroundStyle(.white).padding(.horizontal, large ? 14 : 12).frame(height: large ? 32 : 28)
+                    .glass(.dark, pressed: configuration.isPressed)
             case .text, .danger:
                 label.foregroundStyle(kind == .danger ? CareerPalette.red : CareerPalette.sub).padding(.horizontal, 10).frame(height: 28)
-                    .background(configuration.isPressed ? CareerPalette.field : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .background(configuration.isPressed ? CareerPalette.field : .clear, in: Capsule())
             case .link:
                 label.foregroundStyle(CareerPalette.blue)
             case .muted:
                 label.foregroundStyle(configuration.isPressed ? CareerPalette.text : CareerPalette.faint)
             }
         }
-        .opacity(enabled || kind == .primary ? 1 : 0.6)
+        .opacity(enabled ? 1 : kind == .primary ? 0.38 : 0.6)
         .contentShape(Rectangle())
     }
 }

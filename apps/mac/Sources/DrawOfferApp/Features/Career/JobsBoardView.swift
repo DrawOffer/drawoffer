@@ -63,7 +63,7 @@ struct JobsBoardView: View {
             } else { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlay(alignment: .top) { if selected == nil { NoticeToast(item: $notice).padding(.top, 20) } }
+        .overlay(alignment: .top) { NoticeToast(item: $notice).padding(.top, 20) }
         .overlay(alignment: .bottom) {
             if selected == nil && standaloneJob == nil {
                 CareerAddedToast(item: $added, open: { id in selected = applications.first { $0.id == id } }).padding(.bottom, 28).padding(.horizontal, 24)
@@ -190,6 +190,8 @@ struct JobsBoardView: View {
         } else if let app = item.application, item.kind == "apply" {
             // 08.10 · 记录投递：从看板拖到测评 / 笔试 / 面试列时预选那一步
             CareerRecordAppliedSheet(application: app.raw, api: session.api, initialStage: item.stage, initialLabel: item.label, close: close, completed: reported)
+        } else if let app = item.application, item.kind == "offer" {
+            CareerOfferSheet(application: app.raw, api: session.api, close: close, done: finished)
         } else if let app = item.application, item.kind == "category" {
             CareerCategorySheet(application: app, api: session.api, close: close, saved: finished)
         } else if let app = item.application, item.kind == "terminate" {
@@ -205,7 +207,7 @@ struct JobsBoardView: View {
         } else if item.kind == "plugin" {
             CareerPluginSheet(api: session.api, close: close)
         } else {
-            CareerForm(action: item, applications: applications, api: session.api, completed: finished, close: close).modalFrame(width: 880, height: 780)
+            CareerForm(action: item, applications: applications, api: session.api, completed: finished, close: close).modalFrame(width: 840, height: 780)
         }
     }
 

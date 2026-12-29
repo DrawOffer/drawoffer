@@ -1,52 +1,38 @@
 import DrawOfferCore
 import SwiftUI
 
-/// 对话中积分不足（macOS 稿 01 页「05 · 会员与积分的入口」05.01）：回复位置上的一张白卡，
-/// 标题 14/600「积分不足，未能生成回复」→ 13 sub 说明 → 「开通会员」墨黑 / 「购买积分」白底 / 可选的改用便宜模型重发（下划线文字链）。
-/// 由对话页接入：`onPlans` 打开会员与积分弹窗的会员方案（`PlansSheet(initialTab: "membership")`），
-/// `onCredits` 打开积分充值（`PlansSheet(initialTab: "pack")`），`fallback` 为空时不显示第三个入口。
+/// 对话里积分不足或需要会员的提示（Figma 01 页 417:5839，Web `CreditNotice.tsx`）：标题、说明，按当前方案给「开通会员 / 升级会员」和「购买积分」，
+/// 点了打开会员中心对应的标签。
 struct AccountCreditsShortCard: View {
-    var title = "积分不足，未能生成回复"
-    /// 例如「当前剩余 2 积分，GPT 6 Sol 平均每次对话约 18 积分。补充积分后可直接重新发送，你的消息已保留。」
-    let message: String
-    let onPlans: () -> Void
-    let onCredits: () -> Void
-    /// 例如（"改用 GPT 6 Luna 重新发送（约 1 积分）", 动作）。
-    var fallback: (label: String, action: () -> Void)? = nil
-    /// 「把消息放回输入框」（Web 没有这一项，客户端保留原有入口）。
+    @Environment(SessionStore.self) private var session
+    @Environment(BillingStore.self) private var billing: BillingStore?
+    @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
+    /// 真：积分不够；假：免费版不含这项功能。
+    let exhausted: Bool
+    /// 「把消息放回输入框」：客户端把没发出去的消息从对话里撤下来了，用它取回。
     var restore: (() -> Void)? = nil
 
     var body: some View {
+        let summary = billing?.summary, member = summary?.membership
+        // 旧版会员开新方案要等旧的到期，高级会员上面没有更高的档，这两种只有买积分有用
+        let plansHelp = member.map { !$0.legacy && $0.tier != "premium" } ?? true
+        let title = exhausted ? "积分不足，这次回复没有生成" : "这项功能需要开通会员"
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).frame(height: 20)
-            Text(message).font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+            Text(title).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22)
+            Text((exhausted ? summary.map { "当前剩余 \($0.availableText) 积分。" } ?? "" : "")
+                 + (exhausted ? "你的消息已保留，补充积分后可以直接重新发送。" : "你的消息已保留，开通会员后可以直接重新发送。"))
+                .font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             HStack(spacing: 10) {
-                // 05.01：开通会员是系统 Prominent 按钮（墨黑、圆角 7），购买积分是白底 #E4E4E0 描边 38 高
-                Button("开通会员", action: onPlans).buttonStyle(.borderedProminent).tint(V3.txt).controlSize(.large)
-                    .buttonBorderShape(.roundedRectangle(radius: 7)).font(V3.sans(13, weight: .medium))
-                Button("购买积分", action: onCredits).buttonStyle(CreditsShortOutlineStyle())
-                if let fallback {
-                    Button(action: fallback.action) { Text(fallback.label).underline() }
-                        .buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.sub).padding(.leading, 2)
+                if plansHelp || !exhausted {
+                    Button(member == nil ? "开通会员" : "升级会员") { router?.jump(.plans) }.buttonStyle(MemberButtonStyle(dark: true))
                 }
-                if let restore {
-                    Button("把消息放回输入框", action: restore).buttonStyle(.plain).font(V3.sans(12)).foregroundStyle(V3.link)
-                }
-            }.padding(.top, 17)
+                if exhausted { Button("购买积分") { router?.jump(.packs) }.buttonStyle(MemberButtonStyle(dark: !plansHelp)) }
+                if let restore { Button("把消息放回输入框", action: restore).buttonStyle(MemberLinkStyle()).padding(.leading, 6) }
+            }.padding(.top, 14)
         }
-        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 19)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 11.5))
-        .overlay(RoundedRectangle(cornerRadius: 11.5).stroke(V3.cl))
-        .accessibilityElement(children: .contain)
-    }
-}
-
-/// 05.01 的「购买积分」：白底、#E4E4E0 描边、圆角 6.5、38 高。
-private struct CreditsShortOutlineStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).padding(.horizontal, 16).frame(height: 38)
-            .background(configuration.isPressed ? V3.field : Color.white, in: RoundedRectangle(cornerRadius: 6.5))
-            .overlay(RoundedRectangle(cornerRadius: 6.5).stroke(V3.cl)).contentShape(RoundedRectangle(cornerRadius: 6.5))
+        .padding(.horizontal, 20).padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(V3.cl))
+        .accessibilityElement(children: .contain).accessibilityLabel(title)
+        .task { await billing?.load(api: session.api) }
     }
 }

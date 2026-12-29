@@ -7,22 +7,18 @@ import UniformTypeIdentifiers
 struct AccountSection: View {
     @Binding var career: Bool
     var body: some View {
-        if career { CareerProfileView(back: { career = false }) }
-        else { AccountView(openCareerProfile: { career = true }) }
+        if career { CareerProfileView(back: { career = false }) } else { AccountView() }
     }
 }
 
-/// 账号设置（macOS 稿 01 页「04 · 账号设置」04.01 定稿）：居中 760 宽的一列——
-/// 头像 + 昵称（点笔就地改，04.07）→ 额度（当前方案 / 可用积分，打开会员与积分弹窗，04.05/04.06）
-/// → 账号（联系邮箱就地展开 04.09、界面语言行内下拉 04.04）→ API Key → 反馈得积分（10.01，进整窗反馈页）→ 退出登录（确认 04.10）→ 隐私政策 · 用户协议。
-/// 桌面端不提供修改密码、微信绑定和注销账号（后端只接受 Web Cookie）；API Key 在客户端内列出、创建（明文只显示一次）和删除（AccountApiKeys.swift）。
+/// 账号设置（Figma 01 页 417:549 / 417:818；Web `AccountPage.tsx`）：左边一张工牌（头像、昵称、方案）加积分和空间用量，
+/// 右边是偏好、插件与小程序、API Key，最后一行是反馈、条款和退出登录。窄窗口改成上下排。
+/// 桌面端不提供修改密码、微信绑定和注销账号（后端只接受 Web Cookie）。
 struct AccountView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(BillingStore.self) private var billing: BillingStore?
     @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
     @State private var profile: JSONValue?
-    @State private var preferences: JSONValue?
-    @State private var billing: BillingSummary?
-    @State private var savingPreference = false
     @State private var loading = true
     @State private var loadFailed = false
     @State private var reload = UUID()
@@ -31,34 +27,24 @@ struct AccountView: View {
     @State private var avatarOpen = false
     @State private var logoutOpen = false
     @State private var loggingOut = false
-    @State private var plansTab: AccountPlansTab?
-    @State private var editingName = false
-    @State private var editingEmail = false
-    var openCareerProfile: () -> Void = {}
 
     private var account: String { if case .signedIn(let user) = session.phase { return user.id }; return "" }
     private var user: JSONValue { profile?["user"] ?? .null }
-    private var initial: String { String((user.text("nickname").trimmingCharacters(in: .whitespaces).nonEmptyValue ?? "我").prefix(1)) }
 
     var body: some View {
         GeometryReader { geometry in
             ScrollView {
-                VStack(spacing: 0) {
-                    if loading && profile == nil {
-                        V3Loading("正在加载个人资料…").font(V3.sans(13)).frame(maxWidth: .infinity, minHeight: 240).padding(.top, 120)
-                    } else if loadFailed, profile == nil {
+                Group {
+                    if profile != nil { content(width: geometry.size.width) }
+                    else if loading { V3Loading("正在加载个人资料…", retry: { reload = UUID() }).font(V3.sans(13)).frame(maxWidth: .infinity, minHeight: 240).padding(.top, 120) }
+                    else if loadFailed {
                         VStack(spacing: 10) {
                             Text("暂时无法读取个人资料").font(V3.serif(18)).foregroundStyle(V3.txt)
                             Text("请检查网络连接后重新加载。").font(V3.sans(13)).foregroundStyle(V3.sub)
-                            Button("重新加载") { reload = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost)).padding(.top, 6)
+                            Button("重新加载") { loading = true; reload = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost)).padding(.top, 6)
                         }.frame(maxWidth: .infinity).padding(.top, 160)
-                    } else if profile != nil {
-                        content
                     }
-                }
-                .frame(width: min(760, max(320, geometry.size.width - 64)))
-                .padding(.top, 64).padding(.bottom, 48)
-                .frame(maxWidth: .infinity)
+                }.frame(maxWidth: .infinity)
             }.scrollIndicators(.never)
         }
         .background(Color.white)
@@ -70,74 +56,53 @@ struct AccountView: View {
                                notice: { toast = .init(kind: .error, title: $0) })
         }
         .centeredSheet(isPresented: $logoutOpen) {
-            AccountLogoutSheet(device: profile?["current_session"]?.text("device_label") ?? "", busy: loggingOut, close: { logoutOpen = false }) {
-                Task { await logout() }
+            V3StandardDialog(title: "确认退出登录？", subtitle: "退出后需要重新登录。", width: 400, close: { if !loggingOut { logoutOpen = false } }, note: { EmptyView() }) {
+                Button("取消") { logoutOpen = false }.buttonStyle(AccountPillButtonStyle(kind: .ghost, width: 80, height: 36)).disabled(loggingOut)
+                Button(loggingOut ? "正在退出…" : "退出登录") { Task { await logout() } }
+                    .buttonStyle(AccountPillButtonStyle(kind: .danger, width: 100, height: 36)).disabled(loggingOut).keyboardShortcut(.defaultAction)
             }
         }
-        .centeredSheet(item: $plansTab, onDismiss: { Task { await loadBilling() } }) { tab in PlansSheet(initialTab: tab.id) }
     }
 
-    @ViewBuilder private var content: some View {
-        // 头像 84 圆（墨黑底白字），点开换头像（04.08）
-        Button { avatarOpen = true } label: { AvatarCircle(image: avatar, initial: initial, size: 84) }
-            .buttonStyle(.plain).accessibilityLabel("更换头像").help("更换头像")
-        AccountNameField(name: user.text("nickname"), editing: $editingName) { name in await saveNickname(name) }
-            .padding(.top, 21)
-        group("额度") {
-            AccountRow(label: "当前方案", value: billing?.tierLabel ?? "—") { plansTab = .init(id: nil) }
-            AccountRow(label: "可用积分", value: billing.map(\.availableText) ?? "—", warn: billing?.exhausted == true) { plansTab = .init(id: "credits") }
-        }.padding(.top, 37)
-        group("账号") {
-            AccountEmailRow(email: user.text("contact_email").nonEmptyValue, editing: $editingEmail) { email in await saveEmail(email) }
-            AccountRow(label: "界面语言", value: nil) {} trailing: {
-                AccountLanguageMenu(value: preferences?.text("locale").nonEmptyValue ?? "zh-CN", disabled: preferences == nil || savingPreference) { locale in
-                    Task { await savePreference(locale) }
-                }
-            }
-            // 组尾说明：「求职画像」可点，进入求职画像页
-            HStack(spacing: 0) {
-                Text("联系邮箱只用于找回账号；网申要填的电话、邮箱在")
-                Button("「求职画像」", action: openCareerProfile).buttonStyle(.plain).foregroundStyle(V3.link)
-                Text("里。")
-            }.font(V3.sans(12)).foregroundStyle(V3.fnt).frame(height: 14).padding(.top, 7)
-        }.padding(.top, 41)
-        AccountApiKeySection(notify: { toast = $0 }).padding(.top, 47)
-        // 10.01：退出登录上面一行「反馈得积分」，整行点开反馈页；两行 64 高，上下与行间细线
-        VStack(spacing: 0) {
-            AccountFeedbackRow { router?.jump(.feedback) }
-            // 退出登录：红字浅红底胶囊
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("退出登录").font(V3.sans(14)).foregroundStyle(V3.txt)
-                    Text("只退出当前设备，其他设备不受影响").font(V3.sans(12)).foregroundStyle(V3.fnt)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Button("退出登录") { logoutOpen = true }.buttonStyle(AccountDangerPillStyle())
-            }
-            .frame(height: 64)
+    @ViewBuilder private func content(width: CGFloat) -> some View {
+        let badge = AccountBadge(user: user, avatar: avatar, summary: billing?.summary, changeAvatar: { avatarOpen = true }, saveName: saveNickname,
+                                 copied: { toast = $0 ? .init(kind: .success, title: "用户 ID 已复制") : .init(kind: .error, title: "复制失败，请手动选择复制。") },
+                                 open: { router?.jump($0) })
+        // 右栏最少要 460 才放得下偏好和两块插件，不够就上下排
+        if width >= 268 + 40 + 460 + 80 {
+            HStack(alignment: .top, spacing: min(87, width - 268 - 460 - 80)) {
+                badge
+                settings.frame(maxWidth: 608).padding(.top, 64)
+            }.padding(.horizontal, 40).padding(.bottom, 48)
+        } else {
+            VStack(spacing: 48) {
+                badge
+                settings.frame(maxWidth: 608)
+            }.padding(.horizontal, 32).padding(.bottom, 48)
         }
-        .overlay(alignment: .top) { AccountHairline() }.overlay(alignment: .bottom) { AccountHairline() }
-        .padding(.top, 47)
-        HStack(spacing: 12) {
-            Button("隐私政策") { WebBridge.open("/privacy", api: session.api) }.buttonStyle(.plain).foregroundStyle(V3.blue)
-            Text("·").foregroundStyle(Color(hex: 0xA8A8A4))
-            Button("用户协议") { WebBridge.open("/terms", api: session.api) }.buttonStyle(.plain).foregroundStyle(V3.blue)
-        }.font(V3.sans(12)).padding(.top, 40)
     }
 
-    /// 分组：15/500 标题，下方 6 起细线，行 50 高、行间细线。
-    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(V3.sans(15, weight: .medium)).foregroundStyle(V3.txt).frame(height: 18).padding(.bottom, 6)
-            AccountHairline()
-            content()
-        }.frame(maxWidth: .infinity, alignment: .leading)
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            AccountPreferencesSection(notify: { toast = $0 }).id(account)
+            AccountClientsSection()
+            AccountApiKeySection(notify: { toast = $0 })
+            HStack(spacing: 20) {
+                Button("反馈得积分") { router?.jump(.feedback) }
+                Button("隐私政策") { WebBridge.open("/privacy", api: session.api) }
+                Button("用户协议") { WebBridge.open("/terms", api: session.api) }
+                Spacer(minLength: 0)
+                Button("退出登录") { logoutOpen = true }.foregroundStyle(V3.red)
+            }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.sub).frame(height: 24)
+        }
     }
 
     private func apply(_ next: JSONValue) {
         guard case .object(var fields) = profile ?? .object([:]) else { return }
+        let before = user.text("avatar_url")
         fields["user"] = next; profile = .object(fields)
         session.updateNickname(next.text("nickname"))
-        if next.text("avatar_url") != user.text("avatar_url") || next.text("avatar_url").isEmpty { session.updateAvatar(next.text("avatar_url").nonEmptyValue) }
+        if next.text("avatar_url") != before || next.text("avatar_url").isEmpty { session.updateAvatar(next.text("avatar_url").nonEmptyValue) }
         Task { await loadAvatar() }
     }
 
@@ -148,8 +113,7 @@ struct AccountView: View {
         guard !owner.isEmpty else { return }
         loadFailed = false
         defer { if owner == account { loading = false } }
-        async let preferenceTask: Void = loadPreferences()
-        async let billingTask: Void = loadBilling()
+        async let refreshed = billing?.load(api: session.api)
         do {
             let value = try await session.api.careerRequest(path: "/api/account/profile", method: "GET", query: [:], body: nil)
             guard owner == account else { return }
@@ -160,15 +124,7 @@ struct AccountView: View {
         } catch {
             if profile == nil { loadFailed = true }
         }
-        _ = await (preferenceTask, billingTask)
-    }
-
-    private func loadPreferences() async {
-        preferences = try? await session.api.careerRequest(path: "/api/account/preferences", method: "GET", query: [:], body: nil)
-    }
-
-    private func loadBilling() async {
-        if let value = try? await session.api.careerRequest(path: "/api/billing/summary", method: "GET", query: [:], body: nil) { billing = BillingSummary(json: value) }
+        _ = await refreshed
     }
 
     private func loadAvatar() async {
@@ -190,28 +146,6 @@ struct AccountView: View {
         } catch { return AccountRequest.errorMessage(error, fallback: "昵称保存失败，请稍后重试。") }
     }
 
-    private func saveEmail(_ email: String) async -> String? {
-        let trimmed = email.trimmingCharacters(in: .whitespaces)
-        guard trimmed.isEmpty || trimmed.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil else { return "请输入有效的邮箱地址。" }
-        do {
-            let result = try await session.api.careerRequest(path: "/api/account/contact-email", method: "PUT", query: [:], body: .object(["email": trimmed.isEmpty ? .null : .string(trimmed)]))
-            var next = user
-            if case .object(var fields) = next { fields["contact_email"] = result["contact_email"] ?? .null; next = .object(fields) }
-            apply(next)
-            toast = .init(kind: .success, title: trimmed.isEmpty ? "联系邮箱已清除" : "联系邮箱已保存")
-            return nil
-        } catch { return AccountRequest.errorMessage(error, fallback: "联系邮箱保存失败，请重试。") }
-    }
-
-    private func savePreference(_ locale: String) async {
-        guard !savingPreference else { return }
-        savingPreference = true
-        defer { savingPreference = false }
-        do {
-            preferences = try await session.api.careerRequest(path: "/api/account/preferences", method: "PATCH", query: [:], body: .object(["locale": .string(locale)]))
-        } catch { toast = .init(kind: .error, title: AccountRequest.errorMessage(error, fallback: "偏好保存失败，请重试。")) }
-    }
-
     private func logout() async {
         guard !loggingOut else { return }
         loggingOut = true
@@ -221,197 +155,15 @@ struct AccountView: View {
     }
 }
 
-/// 会员与积分弹窗打开在哪个标签（nil 为会员方案）。
-struct AccountPlansTab: Identifiable { let id: String? }
-
 // MARK: - 共用小件
 
 struct AccountHairline: View {
     var body: some View { Rectangle().fill(V3.line).frame(height: 1) }
 }
 
-/// 「反馈得积分」行（10.01）：左侧标题 + 12 灰说明，右侧「去反馈 ›」；下边一道细线把它和退出登录分开。
-private struct AccountFeedbackRow: View {
-    let action: () -> Void
-    @State private var hover = false
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("反馈得积分").font(V3.sans(14)).foregroundStyle(V3.txt)
-                    Text("遇到问题或有想法都可以说，确认有效即送积分").font(V3.sans(12)).foregroundStyle(V3.fnt)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Text("去反馈").font(V3.sans(14)).foregroundStyle(V3.sub)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .medium)).foregroundStyle(hover ? V3.sub : V3.fnt2)
-            }
-            .frame(height: 63).padding(.bottom, 1).overlay(alignment: .bottom) { AccountHairline() }.contentShape(Rectangle())
-        }.buttonStyle(.plain).onHover { hover = $0 }.accessibilityLabel("反馈得积分：去反馈")
-    }
-}
-
-/// 一行设置：50 高，左 14 标签，右 14 sub 值 + 细箭头；整行可点，悬停只把箭头加深（不加灰底）。
-private struct AccountRow<Trailing: View>: View {
-    let label: String
-    let value: String?
-    var warn = false
-    let action: () -> Void
-    @ViewBuilder var trailing: () -> Trailing
-    @State private var hover = false
-
-    var body: some View {
-        let row = HStack(spacing: 10) {
-            Text(label).font(V3.sans(14)).foregroundStyle(V3.txt)
-            Spacer(minLength: 12)
-            if let value {
-                Text(value).font(V3.sans(14)).foregroundStyle(warn ? V3.red : V3.sub).lineLimit(1)
-                Image(systemName: "chevron.right").font(.system(size: 10, weight: .medium)).foregroundStyle(hover ? V3.sub : V3.fnt2)
-            }
-            trailing()
-        }
-        .frame(height: 49).padding(.bottom, 1)
-        .overlay(alignment: .bottom) { AccountHairline() }
-        .contentShape(Rectangle())
-        if value != nil {
-            Button(action: action) { row }.buttonStyle(.plain).onHover { hover = $0 }.accessibilityLabel("\(label)：\(value ?? "")")
-        } else { row }
-    }
-}
-
-extension AccountRow where Trailing == EmptyView {
-    init(label: String, value: String?, warn: Bool = false, action: @escaping () -> Void) {
-        self.init(label: label, value: value, warn: warn, action: action, trailing: { EmptyView() })
-    }
-}
-
-/// 04.01 / 04.07：宋体 24 昵称 + 小笔；点笔就地变成 1px 墨黑描边的输入框，回车保存、Esc 取消。
-private struct AccountNameField: View {
-    let name: String
-    @Binding var editing: Bool
-    let save: (String) async -> String?
-    @State private var draft = ""
-    @State private var saving = false
-    @State private var error: String?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(spacing: 8) {
-            if editing {
-                TextField("", text: $draft).textFieldStyle(.plain).font(V3.serif(24)).foregroundStyle(V3.txt).multilineTextAlignment(.center)
-                    .focused($focused).disabled(saving)
-                    .frame(width: 219, height: 43)
-                    .overlay(RoundedRectangle(cornerRadius: 7.5).stroke(error == nil ? V3.txt : V3.red))
-                    .onSubmit { Task { await commit() } }
-                    .onExitCommand { cancel() }
-                    .onChange(of: draft) { if draft.count > 50 { draft = String(draft.prefix(50)) } }
-                    .onAppear { draft = name; focused = true }
-                    .accessibilityLabel("昵称")
-                Text(error ?? "回车保存 · Esc 取消 · 最多 50 个字").font(V3.sans(12)).foregroundStyle(error == nil ? V3.fnt : V3.red)
-            } else {
-                HStack(spacing: 4) {
-                    Text(name.nonEmptyValue ?? "未设置昵称").font(V3.serif(24)).foregroundStyle(V3.txt).lineLimit(1)
-                    Button { error = nil; editing = true } label: {
-                        Image(systemName: "pencil").font(.system(size: 12)).foregroundStyle(V3.fnt).frame(width: 20, height: 20).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("修改昵称").help("修改昵称")
-                }.padding(.leading, 24).frame(height: 34)
-            }
-        }
-    }
-
-    private func cancel() { editing = false; error = nil }
-
-    private func commit() async {
-        guard !saving else { return }
-        saving = true
-        defer { saving = false }
-        if let message = await save(draft) { error = message } else { editing = false; error = nil }
-    }
-}
-
-/// 04.09：联系邮箱就地展开——输入框 + 取消 + 墨黑小「保存」，保存后收起；留空即清除。
-private struct AccountEmailRow: View {
-    let email: String?
-    @Binding var editing: Bool
-    let save: (String) async -> String?
-    @State private var draft = ""
-    @State private var saving = false
-    @State private var error: String?
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        if editing {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("联系邮箱").font(V3.sans(14)).foregroundStyle(V3.txt).frame(height: 17).padding(.top, 16)
-                HStack(spacing: 10) {
-                    TextField("", text: $draft, prompt: Text("you@example.com").foregroundStyle(V3.fnt2)).textFieldStyle(.plain)
-                        .font(V3.sans(14)).foregroundStyle(V3.txt).focused($focused).disabled(saving)
-                        .padding(.horizontal, 12).frame(height: 32)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(error == nil ? V3.txt : V3.red))
-                        .onSubmit { Task { await commit() } }
-                        .onExitCommand { editing = false }
-                        .accessibilityLabel("联系邮箱")
-                    Button("取消") { editing = false }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.fnt).disabled(saving)
-                    Button(saving ? "保存中…" : "保存") { Task { await commit() } }.buttonStyle(AccountPillButtonStyle(kind: .dark, width: 64, height: 28, size: 13))
-                        .disabled(saving || draft.trimmingCharacters(in: .whitespaces) == (email ?? ""))
-                }.padding(.top, 14)
-                // 稿内没有提示行：校验失败时才在输入框下显示红字；留空保存即清除联系邮箱
-                if let error { Text(error).font(V3.sans(12)).foregroundStyle(V3.red).padding(.top, 8) }
-                Color.clear.frame(height: 16)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .bottom) { AccountHairline() }
-            .onAppear { draft = email ?? ""; error = nil; focused = true }
-        } else {
-            AccountRow(label: "联系邮箱", value: email ?? "未设置") { editing = true }
-        }
-    }
-
-    private func commit() async {
-        guard !saving else { return }
-        saving = true
-        defer { saving = false }
-        if let message = await save(draft) { error = message } else { editing = false }
-    }
-}
-
-/// 04.04：界面语言行内小下拉，选完立即生效。
-private struct AccountLanguageMenu: View {
-    let value: String
-    let disabled: Bool
-    let change: (String) -> Void
-    private let options = [("zh-CN", "简体中文"), ("en-US", "English")]
-    @State private var hover = false
-    var body: some View {
-        Menu {
-            ForEach(options, id: \.0) { option in
-                Button { if option.0 != value { change(option.0) } } label: {
-                    if option.0 == value { Label(option.1, systemImage: "checkmark") } else { Text(option.1) }
-                }
-            }
-        } label: {
-            // 04.01：静止时就是右对齐的 14 sub 文字（无箭头）；04.04：悬停 / 展开时出现 73×25 的描边小下拉。
-            // 文字左右各 10.5 的内边距靠负的 trailing 抵回，静止态文字仍贴齐右边线。
-            Text(options.first { $0.0 == value }?.1 ?? "简体中文").font(V3.sans(14)).foregroundStyle(V3.sub)
-                .padding(.horizontal, 10.5).frame(height: 25)
-                .overlay(RoundedRectangle(cornerRadius: 7.5).stroke(hover ? V3.cl : Color.clear))
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(disabled).accessibilityLabel("界面语言")
-        .onHover { hover = $0 }.padding(.trailing, -10.5)
-    }
-}
-
-/// 退出登录：#FDF0F0 底、#D64545 字的 33 高胶囊。
-private struct AccountDangerPillStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(V3.sans(14, weight: .medium)).foregroundStyle(V3.red)
-            .padding(.horizontal, 16).frame(height: 33)
-            .background(configuration.isPressed ? Color(hex: 0xF9E3E3) : Color(hex: 0xFDF0F0), in: Capsule())
-            .contentShape(Capsule())
-    }
-}
-
 /// 弹窗里的胶囊按钮（稿内 `DrawOffer / V3 / Button`）：墨黑实心 / 白底浅描边，14 中粗字，32 高；`width` 为最小宽度。
 struct AccountPillButtonStyle: ButtonStyle {
-    enum Kind { case dark, ghost }
+    enum Kind { case dark, ghost, danger }
     var kind: Kind
     var width: CGFloat? = nil
     var height: CGFloat = 32
@@ -421,15 +173,9 @@ struct AccountPillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         return configuration.label.font(V3.sans(size, weight: .medium)).lineLimit(1).fixedSize()
-            .foregroundStyle(kind == .dark ? Color.white : V3.txt)
+            .foregroundStyle(kind == .ghost ? V3.txt : Color.white)
             .padding(.horizontal, 16).frame(minWidth: width, minHeight: height, maxHeight: height)
-            .background {
-                switch kind {
-                case .dark: Capsule().fill(pressed ? Color(hex: 0x0E0E0D) : V3.txt)
-                case .ghost: Capsule().fill(pressed ? V3.field : Color.white).overlay(Capsule().stroke(V3.cl))
-                }
-            }
-            .opacity(enabled ? 1 : 0.38).contentShape(Capsule())
+            .glass(kind == .dark ? .dark : kind == .danger ? .danger : .light, pressed: pressed).opacity(enabled ? 1 : 0.38)
     }
 }
 
@@ -472,7 +218,7 @@ struct AccountToastView: View {
     }
 }
 
-// MARK: - 04.08 换头像（460 宽）
+// MARK: - 更换头像（446 宽，Figma 412:6580）
 
 private struct AccountAvatarSheet: View {
     @Environment(SessionStore.self) private var session
@@ -490,7 +236,7 @@ private struct AccountAvatarSheet: View {
     @State private var error: String?
     @State private var dragStart: AvatarCrop.Draft?
 
-    /// 裁剪区 412×240，圆窗直径 178（04.08，按 178/264 缩小显示）。
+    /// 裁剪区 472×240，圆窗直径 178（按 178/264 缩小显示）。
     private let scale = 178 / AvatarCrop.window
     private var currentAvatar: NSImage? { removeAvatar ? nil : avatar }
     private var initial: String { String((user.text("nickname").nonEmptyValue ?? "我").prefix(1)) }
@@ -498,8 +244,8 @@ private struct AccountAvatarSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("换头像").font(V3.sans(18, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22).padding(.top, 4)
-            Text("支持 JPG、PNG、WebP，最大 10 MB。").font(V3.sans(13)).foregroundStyle(V3.fnt).frame(height: 16).padding(.top, 12)
+            Text("更换头像").font(V3.serif(20)).foregroundStyle(V3.txt).frame(height: 28)
+            Text("支持 JPG、PNG、WebP，最大 10 MB。").font(V3.sans(13)).foregroundStyle(V3.fnt).frame(height: 20).padding(.top, 4)
             crop.padding(.top, 20)
             HStack(spacing: 14) {
                 Text("缩放").font(V3.sans(13)).foregroundStyle(V3.fnt)
@@ -515,17 +261,17 @@ private struct AccountAvatarSheet: View {
                     .disabled(saving || (draft == nil && currentAvatar == nil)).opacity(saving || (draft == nil && currentAvatar == nil) ? 0.4 : 1)
                 Spacer()
                 HStack(spacing: 8) {
-                    Button("取消", action: close).buttonStyle(AccountPillButtonStyle(kind: .ghost, width: 79)).disabled(saving)
-                    Button(saving ? "保存中…" : "保存") { Task { await save() } }.buttonStyle(AccountPillButtonStyle(kind: .dark, width: 100))
+                    Button("取消", action: close).buttonStyle(AccountPillButtonStyle(kind: .ghost, width: 80, height: 36)).disabled(saving)
+                    Button(saving ? "保存中…" : "保存") { Task { await save() } }.buttonStyle(AccountPillButtonStyle(kind: .dark, width: 100, height: 36))
                         .disabled(saving || !changed).keyboardShortcut(.defaultAction)
                 }
-            }.padding(.top, 20)
+            }.padding(.top, 24)
         }
-        .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 20).frame(width: 460)
-        .background { Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true).disabled(saving) }
+        .padding(24).frame(width: 520)
+        .background { Button("", action: close).keyboardShortcut(.cancelAction).disabled(saving).opacity(0).accessibilityHidden(true) }
     }
 
-    /// 412×240、圆角 10 的深色区；圆窗外 45% 墨黑遮罩 + 白色描边；还没选图时底部有「点击选择图片」提示（稿内选图后无提示）。
+    /// 472×240、圆角 10 的深色区；圆窗外 45% 墨黑遮罩 + 白色描边；还没选图时底部有「点击选择图片」提示（稿内选图后无提示）。
     private var crop: some View {
         let window = AvatarCrop.window * scale
         return ZStack {
@@ -547,7 +293,7 @@ private struct AccountAvatarSheet: View {
                     .background(V3.txt.opacity(0.8), in: Capsule()).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 10)
             }
         }
-        .frame(width: 412, height: 240).clipShape(RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
+        .frame(width: 472, height: 240).clipShape(RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
         .onTapGesture { if draft == nil { Task { await pick() } } }
         .gesture(DragGesture(minimumDistance: 1).onChanged { value in
             guard let current = draft, !saving else { return }
@@ -615,28 +361,5 @@ private struct AccountAvatarSheet: View {
                 saved("头像已移除")
             } catch { self.error = AccountRequest.errorMessage(error, fallback: "头像删除失败，请稍后重试。") }
         }
-    }
-}
-
-// MARK: - 04.10 退出登录确认（460 宽）
-
-private struct AccountLogoutSheet: View {
-    let device: String
-    let busy: Bool
-    let close: () -> Void
-    let confirm: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("退出登录？").font(V3.sans(18, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22).padding(.top, 4)
-            Text(device.isEmpty ? "只退出当前设备，其他设备上的登录不受影响。" : "只退出当前设备（\(device)），其他设备上的登录不受影响。")
-                .font(V3.sans(13)).foregroundStyle(V3.fnt).lineHeight(13, 18).fixedSize(horizontal: false, vertical: true).padding(.top, 12)
-            HStack(spacing: 8) {
-                Spacer()
-                Button("取消", action: close).buttonStyle(AccountPillButtonStyle(kind: .ghost, width: 79)).disabled(busy)
-                Button(busy ? "正在退出…" : "退出登录", action: confirm).buttonStyle(AccountPillButtonStyle(kind: .dark, width: 100)).disabled(busy).keyboardShortcut(.defaultAction)
-            }.padding(.top, 20)
-        }
-        .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 20).frame(width: 460, alignment: .leading)
-        .background { Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true).disabled(busy) }
     }
 }

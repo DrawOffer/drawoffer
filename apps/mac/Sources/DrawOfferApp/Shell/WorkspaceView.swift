@@ -14,6 +14,9 @@ struct WorkspaceView: View {
     @State private var network = NetworkStatus()
     @State private var networkNotice: NoticeToastItem?
     @State private var announcements = AnnouncementCenter()
+    /// 会员与积分摘要，侧栏、个人菜单、账号设置和会员中心共用
+    @State private var billing = BillingStore()
+    @State private var expiring: ExpiringMembership?
     /// 后台录音上传（进度并入铃铛）。
     @State private var uploads = BackgroundUploads()
     /// 后台导入面试记录、录音等转写后自动复盘（进度并入铃铛）。
@@ -90,7 +93,15 @@ struct WorkspaceView: View {
             }
             VStack(spacing: 0) {
                 mainContent.environment(\.titleRowTaken, !bare && !inline)
+                    // 会员中心盖住当前页面但不卸掉它：关掉后写到一半的内容还在，快捷键也不会穿过去
+                    .disabled(router.plansPresented).accessibilityHidden(router.plansPresented)
+            }.overlay {
+                if router.plansPresented, user != nil {
+                    MemberCenterView(covered: announcements.detail != nil || expiring != nil) { router.plansPresented = false }.environment(\.titleRowTaken, !inline)
+                }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 被盖住的输入框交出焦点，打字和回车不会落到下面的页面
+                .onChange(of: router.plansPresented) { _, shown in if shown { NSApp.keyWindow?.makeFirstResponder(nil) } }
                 .background(.white)
                 .overlayPreferenceValue(TitleRowOwnedKey.self, alignment: .top) { owned in
                     if !bare && !inline && !owned { TitleRowFade() }
@@ -134,7 +145,9 @@ struct WorkspaceView: View {
         .centeredSheet(isPresented: Binding(get: { announcements.detail != nil }, set: { if !$0 { announcements.detail = nil } })) {
             AnnouncementDetailSheet().environment(announcements)
         }
-        .centeredSheet(isPresented: $router.plansPresented) { PlansSheet(initialTab: router.plansTab) }
+        .centeredSheet(item: $expiring) { item in
+            ExpiryReminder(membership: item.membership, close: { expiring = nil }, renew: { expiring = nil; router.jump(.plans) })
+        }
         // 断网时窗口顶行下面常驻一枚警告胶囊（第 16 页 E 组 / Web `PageUpdateNotice`），网络恢复自动消失。
         // 恢复后换成一闪而过的「网络已恢复」（E2 → A1）。
         .overlay(alignment: .top) {
@@ -161,6 +174,7 @@ struct WorkspaceView: View {
         .environment(router)
         .environment(flight)
         .environment(announcements)
+        .environment(billing)
         .environment(uploads)
         .environment(recordImports)
         .onAppear { router.update(account: account); if fixture { router.select(.mock) } }
@@ -174,6 +188,14 @@ struct WorkspaceView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await announcements.refresh(api: session.api); announcements.autoOpenImportant(api: session.api) }
+        }
+        // 会员快到期时提醒续费；已经打开会员中心的不用再提醒
+        .task(id: user?.id ?? "") {
+            let id = user?.id ?? ""
+            billing.reset(account: id); expiring = nil
+            guard let member = await billing.load(api: session.api)?.membership, member.renewable, !router.plansPresented,
+                  ExpiryReminder.firstToday(account: id) else { return }
+            expiring = ExpiringMembership(membership: member)
         }
         // 实时事件：后台任务状态变了就唤醒对应页面，新站内消息直接刷新消息中心；换账号或退出时断开重连
         .task(id: user?.id ?? "") {
@@ -241,11 +263,13 @@ struct WorkspaceView: View {
     }
 }
 
+private struct ExpiringMembership: Identifiable { let membership: MembershipView; var id: String { membership.endTime } }
+
 struct WebActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .medium))
             .foregroundStyle(.white).opacity(enabled ? 1 : 0.5).padding(.horizontal, 14).frame(height: 32)
-            .background(Color(hex: 0x17191C).opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 6))
+            .glass(.dark, pressed: configuration.isPressed)
     }
 }

@@ -7,7 +7,7 @@ import Foundation
 public enum CareerJourneyAction: String, Sendable {
     case recordApplied, openSource, advance, schedule, reschedule, enter, openPlace, copyPlace, mock, practiceWeak
     case upload, paste, pickLibrary, retryTranscription, generateReview, openReview, openRecord
-    case addWritten, openWritten, pickResume, openResume, recordOffer, decide, editOffer, reopen, backToNow
+    case addWritten, openWritten, pickResume, openResume, recordOffer, acceptOffer, declineOffer, editOffer, reopen, backToNow
 }
 
 public struct CareerJourneyButton: Sendable, Equatable {
@@ -487,7 +487,7 @@ public enum CareerJourney {
             let title: [String] = left.map { $0 > 0 ? ["还有 \($0) 天", "决定去不去"] : $0 == 0 ? ["今天要答复", "决定去不去"] : ["过了答复日期", "记下你的决定"] }
                 ?? ["Offer 到了", "决定去不去"]
             return make("正式 Offer · 待答复", title, .turn, "接受之后，其他还在进行的投递不会自动结束。",
-                        primary: B(.decide, "做决定"), secondary: B(.editOffer, "编辑 Offer"), .offer)
+                        primary: B(.acceptOffer, "接受 Offer"), secondary: B(.declineOffer, "婉拒"), .offer)
         }
 
         // 笔试 / 测评 / 面试

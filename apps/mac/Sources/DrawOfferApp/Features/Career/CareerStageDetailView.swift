@@ -40,7 +40,7 @@ struct CareerStageDetailView: View {
             VStack(alignment: .leading, spacing: 24) {
                 if session.text("id").isEmpty {
                     CareerBreadcrumb(back: "← 求职进度", current: "阶段记录", action: back)
-                    if loading { V3Loading("正在加载记录…").font(LibraryTypography.sans(12)) }
+                    if loading { V3Loading("正在加载记录…", retry: { refreshed = UUID() }).font(LibraryTypography.sans(12)) }
                     if let error { HStack { Text(error).foregroundStyle(CareerPalette.red); Button("重试") { refreshed = UUID() }.buttonStyle(CareerActionStyle()) } }
                 } else {
                     header

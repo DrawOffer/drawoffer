@@ -100,9 +100,7 @@ private struct PoolIntentToggle: View {
             HStack(spacing: 6) { PoolRadar().frame(width: 14, height: 14); Text("智能推荐").font(V3.sans(13, weight: .medium)) }
                 .foregroundStyle(active ? V3.blue : muted ? V3.fnt : V3.txt).fixedSize()
                 .padding(.horizontal, 13).frame(height: 32)
-                .background(active ? V3.blueSoft : muted ? V3.field : .white, in: Capsule())
-                .overlay(Capsule().strokeBorder(active ? V3.blue.opacity(hovering ? 0.55 : 0.35) : hovering ? V3.fnt2 : V3.cl))
-                .contentShape(Capsule())
+                .glass(hover: hovering).overlay { if active { Capsule().fill(V3.blue.opacity(0.08)).strokeBorder(V3.blue.opacity(0.35)).allowsHitTesting(false) } }
         }
         .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : []).accessibilityHint(intent?.tip ?? "")
         .overlay(alignment: .topLeading) {

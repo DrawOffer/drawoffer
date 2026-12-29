@@ -262,11 +262,7 @@ struct SketchButton: ButtonStyle {
         configuration.label.font(V3.sans(max(SketchType.size(14, k), least), weight: .medium)).lineLimit(1).fixedSize()
             .foregroundStyle(dark ? .white : V3.txt)
             .padding(.horizontal, pad * k).frame(minWidth: minWidth * k).frame(height: max(h * k, 24))
-            .background {
-                if dark { Capsule().fill(on ? Color(hex: 0x3A3A36) : V3.txt) }
-                else { Capsule().fill(on ? Color(hex: 0xF4F4F2) : .white).overlay(Capsule().strokeBorder(Color(hex: 0xDEDEDA))) }
-            }
-            .opacity(enabled ? 1 : 0.5).contentShape(Capsule()).onHover { hover = $0 }
+            .glass(dark ? .dark : .light, pressed: configuration.isPressed, hover: on && enabled).opacity(enabled ? 1 : 0.5).onHover { hover = $0 }
     }
 }
 

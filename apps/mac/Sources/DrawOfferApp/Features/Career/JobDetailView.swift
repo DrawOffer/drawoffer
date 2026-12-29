@@ -59,7 +59,7 @@ struct JobDetailView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if loading && job == nil {
                         topRow(nil)
-                        V3Loading("正在加载岗位详情…").font(V3.sans(12)).frame(maxWidth: .infinity, minHeight: 240)
+                        V3Loading("正在加载岗位详情…", retry: { reload = UUID() }).font(V3.sans(12)).frame(maxWidth: .infinity, minHeight: 240)
                     } else if let job {
                         content(job, width: width)
                     } else {
@@ -551,9 +551,7 @@ struct CareerRailButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(V3.sans(12.5, weight: .medium)).foregroundStyle(V3.txt)
             .frame(height: 33)
-            .background(configuration.isPressed ? V3.field : .white, in: Capsule())
-            .overlay(Capsule().stroke(V3.cl))
-            .opacity(enabled ? 1 : 0.45).contentShape(Capsule())
+            .glass(pressed: configuration.isPressed).opacity(enabled ? 1 : 0.45)
     }
 }
 

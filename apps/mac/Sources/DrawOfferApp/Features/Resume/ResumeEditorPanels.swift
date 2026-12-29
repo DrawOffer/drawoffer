@@ -58,7 +58,7 @@ struct TemplateSwitchSheet: View {
                 }.padding(.leading, 23).padding(.trailing, 36).frame(height: 24).padding(.top, 20)
             }
             if let error { Text(error).font(V3.sans(12)).foregroundStyle(V3.red).padding(.leading, 23).padding(.trailing, 36).padding(.top, 8) }
-            if loading { V3Loading("正在加载简历模板…").font(V3.sans(12)).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if loading { V3SpinnerLine(label: "正在加载简历模板…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             else if failed {
                 state("模板暂时无法加载", "请检查网络后重试，当前简历不会受到影响。") {
                     Button { Task { await load() } } label: { Label("重新加载", systemImage: "arrow.clockwise") }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 30))
@@ -180,7 +180,7 @@ struct TemplateSwitchSheet: View {
 // MARK: - 排版卡片
 
 /// Figma 06.2「排版卡片 · NSPopover」：从纸面上沿左边的规格行点开，320 宽、圆角 10 的白色弹出层，箭头指向规格行。
-/// 从上到下：页面（共 N 页 + 智能一页）→ 模块顺序（拖动 ⠿ 调整，悬停 ⋯ 重命名 / 删除）→ 文字（字体分组下拉、字号、行距滑块）→ 页边距（上下、左右滑块）。
+/// 从上到下：页面（共 N 页 + 压到一页）→ 模块顺序（拖动 ⠿ 调整，悬停 ⋯ 重命名 / 删除）→ 文字（字体分组下拉、字号、行距滑块）→ 页边距（上下、左右滑块）。
 /// 与 Web `WorkbenchTypeCard` 相同：没有页面排列，模块顺序收在这里。
 struct TypeCard: View {
     @Binding var settings: ResumeTypeSettings
@@ -240,12 +240,12 @@ struct TypeCard: View {
             head("页面") { Text("共 \(pageCount) 页").font(V3.sans(11.5)).foregroundStyle(Self.gray) }
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("智能一页").font(V3.sans(12.5)).foregroundStyle(V3.sub)
+                    Text("压到一页").font(V3.sans(12.5)).foregroundStyle(V3.sub)
                     Text(settings.smartOnePage ? "内容超出一页时自动收紧字号和间距" : "内容超出一页时收进一页")
                         .font(V3.sans(11.5)).foregroundStyle(Self.gray).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Toggle("智能一页", isOn: $settings.smartOnePage).toggleStyle(.switch).labelsHidden().tint(V3.txt)
+                Toggle("压到一页", isOn: $settings.smartOnePage).toggleStyle(.switch).labelsHidden().tint(V3.txt)
             }
         }
     }

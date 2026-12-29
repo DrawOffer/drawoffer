@@ -198,6 +198,7 @@ private struct NoteSkeleton: View {
                 }
             }
         }
+        .v3SkeletonFade(0.6)
         .accessibilityElement(children: .ignore).accessibilityLabel(companies ? "正在加载公司…" : "正在加载面经…")
     }
 }

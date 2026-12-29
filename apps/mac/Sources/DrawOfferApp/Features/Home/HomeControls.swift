@@ -11,9 +11,9 @@ struct HomePillStyle: ButtonStyle {
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(V3.sans(font, weight: .medium))
-            .foregroundStyle(enabled ? .white : Color(hex: 0x87867F))
+            .foregroundStyle(.white)
             .padding(.leading, leading).padding(.trailing, trailing).frame(height: height)
-            .background(enabled ? (hovering || configuration.isPressed ? Color(hex: 0x2F2F2C) : V3.txt) : Color(hex: 0xE7E6E0), in: Capsule())
+            .glass(.dark, pressed: configuration.isPressed, hover: hovering && enabled).opacity(enabled ? 1 : 0.38)
             .onHover { hovering = $0 }
     }
 }

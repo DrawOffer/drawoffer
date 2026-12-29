@@ -23,7 +23,7 @@ struct NoteFavoritesPage: View {
                         NoteCards(items: page.items, open: open).padding(.top, 28)
                         NoteMore(cursor: page.nextCursor, loading: loadingMore, more: more)
                     }
-                } else { V3Loading("正在加载我的收藏…").frame(maxWidth: .infinity).padding(.top, 180) }
+                } else { V3Loading("正在加载我的收藏…", retry: { tick += 1 }).frame(maxWidth: .infinity).padding(.top, 180) }
             }
         }
         .task(id: tick) {
@@ -83,12 +83,12 @@ struct NoteMinePage: View {
                     } else {
                         NoteEmpty(title: "这里还没有投稿", message: "更换上方的状态后再试。") { EmptyView() }
                     }
-                } else { V3Loading("正在加载我的投稿…").frame(maxWidth: .infinity).padding(.top, 180) }
+                } else { V3Loading("正在加载我的投稿…", retry: { tick += 1 }).frame(maxWidth: .infinity).padding(.top, 180) }
             }
         }
         .overlay { MockNoticeToast(notice: $notice) }
         .centeredSheet(item: $confirming) { note in
-            MockConfirmCard(title: "撤回这份投稿？", desc: "撤回后投稿会删除，之后还可以重新投稿这场面试。", confirm: "撤回", busy: working, onConfirm: { Task { await withdraw(note) } }, onCancel: { confirming = nil })
+            MockConfirmCard(title: "撤回这份投稿？", desc: "撤回后投稿会删除，之后还可以重新投稿这场面试。", confirm: "撤回", danger: true, busy: working, onConfirm: { Task { await withdraw(note) } }, onCancel: { confirming = nil })
         }
         .task(id: "\(tab.rawValue):\(tick)") { await load() }
     }

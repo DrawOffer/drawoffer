@@ -260,7 +260,7 @@ struct CareerWrittenAddSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("添加笔试题").font(V3.serif(22)).foregroundStyle(V3.txt).frame(height: 32)
+            Text("添加笔试题").font(V3.serif(20)).foregroundStyle(V3.txt).frame(height: 28)
             HStack(spacing: 12) {
                 card(.text, title: "粘贴文字", sub: "带不带题号都行")
                 card(.images, title: "上传截图", sub: "最多 5 张")
@@ -291,7 +291,7 @@ struct CareerWrittenAddSheet: View {
                 }
             }.padding(.top, 24)
         }
-        .padding(28).frame(width: 600)
+        .padding(24).frame(width: 640)
         .interactiveDismissDisabled(busy != nil)
     }
 
@@ -359,7 +359,7 @@ struct CareerWrittenAddSheet: View {
                     }
                 }
             } else {
-                Text("正在读取资料库…").font(V3.sans(13)).foregroundStyle(PD.mute).frame(maxWidth: .infinity, maxHeight: .infinity)
+                V3SpinnerLine(label: "正在读取资料库…").frame(maxWidth: .infinity, maxHeight: .infinity)
                     .task {
                         do {
                             let result = try await api.careerRequest(path: "/api/datasets", method: "GET", query: [:], body: nil)

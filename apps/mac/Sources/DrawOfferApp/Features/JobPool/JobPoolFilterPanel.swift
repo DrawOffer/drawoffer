@@ -169,7 +169,7 @@ struct PoolFilterPanel: View {
             Spacer(minLength: 0)
             HStack(spacing: 10) {
                 Button { draft = .empty; cityText = "" } label: {
-                    Text("重置全部").font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).frame(minWidth: 120).frame(height: 34).contentShape(Capsule())
+                    Text("重置全部").font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).frame(minWidth: 104).frame(height: 34).glass()
                 }.buttonStyle(.plain)
                 Button { apply(draft) } label: {
                     HStack(spacing: 0) {
@@ -178,7 +178,7 @@ struct PoolFilterPanel: View {
                         } else { Text("查看岗位") }
                     }
                     .font(V3.sans(13, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 16).frame(minWidth: 148).frame(height: 34)
-                    .background(V3.txt, in: Capsule()).contentShape(Capsule())
+                    .glass(.dark)
                 }.buttonStyle(.plain).keyboardShortcut(.defaultAction).accessibilityLabel("查看岗位")
             }
         }

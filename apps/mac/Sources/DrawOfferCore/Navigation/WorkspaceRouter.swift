@@ -11,9 +11,9 @@ public final class WorkspaceRouter {
     /// `draft`：只把文字放进对话输入框，由用户确认后再发送，不替用户自动发起对话；
     /// `mock`：进模拟面试，带着练习重点（nil 为普通新建）；`mockSession`：直接打开某一场；`dataset`：打开资料预览页；
     /// `talk`：点首页的小绘进新对话，带着她先说的那句话（没话时为 nil）；`importJob`：到投递看板并打开导入岗位；
-    /// `careerProfile`：账号下的求职画像页；`feedback`：整窗反馈页；`credits`：额度弹窗的积分页。
+    /// `careerProfile`：账号下的求职画像页；`feedback`：整窗反馈页；`plans` / `packs` / `credits` / `invite`：会员中心的四个标签。
     public enum Jump: Equatable, Sendable {
-        case section(WorkspaceSection), chat(String?), draft(String), talk(HomeNudge?), editResume(String), plans, credits, feedback, careerProfile
+        case section(WorkspaceSection), chat(String?), draft(String), talk(HomeNudge?), editResume(String), plans, packs, credits, invite, feedback, careerProfile
         case importJob, application(String), materials(application: String, session: String?), job(JobTarget), dataset(String)
         case mock(PracticeFocus?), mockSession(String), mockPractice(MockPracticePlan), mockFor(application: String)
         /// `note`：打开一份面经（nil 为题库首页）；`mockNote`：照这份面经练一场；`mockRecords`：全部面试记录；
@@ -57,10 +57,14 @@ public final class WorkspaceRouter {
     public private(set) var section: WorkspaceSection = .home
     public private(set) var chat: ChatTarget?
 
-    /// 整窗反馈页、额度弹窗（`plansTab` 为 "credits" 时停在积分页）。
+    /// 整窗反馈页。
     public var feedbackShown = false
+    /// 会员中心铺在内容区，盖住当前栏目，侧栏还在；切到别的栏目就关。
     public var plansPresented = false
+    /// 打开时停在哪个标签：nil 会员方案，pack 积分充值，credits 积分明细，invite 邀请好友。
     public private(set) var plansTab: String?
+    /// 每次打开都加一：会员中心已经开着时，靠它换到新要求的标签。
+    public private(set) var plansOpened = 0
 
     /// 账号栏目里是否停在求职画像页；离开账号栏目就复位。
     public var careerProfile = false
@@ -113,6 +117,7 @@ public final class WorkspaceRouter {
     public func select(_ target: WorkspaceSection) -> Bool {
         guard account != nil || target == .home else { return false }
         section = target
+        plansPresented = false
         if target != .account { careerProfile = false }
         return true
     }
@@ -120,8 +125,10 @@ public final class WorkspaceRouter {
     /// 打开一处内容。未登录时不留下意图，免得登录后在别的页面突然冒出来。
     public func jump(_ target: Jump) {
         switch target {
-        case .plans: plansTab = nil; plansPresented = true
-        case .credits: plansTab = "credits"; plansPresented = true
+        case .plans: openPlans(nil)
+        case .packs: openPlans("pack")
+        case .credits: openPlans("credits")
+        case .invite: openPlans("invite")
         case .feedback: feedbackShown = true
         case .section(let value): select(value)
         case .chat(let id): if select(.assistant) { chat = ChatTarget(sessionID: id, draft: nil) }
@@ -144,6 +151,10 @@ public final class WorkspaceRouter {
         case .mockPractice(let plan): if select(.mock) { mockPlan = plan }
         case .mockFor(let id): if select(.mock) { mockApplication = id }
         }
+    }
+
+    private func openPlans(_ tab: String?) {
+        plansTab = tab; plansOpened += 1; plansPresented = true
     }
 
     /// 对话被删掉：正开着的就是它时回首页（`id` 为 nil 表示当前这条）。

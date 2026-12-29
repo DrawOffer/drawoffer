@@ -35,7 +35,7 @@ struct DatasetViewerPage: View {
         Group {
             switch state {
             case .loading:
-                DatasetViewerState { Text("正在打开资料…") }
+                V3Loading("正在打开资料…", retry: { attempt = UUID() }).frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message, let missing):
                 VStack(spacing: 0) {
                     HStack { DatasetViewerBack(back: back); Spacer() }.padding(.horizontal, 48).frame(height: 56)
@@ -205,18 +205,18 @@ private struct DatasetViewerLoaded: View {
                     DatasetTextBody(record: record, initial: text, markdown: kind == .markdown, editable: DatasetViewer.editable(record), api: api,
                                     status: $saveStatus, retry: saveRetry, saved: { next in changed(merged(next)) })
                         .id(editorKey)
-                } else { DatasetViewerState { Text("正在读取…") } }
+                } else { V3Loading("正在读取资料…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             case .audio:
                 DatasetAudioBody(record: record, file: fileURL, api: api, duration: $duration, changed: { changed(merged($0)) },
                                  failed: { notice = .failed($0) })
             case .video:
                 DatasetVideoBody(file: fileURL, duration: $duration, reload: { fileKey = UUID() })
             case .image:
-                if let image { DatasetImageBody(image: image) } else { DatasetViewerState { Text("正在读取原文件…") } }
+                if let image { DatasetImageBody(image: image) } else { V3Loading("正在读取原文件…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             case .pdf, .docx:
                 if pdfError { DatasetViewerState { Text(kind == .pdf ? "PDF 读取失败，可下载原文件查看。" : "Word 读取失败，可下载原文件查看。").foregroundStyle(V3.red) } }
                 else if let pdf { DatasetPagedBody(document: pdf, thumbnails: kind == .pdf) }
-                else { DatasetViewerState { Text(file == nil ? "正在读取原文件…" : kind == .pdf ? "正在打开 PDF…" : "正在打开 Word…") } }
+                else { V3Loading(file == nil ? "正在读取原文件…" : kind == .pdf ? "正在打开 PDF…" : "正在打开 Word…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             case .other:
                 DatasetViewerState { Text("这种格式暂不能在这里预览，可下载原文件查看。") }
             }
@@ -327,8 +327,7 @@ private struct DSVDownloadStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).padding(.horizontal, 14).frame(height: 28)
-            .background(configuration.isPressed ? V3.field : .white, in: Capsule()).overlay(Capsule().stroke(Color(hex: 0xDCDAD5)))
-            .opacity(enabled ? 1 : 0.5).contentShape(Capsule())
+            .glass(pressed: configuration.isPressed).opacity(enabled ? 1 : 0.5)
     }
 }
 

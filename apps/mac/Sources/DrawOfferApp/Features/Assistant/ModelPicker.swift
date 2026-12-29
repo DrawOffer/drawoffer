@@ -68,8 +68,19 @@ struct ModelPickerPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("选择模型").font(.system(size: 12)).foregroundStyle(Color(hex: 0x474D56))
                 .frame(height: 34, alignment: .bottomLeading).padding(.horizontal, 10).padding(.bottom, 4)
-            if models.isEmpty {
-                Text(loading ? "正在读取模型" : "当前没有可用模型").font(.system(size: 12)).foregroundStyle(V3.fnt).padding(.horizontal, 10).padding(.vertical, 8)
+            if models.isEmpty, loading {
+                // 稿 466:4827：读取时画几行占位
+                VStack(spacing: 2) {
+                    ForEach(Array(([70, 38, 57, 33, 55] as [CGFloat]).enumerated()), id: \.offset) { _, width in
+                        HStack(spacing: 9) {
+                            V3Skeleton(width: 15, height: 15, radius: 7.5)
+                            V3Skeleton(width: width, height: 9)
+                            Spacer(minLength: 0)
+                        }.padding(.leading, 12).frame(height: 36)
+                    }
+                }.accessibilityElement(children: .ignore).accessibilityLabel("正在读取模型…")
+            } else if models.isEmpty {
+                Text("当前没有可用模型").font(.system(size: 12)).foregroundStyle(V3.fnt).padding(.horizontal, 10).padding(.vertical, 8)
             } else {
                 ScrollView {
                     // 免费在上、会员在下、点不了的在最后，段与段之间一条细线

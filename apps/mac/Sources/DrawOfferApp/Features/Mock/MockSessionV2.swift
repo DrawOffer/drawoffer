@@ -518,20 +518,20 @@ struct MockSessionDialogs: ViewModifier {
                 if MockSession.endsWithoutReview(detail) {
                     let count = detail["question_count"]?.integer ?? 0
                     MockConfirmCard(title: "现在结束不会生成复盘", desc: "完整模拟面试要问完全部 \(count) 题才生成复盘，现在已答 \(min(detail["answered_main_questions"]?.integer ?? 0, count)) 题。提前结束这场记为未完成，已扣的积分不退回。",
-                                    confirm: "仍然结束", cancel: "继续面试", busy: busy == "finish", busyLabel: "正在结束…", onConfirm: { end("finish") }, onCancel: { dialog = nil })
+                                    confirm: "仍然结束", cancel: "继续面试", danger: true, busy: busy == "finish", busyLabel: "正在结束…", onConfirm: { end("finish") }, onCancel: { dialog = nil })
                 } else if MockSession.hasAnswered(detail) {
                     MockConfirmCard(title: "结束并生成评估？", desc: "已作答的题目会进入评估，后面没问到的题不扣分。", confirm: "结束并评估", cancel: "继续面试",
                                     busy: busy == "finish", busyLabel: "正在结束…", onConfirm: { end("finish") }, onCancel: { dialog = nil }) {
-                        MockFinishStats(detail: detail, elapsed: MockSessionText.elapsed(detail)).padding(.top, 16)
+                        MockFinishStats(detail: detail, elapsed: MockSessionText.elapsed(detail)).padding(.top, 20)
                     }
                 } else {
-                    MockConfirmCard(title: "结束这场面试？", desc: "你还没有回答任何考点，结束后这场记为已放弃，不生成报告。", confirm: "结束这场", cancel: "继续面试",
+                    MockConfirmCard(title: "结束这场面试？", desc: "你还没有回答任何考点，结束后这场记为已放弃，不生成报告。", confirm: "结束这场", cancel: "继续面试", danger: true,
                                     busy: busy == "finish", busyLabel: "正在结束…", onConfirm: { end("finish") }, onCancel: { dialog = nil })
                 }
             }
             .mockDialog($dialog, "abandon") {
                 MockConfirmCard(title: "取消这一场？", desc: "取消后这场不再继续，已作答的内容不会生成评估报告\(voice ? "，录音会删除" : "")。本场积分不退。",
-                                confirm: "取消本场", cancel: "继续面试", busy: busy == "abandon", busyLabel: "正在取消…", onConfirm: { end("abandon") }, onCancel: { dialog = nil })
+                                confirm: "取消本场", cancel: "继续面试", danger: true, busy: busy == "abandon", busyLabel: "正在取消…", onConfirm: { end("abandon") }, onCancel: { dialog = nil })
             }
     }
 }

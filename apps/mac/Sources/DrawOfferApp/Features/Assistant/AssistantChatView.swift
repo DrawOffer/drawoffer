@@ -159,7 +159,6 @@ struct AssistantChatView: View {
     @State private var previewFullscreen = false
     /// 额度拦截（Web `CreditNotice`）：额度用完，或当前模型不可用于当前额度；保留原消息以便重发。
     @State private var creditBlock: (kind: String, content: String)?
-    @State private var creditPlansTab: AccountPlansTab?
     @State private var notice: String?
     /// 每轮回复的准备过程，按 runId 保留（回复完成后折成回答上方一行）；当前这一轮正在显示的步骤在 `now.steps`。
     @State private var processes: [String: AssistantProcessSnapshot] = [:]
@@ -519,7 +518,7 @@ struct AssistantChatView: View {
     }
 
     @ViewBuilder private func assistantMessage(_ message: JSONValue, index: Int, hovering: Bool) -> some View {
-        let cards = (message["cards"]?.items ?? []).filter { AssistantActionCards.actionTypes.contains($0.text("type")) }
+        let cards = (message["cards"]?.items ?? []).filter(AssistantActionCards.shows)
         let document = generatedTab(message, index: index)
         VStack(alignment: .leading, spacing: 0) {
             if !message.text("run_id").isEmpty, let snapshot = processes[message.text("run_id")], firstReply(of: message.text("run_id")) == index {
@@ -1320,8 +1319,15 @@ struct AssistantChatView: View {
         sending = true; error = nil; streaming = ""; status = nil; creditBlock = nil; floating = nil
         let attached = queued ?? contexts
         do {
-            // 小绘那句话只跟着新对话的第一条消息；没登记成功就按普通消息发
-            let spoken = await confirmNudge()
+            // 小绘那句话只跟着新对话的第一条消息。没登记成功就先不发（Web 同）：不带编号发出去，模型不知道她说过什么，只能答非所问
+            let talking = replyTo == nil && queued == nil && opening != nil
+            let spoken = talking ? await confirmNudge() : nil
+            if talking, spoken == nil {
+                sending = false
+                notice = nudgeGone ? "这条消息还没有发送：小绘刚才说的内容已经更新，不能再带入对话。再次发送会开始普通对话。"
+                    : "这条消息还没有发送：小绘刚才说的内容没有带入对话，请稍后再次发送。"
+                return
+            }
             let id = try await ensureSession(title: knowledge?.name)
             // Web：明确要文档时在发出的内容后追加输出要求，本地气泡仍显示原话
             let sent = Self.isDocumentRequest(content) ? content + "\n\n请输出完整 Markdown 文档，以一级标题开头；如果资料不足，请先询问，不要编造经历或数据。" : content
@@ -1695,24 +1701,9 @@ struct AssistantChatView: View {
         await send(text, replyTo: message["sequence_no"]?.integer, clarificationAnswers: payload)
     }
 
-    private var freeModel: JSONValue? { models.first { $0["isFreeTier"]?.bool == true && $0.text("id") != modelID } }
-
-    /// 05.01：积分不足的白卡；开通会员 / 购买积分打开会员与积分弹窗的对应标签。
+    /// 积分不足或需要会员时，回复位置上的一张白卡（Web `CreditNotice.tsx`）。
     private func creditNotice(_ block: (kind: String, content: String)) -> some View {
-        let title = block.kind == "exhausted" ? "积分已用完，这次回复没有完成"
-            : currentModelName.map { "\($0) 暂不可用于当前额度" } ?? "这项功能暂不可用于当前额度"
-        let body = block.kind == "exhausted" ? "你的消息已保留，充值后可以直接重新发送。" : "当前额度只能使用基础模型，可以改用基础模型重新发送。"
-        var fallback: (label: String, action: () -> Void)?
-        if block.kind == "model", let free = freeModel {
-            fallback = (label: "改用 \(free.text("name")) 重新发送", action: { Task { await chooseModel(free); creditBlock = nil; await send(block.content) } })
-        }
-        return AccountCreditsShortCard(title: title, message: body,
-                                       onPlans: { creditPlansTab = .init(id: "membership") },
-                                       onCredits: { creditPlansTab = .init(id: "pack") },
-                                       fallback: fallback,
-                                       restore: { draft = block.content; creditBlock = nil })
-            .centeredSheet(item: $creditPlansTab) { tab in PlansSheet(initialTab: tab.id) }
-            .accessibilityLabel(title)
+        AccountCreditsShortCard(exhausted: block.kind == "exhausted", restore: { draft = block.content; creditBlock = nil })
     }
 
     // MARK: 修改建议（02B·11）
@@ -1825,8 +1816,7 @@ private struct TopicChoiceStyle: ButtonStyle {
     @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(V3.sans(13.5, weight: .medium)).foregroundStyle(V3.txt)
-            .background(.white, in: Capsule()).overlay(Capsule().stroke(hovering || configuration.isPressed ? V3.txt : Color(hex: 0xDCDAD2)))
-            .contentShape(Capsule()).onHover { hovering = $0 }
+            .glass(pressed: configuration.isPressed, hover: hovering).onHover { hovering = $0 }
     }
 }
 
@@ -1867,9 +1857,7 @@ private struct SaveDocumentSheet: View {
     @State private var upload: DatasetUpload?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("保存到资料库").font(V3.serif(20))
-            Text("「\(title)」将以 Markdown 文件保存。").font(V3.sans(13)).foregroundStyle(V3.sub)
+        V3StandardDialog(title: "保存到资料库", subtitle: "「\(title)」将以 Markdown 文件保存。", close: { if !busy { upload?.discard(); close() } }) {
             Picker("文件夹", selection: $folder) {
                 Text("选择文件夹").tag("")
                 ForEach(folders, id: \.self) { Text($0.text("name")).tag($0.text("id")) }
@@ -1880,12 +1868,10 @@ private struct SaveDocumentSheet: View {
                     .disabled(busy || newFolder.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).fixedSize(horizontal: false, vertical: true) }
-            HStack {
-                Spacer()
-                Button("取消") { upload?.discard(); close() }.buttonStyle(V3ButtonStyle(kind: .ghost)).disabled(busy)
-                Button(busy ? "正在保存…" : "保存") { Task { await save() } }.buttonStyle(V3ButtonStyle(kind: .dark)).disabled(busy || folder.isEmpty)
-            }
-        }.padding(24).frame(width: 440)
+        } note: { EmptyView() } actions: {
+            Button("取消") { upload?.discard(); close() }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 36)).disabled(busy)
+            Button(busy ? "正在保存…" : "保存") { Task { await save() } }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).disabled(busy || folder.isEmpty)
+        }
             .task { await loadFolders() }
     }
 

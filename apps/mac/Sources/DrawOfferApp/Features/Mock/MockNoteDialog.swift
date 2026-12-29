@@ -17,7 +17,7 @@ struct MockNoteDialog: View {
     private static let points = ["审核通过后收录至面经库，供应聘同岗位的求职者参考与练习", "其他用户的点赞反馈将同步显示在「我的投稿」中", "投稿以匿名形式展示，发布后不能撤下"]
 
     var body: some View {
-        V3StandardDialog(title: "投稿这场面经", subtitle: "仅投稿面试官提出的问题，不包含你的回答与评分。", width: 460, showClose: true, close: { if !busy { close() } }) {
+        V3StandardDialog(title: "投稿这场面经", subtitle: "仅投稿面试官提出的问题，不包含你的回答与评分。", close: { if !busy { close() } }) {
             HStack(spacing: 16) {
                 Text("投稿内容").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt)
                 Spacer(minLength: 0)

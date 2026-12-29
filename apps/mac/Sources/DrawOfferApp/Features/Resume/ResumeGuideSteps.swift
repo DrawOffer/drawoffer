@@ -907,7 +907,7 @@ struct GuideSegmentForm<Links: View>: View {
             HStack(spacing: 18) {
                 Button(action: submit) {
                     Text(flow.busy ? "正在写…" : "写上去").font(V3.sans(14, weight: .medium)).foregroundStyle(.white)
-                        .padding(.horizontal, 20).frame(height: 36).background(V3.txt.opacity(canWrite ? 1 : 0.35), in: Capsule()).contentShape(Capsule())
+                        .padding(.horizontal, 20).frame(height: 36).glass(.dark).opacity(canWrite ? 1 : 0.38)
                 }.buttonStyle(.plain).disabled(!canWrite)
                 links()
             }.padding(.top, 8)
@@ -956,8 +956,7 @@ struct GuideSegmentForm<Links: View>: View {
                     Spacer(minLength: 0)
                     Button { Task { await fill() } } label: {
                         Text(filling ? "正在填…" : "填到下面").font(V3.sans(13)).foregroundStyle(said.trimmed.isEmpty || filling ? GuideStyle.ter : V3.txt)
-                            .padding(.horizontal, 12).frame(height: 26).background(.white, in: Capsule())
-                            .overlay(Capsule().strokeBorder(GuideStyle.line)).contentShape(Capsule())
+                            .padding(.horizontal, 12).frame(height: 26).glass()
                     }.buttonStyle(.plain).disabled(said.trimmed.isEmpty || filling || flow.busy)
                 }
             }

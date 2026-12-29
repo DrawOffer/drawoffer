@@ -155,7 +155,7 @@ struct AccountMonthGrid<Footer: View>: View {
                     arrow("chevron.left") { year -= years ? 12 : 1 }
                     if showThisMonth && !years {
                         Button("本月") { let now = AccountDates.today; pick(now.year, now.month) }.buttonStyle(.plain)
-                            .font(V3.sans(12, weight: .medium)).foregroundStyle(V3.txt).padding(.horizontal, 12)
+                            .font(V3.sans(12, weight: .medium)).foregroundStyle(V3.blue).padding(.horizontal, 12)
                     }
                     arrow("chevron.right") { year += years ? 12 : 1 }
                 }

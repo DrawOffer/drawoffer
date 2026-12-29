@@ -402,8 +402,7 @@ struct GuideActions: View {
         HStack(spacing: 18) {
             Button(action: onPrimary) {
                 Text(primary).font(V3.sans(14, weight: .medium)).foregroundStyle(.white)
-                    .padding(.horizontal, 20).frame(height: 36).background(V3.txt.opacity(disabled || primaryDisabled ? 0.35 : 1), in: Capsule())
-                    .contentShape(Capsule())
+                    .padding(.horizontal, 20).frame(height: 36).glass(.dark).opacity(disabled || primaryDisabled ? 0.38 : 1)
             }.buttonStyle(.plain).disabled(disabled || primaryDisabled).keyboardShortcut(.defaultAction)
             if let link { GuideLink(title: link, action: onLink).disabled(disabled) }
             if let extra { extra }

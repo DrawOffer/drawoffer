@@ -57,7 +57,7 @@ struct MockRecordsV2: View {
                             Button("重新加载") { tick += 1 }.buttonStyle(MockLinkStyle(blue: true, size: 14))
                         }.padding(.top, 24)
                     } else {
-                        V3Loading("正在加载面试记录…").frame(maxWidth: .infinity).padding(.top, 120)
+                        V3Loading("正在加载面试记录…", retry: { tick += 1 }).frame(maxWidth: .infinity).padding(.top, 120)
                     }
                 }
                 .frame(width: width, alignment: .leading).frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 60)
@@ -124,18 +124,10 @@ struct MockRecordsV2: View {
 
     /// 空态（Figma 09 · 04.03）。
     private var emptyState: some View {
-        VStack(spacing: 0) {
-            if let image = BundledImage.named("records", "svg", in: "Branding/Empty") {
-                Image(nsImage: image).resizable().scaledToFit().frame(width: 560, height: 224).accessibilityHidden(true)
-            }
-            Text("还没有面试记录").font(V3.serif(24)).foregroundStyle(V3.txt).lineHeight(24, 32, .serif).padding(.top, 28)
-            Text("完成模拟面试或导入真实面试后，会按时间列在这里。").font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).padding(.top, 8)
-            HStack(spacing: 12) {
-                Button(action: back) { Text("开始模拟面试").frame(minWidth: 100) }.buttonStyle(MockPillStyle(height: 40, padding: 24, size: 14))
-                Button { importing = MockImportRequest() } label: { Text("导入真实面试").frame(minWidth: 100) }.buttonStyle(MockPillStyle(kind: .ghost, height: 40, padding: 24, size: 14))
-            }.padding(.top, 28)
+        SceneEmpty(scene: "records", title: "还没有面试记录", detail: "完成模拟面试或导入真实面试后，会按时间列在这里。") {
+            Button("开始模拟面试", action: back).buttonStyle(V3ButtonStyle(kind: .dark, height: 44, width: 148))
+            Button("导入真实面试") { importing = MockImportRequest() }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 44, width: 148))
         }
-        .frame(maxWidth: .infinity)
     }
 
     private func tap(_ line: MockRecords.Line) {

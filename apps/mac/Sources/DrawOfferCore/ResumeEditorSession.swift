@@ -39,6 +39,9 @@ public enum ResumeSave {
     /// `.wbs-save`：保存中显示“保存中…”。
     public static func buttonLabel(_ status: Status) -> String { status == .saving ? "保存中…" : "保存" }
 
+    /// 编辑器顶栏：没有改动时显示“已保存”。
+    public static func headLabel(_ status: Status, dirty: Bool) -> String { status == .idle && !dirty ? "已保存" : buttonLabel(status) }
+
     /// Web：`!activeResumeId || !dirty || saveStatus === "saving" || versionOperationPending` 时禁用。
     public static func buttonEnabled(loaded: Bool, dirty: Bool, status: Status, pending: Bool) -> Bool {
         loaded && dirty && status != .saving && !pending

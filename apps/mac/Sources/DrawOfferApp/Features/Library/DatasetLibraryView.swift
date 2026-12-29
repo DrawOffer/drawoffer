@@ -116,7 +116,7 @@ struct DatasetLibraryView: View {
                         header(width:width).padding(.horizontal,gutter)
                         ScrollView {
                             VStack(alignment:.leading,spacing:0) {
-                                if loading && !loaded { if view == "home" { homeSkeleton.padding(.top,20) } else { listSkeleton } }
+                                if loading && !loaded { if view == "home" { homeSkeleton.padding(.top,20) } else { V3Loading("正在加载资料…",retry:{ refresh = UUID() }).frame(maxWidth:.infinity).padding(.top,120) } }
                                 else if !account.isEmpty && !loaded { loadFailed }
                                 else if view == "home" { home.padding(.top,20) }
                                 else { fileList }
@@ -233,11 +233,11 @@ struct DatasetLibraryView: View {
         HStack(spacing:8) {
             if view == "home" {
                 if loaded && tab == "mine" && !folders.isEmpty { sortMenu.padding(.trailing,8) }
-                LibrarySearchField(text:$query,placeholder:"搜索项目或文件",width:180,height:32)
+                V3SearchField(text:$query,placeholder:"搜索项目或文件",width:180,height:32)
                 Button("全部文件") { go("files") }.buttonStyle(V3ToolButtonStyle()).disabled(batchMode)
                 Button("新建项目") { show("createFolder") }.buttonStyle(V3ToolButtonStyle(dark:true)).disabled(busy || batchMode)
             } else {
-                LibrarySearchField(text:$query,placeholder:"搜索资料…",width:180,height:32).padding(.trailing,2)
+                V3SearchField(text:$query,placeholder:"搜索资料…",width:180,height:32).padding(.trailing,2)
                 Button(batchMode ? "取消操作" : "批量操作") { batchMode.toggle(); selected = [] }.buttonStyle(V3ButtonStyle(kind:.ghost,width:91)).disabled(busy)
                 if DatasetRequest.id(view) {
                     Button { addMenu = true } label:{ Image(systemName:"plus").font(.system(size:11,weight:.medium)); Text("添加资料") }
@@ -434,8 +434,7 @@ struct DatasetLibraryView: View {
             CareerApplicationDetailView(application:CareerApplication(project.application),api:session.api,back:{ view = "home"; tab = "jobs"; Task { await loadJobs(background:true) } },
                                         perform:{ _,app in router?.jump(.application(app.id)) },libraryMaterials:true,openDataset:{ go("ds:" + $0) }).id(id)
         } else if jobState == "loading" {
-            // Web `DatasetsPage` viewKind === "job"：求职进程还在读时是 4 行列表骨架（SkeletonRows），不是统一加载动画
-            V3Page(top:52) { V3SkeletonRows(rows:4,label:"正在加载项目…") }
+            V3Loading("正在加载项目…",retry:{ Task { await loadJobs() } }).frame(maxWidth:.infinity,maxHeight:.infinity)
         } else {
             VStack(spacing:16) {
                 Text(jobState == "failed" ? "求职进程加载失败" : "这个求职进程不存在或已删除").font(V3.sans(17,weight:.medium)).foregroundStyle(V3.txt)
@@ -539,22 +538,6 @@ struct DatasetLibraryView: View {
             HStack { V3Skeleton(width:92,height:8); Spacer(); V3Skeleton(width:44,height:8) }.padding(.top,22)
         }.padding(16).frame(maxWidth:.infinity,alignment:.leading).frame(height:131,alignment:.top)
             .background(.white,in:RoundedRectangle(cornerRadius:13.5)).overlay(RoundedRectangle(cornerRadius:13.5).stroke(Color(hex:0xE8E8E4)))
-    }
-    /// 15 页「加载中 · 资料库 · 我的项目详情 / 全部文件」：表头之下八行骨架（格式块 + 名称 + 关联 / 大小 / 日期三道短条 + ⋯）。
-    private var listSkeleton: some View {
-        VStack(alignment:.leading,spacing:0) {
-            ForEach(0..<8,id:\.self) { index in
-                HStack(spacing:0) {
-                    V3Skeleton(width:32,height:32,radius:8)
-                    V3Skeleton(width:[104,104,127,106,84,95,113,104][index],height:8).padding(.leading,12)
-                    Spacer(minLength:0)
-                    V3Skeleton(width:index == 4 ? 85 : 34,height:7).frame(width:190,alignment:.leading)
-                    V3Skeleton(width:index == 2 || index == 3 || index == 6 ? 24 : 36,height:7).frame(width:66,alignment:.trailing)
-                    V3Skeleton(width:30,height:7).frame(width:144,alignment:.trailing)
-                    Image(systemName:"ellipsis").font(.system(size:11)).foregroundStyle(V3.fnt2).frame(width:42,alignment:.trailing)
-                }.padding(.leading,12).padding(.trailing,10).frame(height:49)
-            }
-        }.padding(.top,46).accessibilityElement().accessibilityLabel("正在加载资料…")
     }
     /// 列表（10 页 04.01）：表头 11 号灰字（名称 / 关联或所在项目 / 大小 / 上传日期），上下 1px 线；每行 60 高：
     /// 32 格式块 → 13 中粗名称 + 11 号状态（处理中蓝、失败红）→ 关联 → 大小 → 日期（失败时为「重试」）→ ⋯；
@@ -835,7 +818,7 @@ struct DatasetLibraryView: View {
             }
         }
         else if action == "pick" {
-            LibrarySearchField(text:$pickQuery,placeholder:"搜索资料…",width:nil,height:32).padding(.bottom,10)
+            V3SearchField(text:$pickQuery,placeholder:"搜索资料…",width:nil,height:32).padding(.bottom,10)
             let shown = pickCandidates.filter { pickQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(pickQuery) }
             pickList(maxHeight:300) {
                 if shown.isEmpty { Text(pickCandidates.isEmpty ? "资料库里没有可以移入的资料" : "没有匹配的资料。").font(V3.sans(12)).foregroundStyle(V3.fnt).frame(maxWidth:.infinity).frame(height:78).padding(.vertical,12) }
@@ -857,7 +840,7 @@ struct DatasetLibraryView: View {
         }
         else if action == "associate" {
             associateArt.frame(maxWidth:.infinity).frame(height:96).background(LibraryDotStage()).clipShape(RoundedRectangle(cornerRadius:11))
-            LibrarySearchField(text:$pickQuery,placeholder:"搜索公司、岗位或轮次…",width:nil,height:36).padding(.top,20)
+            V3SearchField(text:$pickQuery,placeholder:"搜索公司、岗位或轮次…",width:nil,height:36).padding(.top,20)
             HStack { Text("选择要关联的面试"); Spacer(); Text("一份资料只能关联一场") }.font(V3.sans(11)).foregroundStyle(LibraryTone.faint).frame(height:13).padding(.top,20).padding(.bottom,11)
             let current = target.text("interview_session_id")
             let keyword = pickQuery.lowercased()
@@ -865,11 +848,17 @@ struct DatasetLibraryView: View {
                 .filter { keyword.isEmpty || "\($0.text("company_name")) \($0.text("job_title")) \($0.text("stage_label"))".lowercased().contains(keyword) }
             pickList(height:240) {
                 if loading && sessions.isEmpty {
-                    // 15 页「加载中 · 资料 · 管理关联」：四行单选占位
-                    ForEach(0..<4,id:\.self) { index in
-                        HStack(spacing:12) { Circle().stroke(V3.fnt2).frame(width:16,height:16); VStack(alignment:.leading,spacing:8) { V3Skeleton(width:[120,100,96,104][index],height:9); V3Skeleton(width:[150,140,92,110][index],height:7) } ; Spacer() }
-                            .padding(.horizontal,12).frame(height:50)
-                    }.accessibilityElement().accessibilityLabel("正在读取面试…")
+                    // 稿 466:5572「加载中 · 关联面试」：四行两道灰条，第一行带选中底色
+                    VStack(spacing:0) {
+                        ForEach(0..<4,id:\.self) { index in
+                            HStack {
+                                VStack(alignment:.leading,spacing:8) { V3Skeleton(width:[156,156,132,132][index],height:11); V3Skeleton(width:[78,60,60,78][index],height:9) }
+                                Spacer(minLength:0)
+                                if index == 0 { V3Skeleton(width:20,height:9) }
+                            }
+                            .padding(.horizontal,12).frame(height:58).background(index == 0 ? V3.field : .clear,in:RoundedRectangle(cornerRadius:8))
+                        }
+                    }.accessibilityElement(children:.ignore).accessibilityLabel("正在读取面试…")
                 }
                 else if shown.isEmpty { Text(keyword.isEmpty ? "还没有面试安排，可以先在投递看板里添加" : "没有匹配的面试").font(V3.sans(12)).foregroundStyle(V3.fnt).frame(maxWidth:.infinity).frame(height:78).padding(.vertical,12) }
                 ForEach(shown,id:\.["id"]) { item in
@@ -1065,7 +1054,7 @@ struct DatasetLibraryView: View {
         if let existing = conflictExisting, !existing.media {
             Button("替换") { replaceConflict(existing) }
         }
-        Button("保留两份") { let id = conflictID; conflictID = nil; keepBoth(id) }.buttonStyle(LibraryAlertGrayStyle())
+        Button("保留两份") { let id = conflictID; conflictID = nil; keepBoth(id) }.alertSecondary()
         Button("取消",role:.cancel) { conflictID = nil }
     }
     private func replaceConflict(_ existing:DatasetRecord) {
@@ -1196,8 +1185,7 @@ private struct ChipStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration:Configuration) -> some View {
         configuration.label.font(V3.sans(13)).foregroundStyle(Color(hex:0x1A1A1A)).padding(.horizontal,14).frame(height:31)
-            .background(configuration.isPressed ? Color(hex:0xFBFBFA) : .white,in:Capsule()).overlay(Capsule().stroke(V3.cl))
-            .opacity(enabled ? 1 : 0.5).contentShape(Capsule())
+            .glass(pressed:configuration.isPressed).opacity(enabled ? 1 : 0.5)
     }
 }
 
@@ -1207,34 +1195,6 @@ private enum LibraryTone {
     static let muted = Color(hex:0x6B6B66)
     static let stage = Color(hex:0xF3F3F1)
     static let row = Color(hex:0xF8F8F6)
-}
-
-/// 资料库搜索框（05.01 / 04.01）：#F4F4F2 底、圆角 8、34 / 32 高，12.5 号占位字；聚焦时白底加系统聚焦环。
-private struct LibrarySearchField: View {
-    @Binding var text: String
-    var placeholder: String
-    var width: CGFloat? = 200
-    var height: CGFloat = 34
-    @FocusState private var focused: Bool
-    var body: some View {
-        HStack(spacing:7) {
-            Image(systemName:"magnifyingglass").font(.system(size:11.5)).foregroundStyle(LibraryTone.faint)
-            TextField("",text:$text).textFieldStyle(.plain)
-                .font(V3.sans(12.5)).foregroundStyle(V3.txt).focused($focused).accessibilityLabel(placeholder)
-                .overlay(alignment:.leading) {
-                    // macOS 26 上 prompt 颜色会被 foregroundStyle 覆盖，占位字手动叠加。
-                    if text.isEmpty { Text(placeholder).font(V3.sans(12.5)).foregroundStyle(LibraryTone.faint).lineLimit(1).allowsHitTesting(false) }
-                }
-            if !text.isEmpty {
-                Button { text = "" } label:{ Image(systemName:"xmark.circle.fill").font(.system(size:11)).foregroundStyle(V3.fnt2) }.buttonStyle(.plain).accessibilityLabel("清除搜索")
-            }
-        }
-        .padding(.horizontal,12).frame(width:width,height:height)
-        .background(focused ? Color.white : V3.field,in:RoundedRectangle(cornerRadius:8))
-        .overlay(RoundedRectangle(cornerRadius:8).stroke(focused ? Color.accentColor.opacity(0.5) : .clear,lineWidth:3).padding(-1.5))
-        // 窗口打开时 AppKit 会把首个输入框设为第一响应者；设计稿里搜索框默认不聚焦，出现后撤掉这次自动聚焦。
-        .task { try? await Task.sleep(for:.milliseconds(80)); if text.isEmpty { focused = false } }
-    }
 }
 
 /// 添加资料菜单的一项（05.03）：图标 + 12.5 中粗标题 + 11 灰字说明，悬停 #F4F4F2 圆角 7。
@@ -1283,15 +1243,6 @@ private struct LibraryDotStage: View {
                 }
             }
         }.background(Color(hex:0xF4F4F1))
-    }
-}
-
-/// 同名冲突 Alert（02.02）里「保留两份」的浅灰整宽按钮（与「取消」同样式，但不接 Esc）。
-private struct LibraryAlertGrayStyle: ButtonStyle {
-    func makeBody(configuration:Configuration) -> some View {
-        configuration.label.font(V3.sans(13,weight:.medium)).foregroundStyle(V3.txt)
-            .frame(maxWidth:.infinity).frame(height:28)
-            .background(Color.black.opacity(configuration.isPressed ? 0.1 : 0.06),in:RoundedRectangle(cornerRadius:6)).contentShape(RoundedRectangle(cornerRadius:6))
     }
 }
 

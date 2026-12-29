@@ -59,7 +59,7 @@ struct CareerBoardToolbar: View {
         HStack(alignment: .center, spacing: 8) {
             tabs
             Spacer(minLength: 16)
-            PoolSearchBox(text: $options.query, placeholder: "搜索公司、岗位…", sunken: true)
+            PoolSearchBox(text: $options.query, placeholder: "搜索公司、岗位…")
             Button { sorting.toggle() } label: { CareerMenuPill(title: Self.label(options.sort), open: sorting) { Image(systemName: "arrow.up.arrow.down").font(.system(size: 11, weight: .medium)) } }
                 .buttonStyle(.plain).accessibilityLabel("排序方式：" + Self.label(options.sort))
                 .anchoredPanel(isPresented: $sorting, placement: .below, trailing: true, width: 232, corner: 12) { _ in sortMenu }
@@ -117,7 +117,7 @@ struct CareerBoardToolbar: View {
     }
 }
 
-/// 白底描边的菜单按钮：打开时底色变灰、箭头朝上；筛选生效时变蓝。
+/// 白玻璃胶囊的菜单按钮：打开时底色变深、箭头朝上；筛选生效时变蓝。
 struct CareerMenuPill<Icon: View>: View {
     let title: String
     let open: Bool
@@ -125,15 +125,14 @@ struct CareerMenuPill<Icon: View>: View {
     @ViewBuilder let icon: () -> Icon
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8)
         HStack(spacing: 6) {
             icon().foregroundStyle(active ? V3.blue : V3.sub).frame(width: 14)
             Text(title).font(V3.sans(13, weight: .medium)).foregroundStyle(active ? V3.blue : V3.txt).lineLimit(1).fixedSize()
             Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .medium)).foregroundStyle(active ? V3.blue : V3.quiet)
         }
-        .padding(.horizontal, 12).frame(height: 32)
-        .background(active ? V3.blueSoft : open ? V3.field : .white, in: shape)
-        .overlay(shape.strokeBorder(active ? V3.blue.opacity(0.35) : V3.cl)).contentShape(shape)
+        .padding(.horizontal, 13).frame(height: 32)
+        .glass(pressed: open && !active)
+        .overlay { if active { Capsule().fill(V3.blue.opacity(0.08)).strokeBorder(V3.blue.opacity(0.35)).allowsHitTesting(false) } }
     }
 }
 
@@ -143,8 +142,7 @@ struct CareerImportButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 7) { Image(systemName: "plus").font(.system(size: 11, weight: .medium)); Text("导入岗位").font(V3.sans(13, weight: .medium)) }
-                .foregroundStyle(.white).fixedSize().frame(width: 98, height: 32)
-                .background(V3.txt, in: RoundedRectangle(cornerRadius: 8)).contentShape(RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(.white).fixedSize().padding(.horizontal, 14).frame(height: 32).glass(.dark)
         }.buttonStyle(.plain)
     }
 }

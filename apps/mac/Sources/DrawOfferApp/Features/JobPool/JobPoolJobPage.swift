@@ -329,13 +329,12 @@ struct JobPoolJob: View {
             } else {
                 Button { Task { await joinJob(job) } } label: {
                     Text(join.joiningID == job.text("id") ? "正在加入…" : "加入求职进程").font(V3.sans(14, weight: .medium)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 40).background(V3.txt, in: Capsule()).contentShape(Capsule())
+                        .frame(maxWidth: .infinity).frame(height: 40).glass(.dark)
                 }.buttonStyle(.plain).disabled(join.joiningID != nil).opacity(join.joiningID != nil ? 0.6 : 1)
             }
             if let url = URL(string: job.text("source_url")) {
                 Link(destination: url) {
-                    Text("去官网投递 ↗").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).frame(maxWidth: .infinity).frame(height: 40)
-                        .background(.white, in: Capsule()).overlay(Capsule().stroke(V3.cl)).contentShape(Capsule())
+                    Text("去官网投递 ↗").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).frame(maxWidth: .infinity).frame(height: 40).glass()
                 }.buttonStyle(.plain)
             }
             if let deadline, !closed, let parsed = JobPool.deadline(deadline) { deadlineText(parsed) }

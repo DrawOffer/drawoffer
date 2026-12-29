@@ -127,8 +127,7 @@ struct PoolCrumbs: View {
 struct PoolGhostStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) { configuration.label }.font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).fixedSize()
-            .padding(.horizontal, 18).frame(height: 36).background(configuration.isPressed ? V3.field : .white, in: Capsule())
-            .overlay(Capsule().strokeBorder(V3.cl)).contentShape(Capsule())
+            .padding(.horizontal, 18).frame(height: 36).glass(pressed: configuration.isPressed)
     }
 }
 
@@ -291,7 +290,7 @@ struct PoolListFoot: View {
                     Text("加载失败，")
                     Button("重试", action: more).buttonStyle(.plain).font(V3.sans(12.5, weight: .medium)).foregroundStyle(V3.link)
                 }
-            } else if loading { Text("正在加载更多\(noun)…") }
+            } else if loading { V3SpinnerLine(label: "正在加载更多\(noun)…") }
             else if hasMore { Text("下滑加载更多").onAppear(perform: more) }
             else { Text("没有更多了") }
         }
@@ -447,7 +446,7 @@ struct PoolJoinFeedback: ViewModifier {
                         V3DotStage(height: 128) {
                             if failure.closed { PoolUnavailableArt(tag: "官网已下线") } else { PoolJoinFailedArt() }
                         }.padding(.bottom, 20)
-                        Text(failure.closed ? "岗位已下线" : "加入失败").font(.system(size: 18, weight: .semibold)).foregroundStyle(V3.txt)
+                        Text(failure.closed ? "岗位已下线" : "加入失败").font(V3.serif(20)).foregroundStyle(V3.txt)
                         Text(failure.message).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22)
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                     }.padding(.horizontal, 24).padding(.top, 24)
@@ -462,7 +461,7 @@ struct PoolJoinFeedback: ViewModifier {
                                 .buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).disabled(join.joiningID != nil)
                         }
                     }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 24)
-                }.frame(width: 420)
+                }.frame(width: 400)
             }
     }
 }
@@ -597,6 +596,7 @@ private struct PoolSkeleton: View {
                             V3Skeleton(height: 11).frame(maxWidth: 848).padding(.top, 15)
                             V3Skeleton(height: 11).frame(maxWidth: [552, 632, 710, 552, 632, 710][index]).padding(.top, 15)
                         }.frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 26) { V3Skeleton(width: 52, height: 12); V3Skeleton(width: 114, height: 32, radius: 16) }
                     }
                     .padding(.horizontal, 16).frame(height: 136, alignment: .top)
                     .opacity([1, 1, 1, 1, 0.55, 0.25][index])
@@ -616,30 +616,26 @@ private struct PoolSkeleton: View {
                     }
                 }.padding(.top, 26)
             }
-            V3SlowLoadHint(retry: retry).padding(.top, 24)
+            V3SlowLoadHint(retry: retry).frame(maxWidth: .infinity).padding(.top, 24)
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(companies ? "正在加载公司…" : "正在加载岗位…")
+        .accessibilityElement(children: .contain).accessibilityLabel(companies ? "正在加载公司…" : "正在加载岗位…")
     }
 }
 
-/// 工具栏搜索框（`.pool-bar-search`）：白底细边框、圆角 8、32 高。
+/// 工具栏搜索框：32 高的白玻璃胶囊。
 struct PoolSearchBox: View {
     @Binding var text: String
     let placeholder: String
     var width: CGFloat = 180
     /// 位置不够：没在搜索时只留一个放大镜按钮，点开变回输入框，清空并移开焦点后再收起
     var folds = false
-    /// 浅灰底、不描边（投递看板工具栏）
-    var sunken = false
     @State private var opened = false
     @FocusState private var focused: Bool
 
     var body: some View {
         if folds && !opened && text.isEmpty {
             Button { opened = true } label: {
-                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.txt).frame(width: 32, height: 32)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(V3.cl))
-                    .contentShape(Rectangle())
+                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.txt).frame(width: 32, height: 32).glass()
             }.buttonStyle(.plain).help(placeholder)
         } else {
             field.onAppear { if opened { focused = true } }
@@ -657,9 +653,8 @@ struct PoolSearchBox: View {
                     .buttonStyle(.plain).accessibilityLabel("清除搜索")
             }
         }
-        .padding(.horizontal, 10).frame(width: width, height: 32)
-        .background(sunken ? V3.field : .white, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focused ? V3.fnt2 : sunken ? .clear : V3.cl))
+        .padding(.horizontal, 13).frame(width: width, height: 32).glass()
+        .overlay(Capsule().strokeBorder(focused ? V3.fnt : .clear))
     }
 }
 
@@ -732,7 +727,7 @@ struct PoolJobRow: View {
                     if !closed {
                         Button(action: join) {
                             Text(joining == job.text("id") ? "正在加入…" : "加入求职进程").font(V3.sans(14, weight: .medium)).foregroundStyle(.white)
-                                .padding(.horizontal, 16).frame(height: 32).background(V3.txt, in: Capsule())
+                                .padding(.horizontal, 16).frame(height: 32).glass(.dark)
                         }.buttonStyle(.plain).disabled(joining != nil).opacity(joining != nil && joining != job.text("id") ? 0.5 : 1)
                     }
                 }

@@ -127,8 +127,12 @@ struct NoteMore: View {
     let more: () async -> Void
     var body: some View {
         if let cursor {
-            Button(loading ? "加载中…" : "加载更多") { Task { await more() } }.buttonStyle(MockLinkStyle(color: V3.sub)).disabled(loading)
-                .frame(maxWidth: .infinity).padding(.top, 24).padding(.bottom, 8)
+            // 用 ZStack 而不是 Group：Group 上的 onAppear 会挂到分支里，取失败换回按钮时又自动请求一次
+            ZStack {
+                if loading { V3SpinnerLine(label: "正在加载更多…") }
+                else { Button("加载更多") { Task { await more() } }.buttonStyle(MockLinkStyle(color: V3.sub)) }
+            }
+            .frame(maxWidth: .infinity).padding(.top, 24).padding(.bottom, 8)
                 .onAppear { Task { await more() } }.id(cursor)
         }
     }

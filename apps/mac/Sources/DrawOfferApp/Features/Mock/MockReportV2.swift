@@ -72,10 +72,10 @@ struct MockReportV2: View {
         }
         .centeredSheet(item: $removing) { kind in
             if kind == .recordings {
-                MockConfirmCard(title: "删除本场录音？", desc: "录音删除后不能恢复，识别文字和评估结果都会保留。", confirm: "删除录音", busy: saving, busyLabel: "正在删除…",
+                MockConfirmCard(title: "删除本场录音？", desc: "录音删除后不能恢复，识别文字和评估结果都会保留。", confirm: "删除录音", danger: true, busy: saving, busyLabel: "正在删除…",
                                 onConfirm: { Task { await removeRecordings() } }, onCancel: { removing = nil })
             } else {
-                MockConfirmCard(title: "删除这场模拟面试？", desc: "删除后这场的问答、录音和复盘都不能恢复。", confirm: "删除", busy: saving, busyLabel: "正在删除…",
+                MockConfirmCard(title: "删除这场模拟面试？", desc: "删除后这场的问答、录音和复盘都不能恢复。", confirm: "删除", danger: true, busy: saving, busyLabel: "正在删除…",
                                 onConfirm: { Task { await removeSession() } }, onCancel: { removing = nil })
             }
         }
