@@ -231,8 +231,7 @@ struct CareerProfileView: View {
     private func intentFields(_ intent: JSONValue, narrow: Bool = false, askTarget: Bool = false) -> some View {
         let toK = { (key: String) -> String in intent[key]?.numberValue.map { String(Int(($0 / 1000).rounded())) } ?? "" }
         let types = (intent["employment_types"]?.items ?? []).compactMap(\.stringValue)
-        let kind = types.count >= 2 ? "both" : types.first ?? ""
-        let kinds = [("internship", "实习"), ("full_time", "全职"), ("both", "实习和全职都可以")]
+        let kinds = CareerProfileRules.employmentKinds
         let cities = (intent["candidate_cities"]?.items ?? []).compactMap(\.stringValue).joined(separator: "、")
         let target = AccountProfileGrid.Cell(id: "target") {
             AccountProfileField(label: "目标岗位", asked: askTarget) {
@@ -261,9 +260,9 @@ struct CareerProfileView: View {
             },
             AccountProfileGrid.Cell(id: "kind") {
                 AccountProfileField(label: "工作性质") {
-                    AccountProfileSelect(label: "工作性质", value: kinds.first { $0.0 == kind }?.1 ?? "", options: kinds.map(\.1)) { label in
-                        guard let picked = kinds.first(where: { $0.1 == label })?.0 else { return }
-                        saveIntent(["employment_types": .array((picked == "both" ? ["internship", "full_time"] : [picked]).map(JSONValue.string))])
+                    AccountProfileSelect(label: "工作性质", value: CareerProfileRules.employmentLabel(types), options: kinds.map(\.label)) { label in
+                        guard let picked = kinds.first(where: { $0.label == label }) else { return }
+                        saveIntent(["employment_types": .array(picked.types.map(JSONValue.string))])
                     }
                 }
             },

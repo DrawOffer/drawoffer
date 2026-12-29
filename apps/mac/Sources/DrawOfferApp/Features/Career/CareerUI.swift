@@ -198,6 +198,16 @@ struct CareerTextArea: View {
 }
 
 enum CareerErrors {
+    /// 推进流程被拒的具体原因（Web `requestErrorMessage`），不能笼统说成「在别处更新了」。
+    static func progress(_ code: String) -> String? {
+        switch code {
+        case "INTERVIEW_ROUND_UNFINISHED": "当前这一轮还没有结束，暂时不能添加下一步。"
+        case "INTERVIEW_ROUND_EXISTS": "这一轮已经加过了。"
+        case "INTERVIEW_INVALID_TRANSITION": "当前求职进度不允许执行这个操作。"
+        default: nil
+        }
+    }
+
     static func message(_ error: Error) -> String {
         if error is CancellationError { return "操作已取消。" }
         if case APIError.unauthorized = error { return "登录已失效，请重新登录。" }
@@ -205,6 +215,7 @@ enum CareerErrors {
         if case APIError.server(let status, let code) = error {
             if let text = CareerTranscript.importError(code) { return text }
             if code == "LLM_MODEL_NOT_CONFIGURED" { return "请先配置模拟面试的 AI 模型，再生成复盘。" }
+            if let text = progress(code) { return text }
             if status == 409 { return "内容已在其他地方更新，请刷新后重试。" }
             if status == 403 { return "当前服务尚未开放桌面端的这项操作，请更新服务端后重试。" }
             if status == 404 { return "记录不存在或已被删除。" }

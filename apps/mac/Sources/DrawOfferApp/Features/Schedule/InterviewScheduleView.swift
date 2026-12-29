@@ -690,6 +690,7 @@ private struct ScheduleSessionForm: View {
         if case APIError.unauthorized = error { return "登录已失效，请重新登录。"}
         if let overlap = ScheduleOverlap.message(error) { return overlap }
         if case APIError.server(let status, let code) = error {
+            if let text = CareerErrors.progress(code) { return text }
             if status == 409 { return "时间或版本冲突（\(code)）。请确认时间；若记录已变化，请关闭并刷新。" }
             return "保存失败（\(code)），输入已保留。"
         }

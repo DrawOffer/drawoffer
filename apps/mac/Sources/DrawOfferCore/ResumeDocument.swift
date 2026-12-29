@@ -134,7 +134,7 @@ public enum ResumeDocument {
         if case APIError.unauthorized = error { return "登录已失效，请重新登录。修改尚未保存。" }
         guard case APIError.server(let status, let code) = error else { return "网络中断，修改可能尚未保存。请重试保存。" }
         return [
-            "RESUME_EDIT_CONFLICT": "简历已在其他地方更新。请重新载入后再修改，当前未保存的内容会丢失。",
+            "RESUME_EDIT_CONFLICT": "简历已在其他地方更新。重新载入后可以选择保留哪一份修改。",
             "RESUME_SCHEMA_INVALID": "简历内容不符合格式要求，请检查后重试。",
             "TEMPLATE_COMPOSITION_INVALID": "当前模板无法容纳这些内容，请换一个模板或调整模块。",
             "TEMPLATE_INACTIVE": "这个模板已下线，请换一个模板。",

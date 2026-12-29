@@ -6,7 +6,7 @@ import SwiftUI
     enum Mode { case jobs, companies }
     var mode = Mode.jobs { didSet { if mode == .companies { filters.company = nil } } }
     var filters = NoteFilters()
-    var sort = InterviewNotesAPI.Sort.latest
+    var sort = InterviewNotesAPI.Sort.relevant
     private(set) var feed: NoteFeed?
     private(set) var companies: [NoteCompany]?
     private(set) var failed = false
@@ -127,7 +127,7 @@ struct NoteLibraryPage: View {
     }
 
     private var filterButton: some View {
-        let count = model.filters.panelCount + (model.mode == .jobs && model.sort != .latest ? 1 : 0)
+        let count = model.filters.panelCount + (model.mode == .jobs && model.sort != .relevant ? 1 : 0)
         let title = count > 0 ? "筛选 · \(count)" : "筛选"
         return Button { panelOpen.toggle() } label: {
             CareerMenuPill(title: title, open: panelOpen, active: count > 0) { SideIconView(icon: .funnel, size: 14) }
@@ -333,6 +333,7 @@ struct NoteFilterPanel: View {
             group("招聘类型") { ForEach(NoteFilters.Employment.allCases, id: \.self) { type in pick(type.label, draft.employment.contains(type)) { draft.employment.formSymmetricDifference([type]) } } }
             if let sort {
                 group("排序") {
+                    pick("与我相关", sort == .relevant) { self.sort = .relevant }
                     pick("最新发布", sort == .latest) { self.sort = .latest }
                     pick("点赞最多", sort == .likes) { self.sort = .likes }
                 }
@@ -344,7 +345,7 @@ struct NoteFilterPanel: View {
             }
             .padding(.top, 4).padding(.bottom, 18).overlay(alignment: .bottom) { Rectangle().fill(V3.line).frame(height: 1) }
             HStack {
-                Button("清除") { draft = draft.panelCleared(); if sort != nil { sort = .latest } }.buttonStyle(MockLinkStyle(color: V3.sub))
+                Button("清除") { draft = draft.panelCleared(); if sort != nil { sort = .relevant } }.buttonStyle(MockLinkStyle(color: V3.sub))
                 Spacer()
                 Button(count.map { "查看 \(JobPool.grouped($0)) 份" } ?? "查看面经") { apply(draft, sort) }.buttonStyle(CareerPillStyle(kind: .dark, height: 32))
             }.padding(.top, -2)

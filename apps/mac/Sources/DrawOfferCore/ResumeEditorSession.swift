@@ -88,12 +88,18 @@ public enum ResumeSave {
     /// 保存并离开没存成：留在本页（Web toast）。
     public static let leaveFailed = "保存失败，已留在当前页面，请重试"
 
+    /// 草稿写在旧版本上（Web `localDraftConflict`）：两份都在，由用户选。
+    public static let draftConflictTitle = "有一份未保存的修改"
+    public static let draftConflictMessage = "这份简历之后又在其他地方更新过。恢复未保存的修改并保存后，会覆盖其他地方的更新；使用最新版本，未保存的修改将被删除。"
+    public static let draftConflictRestore = "恢复未保存的修改"
+    public static let draftConflictDiscard = "使用最新版本"
+
     /// Web `LOCAL_RESUME_DRAFT_WRITE_DELAY_MS`：编辑中的修改每分钟写一次本地。
     public static let draftInterval: Duration = .seconds(60)
 }
 
 /// 本地草稿（Web `LocalResumeDraft`，`drawoffer:resume-draft:v1:<用户>:<简历>`）：按账号 + 简历各存一份。
-/// 只在服务端版本还是写草稿时那一版（`base_lock_version` 相同）时恢复；对不上或读坏了就删掉。
+/// 服务端版本还是写草稿时那一版（`base_lock_version` 相同）时直接恢复；版本变了由用户选留哪一份，不自己删。
 public struct ResumeLocalDraft: Codable, Equatable, Sendable {
     public var version = 1
     public let userID: String
@@ -142,17 +148,25 @@ public struct ResumeDraftStore: Sendable {
         }
     }
 
-    /// 读回这份简历的草稿：账号、简历、服务端版本都对得上才用；对不上或读坏了就删。
-    public func read(user: String, resume: String, lockVersion: Int) -> ResumeLocalDraft? {
+    /// 读回这份简历的草稿；读坏了就删。给了 `lockVersion` 时只返回写在这一版上的，别的版本留着不动。
+    public func read(user: String, resume: String, lockVersion: Int? = nil) -> ResumeLocalDraft? {
         guard !user.isEmpty else { return nil }
         let url = file(user: user, resume: resume)
         guard let data = try? Data(contentsOf: url) else { return nil }
         guard let draft = try? JSONDecoder().decode(ResumeLocalDraft.self, from: data), draft.version == 1,
-              draft.userID == user, draft.resumeID == resume, draft.baseLockVersion == lockVersion else {
+              draft.userID == user, draft.resumeID == resume else {
             try? FileManager.default.removeItem(at: url)
             return nil
         }
-        return draft
+        return lockVersion == nil || lockVersion == draft.baseLockVersion ? draft : nil
+    }
+
+    /// 在列表里改名只动了名字和版本号：没保存的修改跟到新版本上，下次打开照常恢复（Web `rebaseLocalResumeDraft`）。
+    /// 草稿不是写在改名前那一版上的不动，打开时由用户选。
+    public func rebase(user: String, resume: String, from previous: Int, to lockVersion: Int, title: String) {
+        guard let draft = read(user: user, resume: resume, lockVersion: previous) else { return }
+        write(ResumeLocalDraft(userID: user, resumeID: resume, baseLockVersion: lockVersion, title: title,
+                               data: draft.data, style: draft.style, updatedAt: draft.updatedAt))
     }
 
     public func clear(user: String, resume: String) {

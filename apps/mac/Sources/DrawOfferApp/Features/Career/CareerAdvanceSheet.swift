@@ -79,6 +79,8 @@ struct CareerAdvanceSheet: View {
     @State private var replyDue: Date?
     @State private var salary = ""
     @State private var salaryPeriod = "month"
+    @State private var salaryCurrency = "CNY"
+    @State private var payMonths: Double?
     @State private var startOn: Date?
     @State private var location = ""
     @State private var probation = ""
@@ -348,10 +350,11 @@ struct CareerAdvanceSheet: View {
                 CareerAdvanceProp(icon: "calendar", width: 232, value: replyDue.map { CareerAdvanceFormat.dateText($0, time: false) }, placeholder: "答复截止", aside: Self.left(replyDue), lead: "答复截止") {
                     CareerAdvanceDateRow(label: "答复截止", value: $replyDue, time: false, clearable: true)
                 }
-                CareerAdvanceProp(icon: "doc", width: 164, value: salary.trimmingCharacters(in: .whitespaces).nonEmptyValue.map { "\($0) / " + (salaryPeriod == "year" ? "年" : "月") }, placeholder: "薪资") {
+                CareerAdvanceProp(icon: "doc", width: 164, value: salary.trimmingCharacters(in: .whitespaces).nonEmptyValue.map { "\($0)" + (salaryCurrency == "CNY" ? "" : " \(salaryCurrency)") + " / " + OfferPrefill.periodLabel(salaryPeriod) }, placeholder: "薪资") {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack { Text("金额").font(V3.sans(12.5)).foregroundStyle(V3.sub).frame(width: 40, alignment: .leading); TextField("36,000", text: $salary).textFieldStyle(.roundedBorder).frame(width: 140) }
-                        HStack { Text("周期").font(V3.sans(12.5)).foregroundStyle(V3.sub).frame(width: 40, alignment: .leading); Picker("", selection: $salaryPeriod) { Text("月薪").tag("month"); Text("年薪").tag("year") }.labelsHidden().frame(width: 140) }
+                        HStack { Text("周期").font(V3.sans(12.5)).foregroundStyle(V3.sub).frame(width: 40, alignment: .leading); Picker("", selection: $salaryPeriod) { Text("月薪").tag("month"); Text("年薪").tag("year"); Text("日薪").tag("day"); Text("时薪").tag("hour") }.labelsHidden().frame(width: 140) }
+                        HStack { Text("币种").font(V3.sans(12.5)).foregroundStyle(V3.sub).frame(width: 40, alignment: .leading); Picker("", selection: $salaryCurrency) { ForEach(OfferPrefill.currencies(including: salaryCurrency), id: \.self) { Text(OfferPrefill.currencyLabel($0)).tag($0) } }.labelsHidden().frame(width: 140) }
                     }
                 }
                 dateProp("入职", $startOn, width: 156)
@@ -427,6 +430,14 @@ struct CareerAdvanceSheet: View {
         interviewType = preset == "HR 面" ? "hr" : "interview"
         round = presetRound > 0 ? String(presetRound) : !preset.isEmpty && preset != "HR 面" ? "custom" : nextRound <= 3 ? String(nextRound) : "custom"
         customName = !preset.isEmpty && presetRound == 0 && preset != "HR 面" ? preset : "第 \(nextRound) 面"
+        fillOffer(application)
+    }
+
+    /// 正式 Offer 的表单带入口头说过的条件。
+    private func fillOffer(_ application: JSONValue) {
+        let offer = OfferPrefill(application)
+        location = offer.location; salary = offer.salary; salaryCurrency = offer.currency; salaryPeriod = offer.period
+        probation = offer.probation; benefits = offer.benefits; payMonths = offer.payMonths
     }
 
     private func choose(_ item: Kind) { kind = item; undecided = false; error = nil }
@@ -439,6 +450,7 @@ struct CareerAdvanceSheet: View {
         let next = Self.nextRound(option)
         round = next <= 3 ? String(next) : "custom"
         customName = "第 \(next) 面"
+        fillOffer(option)
         error = nil
     }
 
@@ -563,11 +575,13 @@ struct CareerAdvanceSheet: View {
         if !raw.isEmpty && (amount == nil || amount! < 0) { error = "薪资需要是数字。"; return }
         let stage = try await addStage(["stage_type": .string("offer")])
         do {
-            _ = try await api.careerRequest(path: "/api/job-applications/\(appID)/offer", method: "POST", query: [:], body: .object([
+            let terms: [String: JSONValue] = [
                 "base_lock_version": lock(stage), "received_on": day(receivedOn), "reply_due_on": day(replyDue), "start_on": day(startOn),
-                "base_location": trimmed(location), "salary": amount.map(JSONValue.number) ?? .null, "salary_currency": amount != nil ? .string("CNY") : .null,
+                "base_location": trimmed(location), "salary": amount.map(JSONValue.number) ?? .null, "salary_currency": amount != nil ? .string(salaryCurrency) : .null,
                 "salary_period": amount != nil ? .string(salaryPeriod) : .null, "probation": trimmed(probation), "benefits_description": trimmed(benefits),
-            ]))
+            ]
+            let months = OfferPrefill.payMonths(period: salaryPeriod, salary: amount, spoken: payMonths)
+            _ = try await api.careerRequest(path: "/api/job-applications/\(appID)/offer", method: "POST", query: [:], body: .object(terms.merging(months) { $1 }))
         } catch { completed("已进入 Offer 阶段，但 Offer 状态保存失败，可从 Offer 信息入口重试"); return }
         completed(nil)
     }

@@ -4,13 +4,14 @@ import Foundation
 public enum InterviewNotesAPI {
     private static let base = "/api/interview-notes"
 
-    public enum Sort: String, Sendable { case latest, likes }
+    /// 后端默认 `relevant`：按这位用户的面试、投递和求职方向排。
+    public enum Sort: String, Sendable { case relevant, latest, likes }
     public enum Source: String, Sendable { case interview, mock }
     public enum MineTab: String, Sendable, CaseIterable { case all, published, pending, rejected }
 
-    public static func feed(_ filters: NoteFilters = .init(), sort: Sort = .latest, cursor: String? = nil) -> Endpoint<NoteFeed> {
+    public static func feed(_ filters: NoteFilters = .init(), sort: Sort = .relevant, cursor: String? = nil) -> Endpoint<NoteFeed> {
         var query = filters.query
-        if sort != .latest { query["sort"] = sort.rawValue }
+        if sort != .relevant { query["sort"] = sort.rawValue }
         query["cursor"] = cursor
         return .init("GET", base, query: query)
     }
@@ -44,7 +45,7 @@ public enum InterviewNotesAPI {
         .init("POST", base, body: ["source_type": .string(source.rawValue), "source_id": .string(id), "agreed": .bool(agreed)])
     }
 
-    /// 撤回自己的投稿：审核中的直接删除，已发布的下线。
+    /// 撤回自己的投稿：只有审核中的能撤回，撤回即删除；发布后不能撤下（后端 409）。
     public static func withdraw(_ id: String) -> Endpoint<NoteWithdrawal> { .init("POST", "/api/interview-notes/\(id)/withdraw") }
 
     public static func errorMessage(_ error: any Error, fallback: String) -> String {

@@ -238,7 +238,7 @@ enum CareerWrittenOptions {
 
 /// 05.04 · 添加笔试题（Figma 07 页 82:44497；业务同 Web `WrittenImportDialog`）：
 /// 三种来源是三张并排的卡，选中的描黑边；正文只留输入框，作答和判分写在题目里会一起识别。
-/// 识别后在同一块里预览，确认再导入（整体替换这一轮的题目）。
+/// 识别后在同一块里预览，确认再导入（并进这一轮已有的题目）。
 struct CareerWrittenAddSheet: View {
     enum Source: String, CaseIterable { case text, images, dataset }
     let detail: JSONValue
@@ -277,7 +277,7 @@ struct CareerWrittenAddSheet: View {
                 if existing > 0 {
                     HStack(spacing: 8) {
                         Circle().fill(PD.orangeText).frame(width: 5, height: 5)
-                        Text("会替换现在的 \(existing) 道题").font(V3.sans(12.5)).foregroundStyle(PD.body)
+                        Text("会加到现在的 \(existing) 道题里，重复的不会再加").font(V3.sans(12.5)).foregroundStyle(PD.body)
                     }
                 }
                 Spacer()
@@ -428,7 +428,7 @@ struct CareerWrittenAddSheet: View {
         } catch { self.error = Self.message(error) }
     }
 
-    /// 确认导入：带识别出的作答与判分整体替换（`PUT .../written-questions`）。
+    /// 确认导入：带识别出的作答与判分（`PUT .../written-questions`）。后端按题目合并：新题加在后面，同一道题只补空着的作答和对错。
     /// 服务端还没对桌面开放这条接口时，退回只保存题目文字（`questions_markdown`），作答和对错之后逐题补。
     private func save() async {
         guard let preview else { return }

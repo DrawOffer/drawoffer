@@ -63,6 +63,23 @@ public enum CareerProfileRules {
     /// 网申最常问的几项：右上角“还差 N 项”只数这些（再加证件号码）。
     public static let common = ["name", "gender", "birth_date", "phone", "email", "ethnicity", "political_status", "native_place"]
     public static let textKinds: Set<String> = ["skills", "profile", "interests"]
+    /// 工作性质的选项（Web `CareerProfilePage` 的 `KINDS`）。
+    public static let employmentKinds: [(label: String, types: [String])] = [
+        ("社招", ["experienced"]), ("校招", ["campus"]), ("实习", ["internship"]),
+        ("校招和实习", ["campus", "internship"]), ("不限", ["experienced", "campus", "internship"]),
+    ]
+
+    /// Web `readEmploymentKind`：已存的值对应哪个选项。旧值「全职」「实习和全职」照原样显示，不在选项里、也不会被悄悄改掉。
+    public static func employmentLabel(_ types: [String]) -> String {
+        let set = Set(types)
+        if set.isEmpty { return "" }
+        if set == ["internship", "full_time"] { return "实习和全职都可以" }
+        if let kind = employmentKinds.first(where: { Set($0.types) == set }) { return kind.label }
+        if set.isSuperset(of: ["experienced", "campus", "internship"]) { return "不限" }
+        if types[0] == "full_time" { return "全职（社招 / 校招）" }
+        return employmentKinds.first { $0.types == [types[0]] }?.label ?? ""
+    }
+
     public static let skillLevels = [("basic", "了解"), ("familiar", "熟悉"), ("proficient", "熟练")]
 
     public static func missing(_ profile: JSONValue) -> [String] {

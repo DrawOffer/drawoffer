@@ -353,6 +353,7 @@ struct CareerForm: View {
     @State private var offerIntent = "none"
     @State private var offerSalary = ""
     @State private var offerBase = ""
+    @State private var payMonths: Double?
     @State private var currency = "CNY"
     @State private var salaryPeriod = "month"
     @State private var benefits = ""
@@ -515,10 +516,12 @@ struct CareerForm: View {
             kind = action.kind; current = action.application; stage = action.stage; label = action.label
             round = max(1, action.round ?? max(1, (action.application?.raw["current_round_no"]?.integer ?? 0) + 1))
             if ["stage", "apply"].contains(kind), !["interview", "ai_interview"].contains(current?.stage ?? "") { label = "一面" }
-            if kind == "offer", let current {
-                stage = "offer"; offerIntent = "received"; offerBase = current.raw.text("offer_base_location"); offerSalary = current.raw.text("offer_salary")
-                currency = current.raw.text("offer_salary_currency").isEmpty ? "CNY" : current.raw.text("offer_salary_currency")
-                salaryPeriod = current.raw.text("offer_salary_period").isEmpty ? "month" : current.raw.text("offer_salary_period"); benefits = current.raw.text("offer_benefits_description")
+            // 正式 Offer 的表单带入口头说过的条件；在「添加求职阶段」里选正式 Offer 也走同一份初值
+            let offer = OfferPrefill(current?.raw ?? .null)
+            if kind == "offer" { stage = "offer"; offerIntent = "received" }
+            if current != nil {
+                offerBase = offer.location; offerSalary = offer.salary; currency = offer.currency; salaryPeriod = offer.period
+                benefits = offer.benefits; payMonths = offer.payMonths
             }
             // Structured fields first; older records kept these values as note lines.
             let noteSource = current?.raw.text("notes") ?? ""
@@ -526,7 +529,7 @@ struct CareerForm: View {
             channel = raw.text("applied_channel").nonEmptyOr(CareerNotes.value("投递渠道", in: noteSource))
             oralSalary = raw.text("oc_salary_text").nonEmptyOr(CareerNotes.value("口头薪酬", in: noteSource))
             ocContact = raw.text("oc_contact")
-            probation = raw.text("offer_probation").nonEmptyOr(CareerNotes.value("试用期", in: noteSource))
+            probation = offer.probation.nonEmptyOr(CareerNotes.value("试用期", in: noteSource))
             offerMaterials = CareerNotes.value("Offer 材料", in: noteSource); salaryDescription = CareerNotes.value("薪酬说明", in: noteSource)
             if let parsed = CareerFormat.offerDate(raw.text("offer_received_on")) { offerReceived = parsed }
             if let parsed = CareerFormat.offerDate(raw.text("offer_reply_due_on")) { replySet = true; replyDate = parsed }
@@ -564,7 +567,7 @@ struct CareerForm: View {
             }
             field("Offer 材料（资料库文件名或备注，可选）", text: $offerMaterials)
             DisclosureGroup("结构化薪资与福利（可选）") {
-                VStack(spacing: 12) { field("薪资数额", text: $offerSalary); HStack { Picker("币种", selection: $currency) { Text("CNY").tag("CNY"); Text("USD").tag("USD") }; Picker("计薪周期", selection: $salaryPeriod) { Text("月").tag("month"); Text("年").tag("year") } }; field("福利待遇", text: $benefits) }.padding(.top, 12)
+                VStack(spacing: 12) { field("薪资数额", text: $offerSalary); HStack { Picker("币种", selection: $currency) { ForEach(OfferPrefill.currencies(including: currency), id: \.self) { Text(OfferPrefill.currencyLabel($0)).tag($0) } }; Picker("计薪周期", selection: $salaryPeriod) { Text("月").tag("month"); Text("年").tag("year"); Text("天").tag("day"); Text("时").tag("hour") } }; field("福利待遇", text: $benefits) }.padding(.top, 12)
             }
         }
     }
@@ -895,7 +898,8 @@ struct CareerForm: View {
         busy = false
     }
     private func saveOffer(_ app: CareerApplication) async throws {
-        if frozenOffer == nil { frozenOffer = .object(["base_lock_version": .number(Double(app.lockVersion)), "received_on": .string(calendarDay(offerReceived)), "reply_due_on": replySet ? .string(calendarDay(replyDate)) : .null, "start_on": startSet ? .string(calendarDay(startDate)) : .null, "probation": probation.trimmingCharacters(in: .whitespaces).isEmpty ? .null : .string(probation.trimmingCharacters(in: .whitespaces)), "base_location": offerBase.isEmpty ? .null : .string(offerBase), "salary": offerSalary.isEmpty ? .null : .number(Double(offerSalary)!), "salary_currency": offerSalary.isEmpty ? .null : .string(currency), "salary_period": offerSalary.isEmpty ? .null : .string(salaryPeriod), "benefits_description": benefits.isEmpty ? .null : .string(benefits), "notes": .string(offerNotes)]) }
+        let months = OfferPrefill.payMonths(period: salaryPeriod, salary: Double(offerSalary), spoken: payMonths)
+        if frozenOffer == nil { frozenOffer = .object((["base_lock_version": .number(Double(app.lockVersion)), "received_on": .string(calendarDay(offerReceived)), "reply_due_on": replySet ? .string(calendarDay(replyDate)) : .null, "start_on": startSet ? .string(calendarDay(startDate)) : .null, "probation": probation.trimmingCharacters(in: .whitespaces).isEmpty ? .null : .string(probation.trimmingCharacters(in: .whitespaces)), "base_location": offerBase.isEmpty ? .null : .string(offerBase), "salary": offerSalary.isEmpty ? .null : .number(Double(offerSalary)!), "salary_currency": offerSalary.isEmpty ? .null : .string(currency), "salary_period": offerSalary.isEmpty ? .null : .string(salaryPeriod), "benefits_description": benefits.isEmpty ? .null : .string(benefits), "notes": .string(offerNotes)] as [String: JSONValue]).merging(months) { $1 }) }
         let result = try await api.careerRequest(path: "/api/job-applications/\(app.id)/offer", method: "POST", query: [:], body: frozenOffer)
         self.current = CareerApplication(result["application"] ?? .null)
     }
@@ -1058,6 +1062,7 @@ struct CareerForm: View {
         if case APIError.unauthorized = error { return "登录已失效，请关闭并重新登录。" }
         if let overlap = ScheduleOverlap.message(error) { return overlap }
         if case APIError.server(let status, let code) = error {
+            if let text = CareerErrors.progress(code) { return text }
             if status == 409 { return "服务端状态发生变化或操作冲突（\(code)）。请刷新后重试；已保存步骤不会回滚。" }
             if status == 403 { return "当前服务尚未开放桌面岗位权限，请更新服务端后重试。" }
             return "操作失败（\(code)），你的输入已保留。"

@@ -59,9 +59,22 @@ private func draft(user: String = "u1", resume: String = "42", lock: Int = 3, ti
     #expect(store.read(user: "u1", resume: "42", lockVersion: 3)?.title == "虚构简历")
     // 别的账号读不到
     #expect(store.read(user: "u2", resume: "42", lockVersion: 3) == nil)
-    // 服务端版本变了：草稿作废并删掉
+    // 服务端版本变了：不自动恢复，也不删，留给用户选
     #expect(store.read(user: "u1", resume: "42", lockVersion: 4) == nil)
-    #expect(store.read(user: "u1", resume: "42", lockVersion: 3) == nil)
+    #expect(store.read(user: "u1", resume: "42")?.baseLockVersion == 3)
+}
+
+@Test func renamingFromTheListKeepsTheDraft() {
+    let store = tempStore()
+    defer { try? FileManager.default.removeItem(at: store.root) }
+    store.write(draft())
+    store.rebase(user: "u1", resume: "42", from: 3, to: 4, title: "新名字")
+    let moved = store.read(user: "u1", resume: "42", lockVersion: 4)
+    #expect(moved?.title == "新名字")
+    #expect(moved?.data == draft().data)
+    // 草稿写在更早的版本上：不动，打开时由用户选
+    store.rebase(user: "u1", resume: "42", from: 9, to: 10, title: "又一个名字")
+    #expect(store.read(user: "u1", resume: "42")?.baseLockVersion == 4)
 }
 
 @Test func localDraftDropsCorruptFilesAndClearsPerUser() throws {
