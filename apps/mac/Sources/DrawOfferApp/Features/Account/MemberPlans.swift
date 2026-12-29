@@ -155,7 +155,7 @@ private struct PlanCard<Content: View>: View {
                     Button(button.label, action: buy).buttonStyle(MemberButtonStyle(dark: button.dark, height: 44, fill: true)).accessibilityLabel("\(title)：\(button.label)")
                 } else {
                     Text(button.label).font(V3.sans(15, weight: .medium)).foregroundStyle(V3.quiet).frame(maxWidth: .infinity).frame(height: 44)
-                        .background(Color(hex: 0xF0EEE6), in: RoundedRectangle(cornerRadius: 8))
+                        .background(Color(hex: 0xF0EEE6), in: Capsule())
                 }
             }.padding(.top, 24)
             Rectangle().fill(V3.line).frame(height: 1).padding(.top, 24).padding(.bottom, 20)

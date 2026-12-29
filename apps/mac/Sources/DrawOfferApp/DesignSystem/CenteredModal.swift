@@ -99,6 +99,8 @@ private struct ModalScroll<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView(.vertical) { ModalFit(room: max(0, room)) { content } }.scrollBounceBehavior(.basedOnSize)
+            // 系统设为始终显示滚动条时，滚动条会占掉右侧一条宽度，弹窗左右留白就不等了
+            .scrollIndicators(.never)
     }
 }
 

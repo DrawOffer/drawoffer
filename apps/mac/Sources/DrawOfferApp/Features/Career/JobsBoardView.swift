@@ -54,12 +54,12 @@ struct JobsBoardView: View {
                               back: { self.standaloneJob = nil; refreshing = UUID() }, deleted: { self.standaloneJob = nil; refreshing = UUID() })
                     .id(standaloneJob.id + (standaloneJob.applicationID ?? ""))
             } else if let selected {
-                CareerApplicationDetailView(application: selected, api: session.api, back: { self.selected = nil; materialsTarget = nil; refreshing = UUID() }, perform: { kind, app in
+                CareerApplicationDetailView(application: selected, api: session.api, others: applications, reload: refreshing, back: { self.selected = nil; materialsTarget = nil; refreshing = UUID() }, perform: { kind, app in
                     action = JobAction(kind: kind, application: app,
                         stage: kind == "apply" ? "screening" : kind == "schedule-current" ? app.stage : CareerStage.nextStages(app).first(where: { $0 == "interview" }) ?? CareerStage.nextStages(app).first ?? "screening",
                         label: kind == "stage" ? Self.roundLabel((app.raw["current_round_no"]?.integer ?? 0) + 1) : app.stageLabel,
                         round: kind == "schedule-current" ? app.raw["current_round_no"]?.integer : nil)
-                }, initialMaterials: materialsTarget).id(refreshing.uuidString + (materialsTarget ?? ""))
+                }, initialMaterials: materialsTarget).id(selected.id + (materialsTarget ?? ""))
             } else { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

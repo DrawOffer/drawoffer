@@ -65,15 +65,6 @@ struct MockStroke: Shape {
         MockStroke(d: "M1.00003 4.60005C61.72 1.20005 143.56 1.00005 204.28 2.80005C230.68 3.60005 249.16 2.20005 265 1.00005M48.52 8.40005C96.04 6.60005 159.4 6.80005 196.36 7.60005", box: CGSize(width: 266, height: 9.4))
             .stroke(red.opacity(0.75), style: pen(2)).frame(height: 7.4).accessibilityHidden(true)
     }
-    /// 原话下面的两道
-    static var quote: some View {
-        MockStroke(d: "M0.650006 2.25C77.65 -0.149997 171.25 3.85 310.65 0.650003M24.61 4.85C124.45 2.85 218.05 5.45 280.45 3.65", box: CGSize(width: 311.3, height: 5.5))
-            .stroke(red.opacity(0.75), style: pen(1.3)).frame(height: 5.5).accessibilityHidden(true)
-    }
-    static var arrow: some View {
-        MockStroke(d: "M1.05174 3C0.651741 8.5 2.45174 12.7 10.6517 12.9M7.45174 9.5L10.8517 12.9L7.25174 16.1", box: CGSize(width: 16, height: 22))
-            .stroke(V3.txt, style: pen(1.5)).frame(width: 16, height: 22).accessibilityHidden(true)
-    }
 }
 
 /// 语音表达卡上的手绘麦克风。

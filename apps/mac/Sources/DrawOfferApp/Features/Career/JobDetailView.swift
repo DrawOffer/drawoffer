@@ -99,7 +99,7 @@ struct JobDetailView: View {
 
     private func topRow(_ job: JSONValue?) -> some View {
         HStack(spacing: 12) {
-            CareerJourneyTextButton(title: "← " + backLabel, color: V3.sub, action: back).accessibilityLabel("返回 " + backLabel)
+            MockBackCrumb(label: backLabel, action: back)
             Spacer(minLength: 16)
             if let job {
                 let source = job.text("source_type") == "external_import" ? "插件导入" : job.text("source_type") == "manual" ? "手工创建" : "智能导入"

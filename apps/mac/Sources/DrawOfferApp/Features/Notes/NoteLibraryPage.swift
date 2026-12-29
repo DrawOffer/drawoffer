@@ -20,6 +20,7 @@ import SwiftUI
 
     func reload() { revision += 1 }
     func clear() { filters = NoteFilters() }
+    func show(direction: String) { filters = NoteFilters(); filters.direction = direction; mode = .jobs }
     func only(company: String) { filters.company = company; mode = .jobs }
 
     func load(_ api: any APIClient) async {

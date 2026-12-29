@@ -56,12 +56,12 @@ struct InterviewScheduleView: View {
     var body: some View {
         Group {
             if let record {
-                CareerApplicationDetailView(application: record, api: session.api, back: { self.record = nil; refresh = UUID() }, perform: { kind, app in
+                CareerApplicationDetailView(application: record, api: session.api, others: applications, reload: refresh, back: { self.record = nil; refresh = UUID() }, perform: { kind, app in
                     recordAction = JobAction(kind: kind, application: app,
                         stage: kind == "apply" ? "screening" : kind == "schedule-current" ? app.stage : CareerStage.nextStages(app).first(where: { $0 == "interview" }) ?? CareerStage.nextStages(app).first ?? "screening",
                         label: kind == "stage" ? JobsBoardView.roundLabel((app.raw["current_round_no"]?.integer ?? 0) + 1) : app.stageLabel,
                         round: kind == "schedule-current" ? app.raw["current_round_no"]?.integer : nil)
-                }).id(refresh)
+                }).id(record.id)
             } else {
                 page
             }
@@ -184,7 +184,7 @@ struct InterviewScheduleView: View {
                     }
                     navButton(systemImage: "chevron.right", label: mode == "month" ? "下个月" : "下一周") { shift(1) }
                 }
-                Button("新建排期") { creating = ScheduleCreate() }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36))
+                Button("新建排期") { creating = ScheduleCreate() }.buttonStyle(V3ButtonStyle(kind: .dark, height: 32))
             }.titleRowControl()
         }
     }
@@ -522,12 +522,12 @@ struct InterviewScheduleView: View {
                     }
                 }.padding(.horizontal, 8).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            .frame(width: max(12, width / CGFloat(lane.count) - (crowded ? 3 : 6)), height: height)
+            .frame(width: max(12, (width - 3) / CGFloat(lane.count) - 3), height: height)
             .overlay(alignment: .top) { if item.editable { resizeHandle(item, top: true) } }
             .overlay(alignment: .bottom) { if item.editable { resizeHandle(item, top: false) } }
             .modifier(ScheduleDrag(id: item.editable ? item.id : nil))
             .help([item.caption, span, way].joined(separator: " · "))
-            .offset(x: Self.gutter + (CGFloat(index) + CGFloat(lane.index) / CGFloat(lane.count)) * width + 3, y: top(start) + 2)
+            .offset(x: Self.gutter + CGFloat(index) * width + CGFloat(lane.index) / CGFloat(lane.count) * (width - 3) + 3, y: top(start) + 2)
         }
     }
     private func resizeHandle(_ item: ScheduledInterview, top: Bool) -> some View {

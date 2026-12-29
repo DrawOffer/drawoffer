@@ -124,20 +124,6 @@ struct CareerFileBadge: View {
     }
 }
 
-/// Breadcrumb used by the progress, stage-detail and report pages.
-struct CareerBreadcrumb: View {
-    let back: String
-    let current: String
-    let action: () -> Void
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(back, action: action).buttonStyle(CareerActionStyle(kind: .muted)).titleRowControl()
-            Text("/").foregroundStyle(CareerPalette.faint)
-            Text(current).foregroundStyle(CareerPalette.faint).lineLimit(1)
-        }.font(LibraryTypography.sans(12))
-    }
-}
-
 /// Label/value rows in side cards (`.ap-side-card dl`).
 struct CareerInfoRows: View {
     let rows: [CareerInfoRow]
@@ -207,12 +193,18 @@ enum CareerErrors {
         }
     }
 
+    /// AI 入口的积分拒绝（Web `creditErrorMessage`）；别的错误为空。
+    static func credit(_ code: String) -> String? {
+        code == "CREDIT_INSUFFICIENT" ? "积分不足，本次 AI 请求没有发出。" : code == "PAID_CREDIT_REQUIRED" ? "这项功能需要开通会员后使用。" : nil
+    }
+
     static func message(_ error: Error) -> String {
         if error is CancellationError { return "操作已取消。" }
         if case APIError.unauthorized = error { return "登录已失效，请重新登录。" }
         if let overlap = ScheduleOverlap.message(error) { return overlap }
         if case APIError.server(let status, let code) = error {
             if let text = CareerTranscript.importError(code) { return text }
+            if let text = credit(code) { return text }
             if code == "LLM_MODEL_NOT_CONFIGURED" { return "请先配置模拟面试的 AI 模型，再生成复盘。" }
             if let text = progress(code) { return text }
             if status == 409 { return "内容已在其他地方更新，请刷新后重试。" }

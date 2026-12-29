@@ -287,7 +287,7 @@ struct CareerMaterialsPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
             HStack(spacing: 20) {
                 Spacer()
-                CareerJourneyTextButton(title: "取消", color: PD.body) { pending = [] }.disabled(processing)
+                Button("取消") { pending = [] }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 32)).disabled(processing)
                 if readyCount > 0 {
                     Button(processing ? "正在处理…" : "开始处理") { Task { await process() } }
                         .buttonStyle(V3ButtonStyle(kind: .dark, height: 32, width: 94)).disabled(processing).keyboardShortcut(.defaultAction)
@@ -561,8 +561,8 @@ enum CareerUploadChoice: Hashable { case record, save, written }
 /// 07.02 浮层里待处理的一份文件；格式或大小本地就不对时带 `error`，不会上传。
 struct CareerPendingFile: Identifiable {
     /// Web `DEFAULT_DATASET_LIMITS`：录音视频 500MB，文档 10MB。
-    static let media = CareerDropRule.media
-    static let documents = CareerDropRule.documents
+    static let media = CareerFileKinds.media
+    static let documents = CareerFileKinds.documents
     static let maxMediaBytes = 500 * 1024 * 1024
     static let maxDocumentBytes = 10 * 1024 * 1024
 

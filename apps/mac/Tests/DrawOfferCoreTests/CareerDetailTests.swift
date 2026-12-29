@@ -85,27 +85,14 @@ private let sessions = #"""
 @Test func reviewReportProjectionsMatchWeb() throws {
     #expect(CareerReview.score100(try json(#"{"schema_version":2,"total_score":81.4}"#)) == 81)
     #expect(CareerReview.score100(try json(#"{"overall_score":7.26}"#)) == 73)
-    #expect(CareerReview.grade(81) == CareerChip("良好", .green))
-    #expect(CareerReview.verdict("at_risk") == CareerChip("存在风险", .orange))
     #expect(CareerReview.statusText(try json(#"{"review_stale":true}"#)) == "记录已修改，待重新生成")
     #expect(CareerReview.statusText(try json(#"{"review_report":{"schema_version":2,"total_score":88}}"#)) == "复盘 88")
-    let points = CareerReview.radarPoints([5, nil, 5, 5, 5], radius: 78, center: 110)
-    #expect(abs(points[0].x - 110) < 0.001 && abs(points[0].y - 32) < 0.001)
-    #expect(abs(points[1].x - 110) < 0.001 && abs(points[1].y - 110) < 0.001)
-    #expect(CareerReview.dimensionNote(try json(#"{"key":"job_fit","assessed":false}"#)) == "没有岗位要求，不评这一项")
-    #expect(CareerReview.dimensionNote(try json(#"{"key":"structure","assessed":true,"weight":0.2,"comment":"先结论"}"#)) == "权重 20% · 先结论")
-    let notes = CareerReview.notes(session: try json(#"{"review_question_notes":[{"question_key":"a"},{"question_key":"gone"}]}"#), report: try json(#"{"questions":[{"key":"a"}]}"#))
-    #expect(notes.byKey["a"] != nil && notes.unmatched.map { $0.text("question_key") } == ["gone"])
 }
 
-@Test func transcriptAndQuestionParsingMatchesWeb() {
-    let lines = CareerTranscript.lines("面试官：先自我介绍\n我: 我负责订单\n  \n普通段落")
-    #expect(lines == [.init(speaker: "面试官", text: "先自我介绍"), .init(speaker: "我", text: "我负责订单"), .init(speaker: nil, text: "普通段落")])
-    #expect(lines[1].isMe && !lines[0].isMe)
-    // Same rule as Web: the marker must be followed by whitespace.
-    #expect(CareerTranscript.questions("1. 第一题\n2、 第二题\n- 第三题\n3.没有空格\n4、紧跟文字\n普通") == ["第一题", "第二题", "第三题"])
+@Test func recordLinesCountOnlyRealListMarkers() {
+    // 和 Web 一样，序号后面要有空格才算一道题
+    #expect(["1. 第一题", "2、 第二题", "- 第三题", "3.没有空格", "4、紧跟文字", "普通"].compactMap(CareerTranscript.questionText) == ["第一题", "第二题", "第三题"])
     #expect(CareerSessions.questionCount("1. a\n2) b\n说明") == 2)
-    #expect(CareerTranscript.transcriptionError("INTERVIEW_TRANSCRIPTION_EMPTY") == "录音里没有识别到有效的语音。")
 }
 
 @Test func stageDetailRoutesAreNarrow() {

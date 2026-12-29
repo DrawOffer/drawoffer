@@ -88,7 +88,7 @@ struct MockReportV2: View {
         let anyRecording = detail.text("answer_mode") == "voice" && view.questions.contains { hasRecording($0, detail) }
         // 记录盖在复盘上面，返回时复盘还在原来的位置
         ZStack {
-            MockReviewPage(detail: detail, items: items, context: context, readiness: readiness, current: MockReviewModel.firstOpen(items, question), back: back,
+            MockReviewPage(facts: MockReviewModel.facts(detail, items, context: context), items: items, readiness: readiness, current: MockReviewModel.firstOpen(items, question), back: back,
                            open: { question = $0 }, record: { id in stopQuestion(); reading = (id, true) }, remove: { removing = .session },
                            actions: { item in entry(item).map { actions($0, detail, view) } ?? MockReviewActions() },
                            again: weak.isEmpty ? nil : (min(3, weak.count), { start(weak, detail, view) }),
@@ -99,7 +99,7 @@ struct MockReportV2: View {
             }
             .opacity(reading.on ? 0 : 1).allowsHitTesting(!reading.on).accessibilityHidden(reading.on)
             if reading.on {
-                MockReviewRecordPage(detail: detail, items: items, initial: reading.at, back: { reading = (nil, false) }, open: { id in reading = (nil, false); question = id },
+                MockReviewRecordPage(meta: MockReviewModel.recordMeta(detail), mode: detail.text("answer_mode") == "voice" ? .voice : .text, deleted: detail["recordings_deleted"]?.bool == true, items: items, initial: reading.at, back: { reading = (nil, false) }, open: { id in reading = (nil, false); question = id },
                                      load: { await recording($0) }, failed: { notice = MockNotice(title: "这段录音放不了") })
             }
         }

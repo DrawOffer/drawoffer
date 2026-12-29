@@ -12,6 +12,8 @@ struct InterviewNotesView: View {
 
     /// 别处带来的面经编号；"" 为题库首页。
     @Binding var incoming: String?
+    /// 打开题库首页时先选好的方向
+    @Binding var direction: String?
     @State private var path: [Route] = []
     @State private var library = NoteLibrary()
 
@@ -33,6 +35,7 @@ struct InterviewNotesView: View {
             guard let id else { return }
             incoming = nil
             path = id.isEmpty ? [] : [.detail(id)]
+            if let picked = direction { direction = nil; library.show(direction: picked) }
         }
     }
 }

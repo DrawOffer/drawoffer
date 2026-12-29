@@ -10,27 +10,39 @@ struct MockReviewActions {
     var evaluate: (() -> Void)?
 }
 
-/// 面试复盘（Figma 09 · 08；Web `review/MockReview.tsx`）：结论卡 → 逐题评估 → 单题详情和右栏 → 能力评估。
-/// 只负责画：数据由 `MockReviewModel` 整理，动作由外面传进来。正文不到 900 时右栏落到详情下面。
+/// 结论卡上方的一行提醒（真实面试：记录改过了、旧版复盘）。
+struct MockReviewNotice {
+    let text: String, label: String
+    let action: () -> Void
+}
+
+/// 面试复盘（Figma 09 · 08；Web `review/MockReview.tsx`）：结论卡 → 逐题评估 → 单题详情和右栏 → 能力评估与简历核对。
+/// 模拟面试和真实面试共用，只负责画：数据由 `MockReviewModel`、`RealReviewModel` 整理成 `MockReviewFacts`，动作由外面传进来。
+/// 正文不到 900 时右栏落到详情下面。
 struct MockReviewPage<Footnote: View>: View {
-    let detail: JSONValue
+    let facts: MockReviewFacts
     let items: [MockReviewItem]
-    let context: JSONValue?
-    let readiness: (before: Double, after: Double)?
+    var readiness: (before: Double, after: Double)? = nil
     let current: MockReviewItem?
     let back: (label: String, action: () -> Void)
     let open: (String) -> Void
     let record: (String?) -> Void
-    let remove: () -> Void
+    /// 删除这一场；真实面试的复盘不能删
+    var remove: (() -> Void)? = nil
+    /// 没关联简历时去关联；给空的只说明原因
+    var linkResume: (() -> Void)? = nil
+    var notice: MockReviewNotice? = nil
     let actions: (MockReviewItem) -> MockReviewActions
     /// 改进计划下面的黑色按钮：没达标的题再练；没有可练的题时为空
     let again: (count: Int, action: () -> Void)?
-    let toggle: (Int, Bool) -> Void
+    var toggle: (Int, Bool) -> Void = { _, _ in }
     @ViewBuilder var footnote: () -> Footnote
 
+    @Environment(SessionStore.self) private var session
     @State private var leading: String?
+    @State private var memory = MockMemoryFeed()
 
-    private var layout: MockReviewModel.Layout { MockReviewModel.layout(detail, items) }
+    private var layout: MockReviewModel.Layout { facts.layout }
     private var single: Bool { layout == .single }
 
     var body: some View {
@@ -43,46 +55,53 @@ struct MockReviewPage<Footnote: View>: View {
                         MockBackCrumb(label: back.label, action: back.action)
                         Spacer(minLength: 0)
                         Button("完整问答记录") { record(nil) }.buttonStyle(MockLinkStyle(size: 14, color: V3.link)).titleRowControl()
-                        Button("删除", action: remove).buttonStyle(MockLinkStyle(size: 14, color: V3.txt)).titleRowControl()
+                        if let remove { Button("删除", action: remove).buttonStyle(MockLinkStyle(size: 14, color: V3.txt)).titleRowControl() }
                     }.frame(height: 20)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(verbatim: MockReviewModel.meta(detail, items, layout)).font(V3.sans(12)).foregroundStyle(V3.fnt).lineHeight(12, 18)
-                        Text(verbatim: MockReviewModel.title(detail, items, layout)).font(V3.serif(28)).foregroundStyle(V3.txt).lineHeight(28, 36, .serif).accessibilityAddTraits(.isHeader)
+                        Text(verbatim: facts.meta).font(V3.sans(12)).foregroundStyle(V3.fnt).lineHeight(12, 18)
+                        Text(verbatim: facts.title).font(V3.serif(28)).foregroundStyle(V3.txt).lineHeight(28, 36, .serif).accessibilityAddTraits(.isHeader)
                     }.fixedSize(horizontal: false, vertical: true).padding(.top, 28)
-                    MockConclusionCard(detail: detail, items: items, layout: layout, context: context, readiness: readiness, narrow: narrow).padding(.top, 28).padding(.bottom, 8)
+                    if let notice {
+                        HStack(spacing: 8) {
+                            Text(verbatim: notice.text).font(V3.sans(12)).foregroundStyle(V3.sub)
+                            Button(notice.label, action: notice.action).buttonStyle(MockLinkStyle(size: 12, color: V3.link))
+                        }.padding(.top, 16)
+                    }
+                    MockConclusionCard(facts: facts, items: items, readiness: readiness, narrow: narrow).padding(.top, 28).padding(.bottom, 8)
                     if !single { strip(narrow) }
                     content(width, split, narrow).padding(.top, 36)
-                    if layout == .full || layout == .few { MockAbilityTable(detail: detail, items: items, few: layout == .few, narrow: narrow) }
+                    MockOverview(facts: facts, split: split, narrow: narrow, linkResume: linkResume)
                     footnote().padding(.top, 32)
                 }
                 .frame(width: width, alignment: .leading).frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 60)
             }
         }
         .background(.white)
+        // 读在整页上做：没有内容时那张卡不占位置，挂在它自己身上就不会开始读
+        .task(id: facts.memory.key + facts.memory.id + facts.memory.revision) { await memory.load(facts.memory, api: session.api) }
     }
 
     @ViewBuilder private func content(_ width: CGFloat, _ split: (side: CGFloat, gap: CGFloat), _ narrow: Bool) -> some View {
         let shown = single ? items.first : current
         let place = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 40)) : AnyLayout(HStackLayout(alignment: .top, spacing: split.gap))
+        // 两栏等高，操作行贴着右栏底边
         place {
             Group {
-                if let shown { MockReviewDetail(item: shown, single: single, doodle: doodle(shown), actions: actions(shown), record: { record(shown.id) }) } else { Color.clear.frame(height: 0) }
-            }.frame(width: narrow ? width : max(0, width - split.side - split.gap), alignment: .leading)
+                if let shown { MockReviewDetail(item: shown, single: single, actions: actions(shown), record: { record(shown.id) }).id(shown.id) } else { Color.clear.frame(height: 0) }
+            }.frame(maxHeight: narrow ? nil : .infinity, alignment: .top).frame(width: narrow ? width : max(0, width - split.side - split.gap), alignment: .leading)
             side.frame(width: narrow ? width : split.side)
-        }
-    }
-
-    private func doodle(_ item: MockReviewItem) -> String {
-        let ids = HomeDoodle.pick(items.map { ($0.title, $0.question) })
-        return items.firstIndex { $0.id == item.id }.map { ids[$0] } ?? "g:1"
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
     private var side: some View {
         VStack(spacing: 20) {
-            MockMemoryCard(mockID: detail.display("id"), revision: detail.display("lock_version"), first: context?["past_count"]?.numberValue == 0)
-            MockPlanCard(plan: MockReviewModel.plan(detail, items), single: single, again: again, toggle: toggle)
-            MockVoiceCard(metrics: detail["report"]?["voice_metrics"].flatMap { $0 == .null ? nil : $0 })
-            MockResumeCheckCard(check: detail["report"]?["fact_check"], single: single)
+            if memory.shown { MockMemoryCard(feed: memory, first: facts.memory.first) }
+            MockPlanCard(plan: facts.plan, single: single, again: again, toggle: facts.planToggle ? toggle : nil)
+            switch facts.voice {
+            case .hidden: EmptyView()
+            case .missing: MockVoiceCard(metrics: nil)
+            case .metrics(let value): MockVoiceCard(metrics: value)
+            }
         }
     }
 
@@ -174,24 +193,22 @@ private struct MockQuestionCard: View {
                 .overlay { GeometryReader { box in Rectangle().fill(V3.txt).frame(width: 2, height: 12).offset(x: box.size.width * CGFloat(target) / 5 - 1.5, y: -3) } }
                 .frame(maxWidth: 147).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement().accessibilityLabel("答到第 \(level) 级，本场要求第 \(target) 级")
-        }
+        } else { Color.clear }
     }
 }
 
 // MARK: 结论卡
 
 private struct MockConclusionCard: View {
-    let detail: JSONValue
+    let facts: MockReviewFacts
     let items: [MockReviewItem]
-    let layout: MockReviewModel.Layout
-    let context: JSONValue?
     let readiness: (before: Double, after: Double)?
     let narrow: Bool
 
     var body: some View {
-        let report = detail["report"], one = layout == .single ? items.first : nil, practice = layout == .practice
-        let line = MockReviewModel.headline(one?.conclusion ?? report?.text("headline") ?? "")
-        let summary = one?.conclusionDetail ?? report?.text("summary").nonEmptyValue
+        let one = facts.layout == .single ? items.first : nil, practice = facts.layout == .practice
+        let line = MockReviewModel.headline(one?.conclusion ?? facts.headline)
+        let summary = one?.conclusionDetail ?? facts.summary
         VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .top, spacing: 40) {
                 score(one, practice)
@@ -215,8 +232,9 @@ private struct MockConclusionCard: View {
 
     private func score(_ one: MockReviewItem?, _ practice: Bool) -> some View {
         let judged = MockReviewModel.judged(items)
-        let value = practice ? judged.filter { $0.outcome == .reached }.count : one?.score ?? Int((detail["report"]?["total_score"]?.numberValue ?? 0).rounded())
-        let tag: (text: String, tone: MockReviewTone)? = one.map { $0.outcome == .unrecorded ? nil : ($0.outcome.name, $0.outcome.tone) } ?? (practice ? nil : MockReviewModel.verdict(detail["report"]?["verdict"]?.text("level")))
+        let value = practice ? judged.filter { $0.outcome == .reached }.count : one?.score ?? facts.score
+        let tag: (text: String, tone: MockReviewTone)?
+        if let one { tag = one.outcome == .unrecorded ? nil : (one.outcome.name, one.outcome.tone) } else { tag = practice ? nil : facts.verdict.map { ($0.text, $0.tone) } }
         return ZStack(alignment: .topLeading) {
             label(one != nil ? "本题得分" : practice ? "达标题数" : "综合得分")
             MockStroke.ring.frame(width: 75, height: 58).offset(x: 10, y: 34)
@@ -246,8 +264,7 @@ private struct MockConclusionCard: View {
     }
 
     private func metrics(_ hideReadiness: Bool) -> some View {
-        let list = MockReviewModel.metrics(detail, items, layout, context: context)
-        let cells = ForEach(list, id: \.label) { metric in
+        let cells = ForEach(facts.metrics, id: \.label) { metric in
             VStack(alignment: .leading, spacing: 6) { label(metric.label); Text(verbatim: metric.value).font(V3.number(14, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22) }.fixedSize()
         }
         return Group {
@@ -282,133 +299,117 @@ private struct MockConclusionCard: View {
 private struct MockReviewDetail: View {
     let item: MockReviewItem
     let single: Bool
-    let doodle: String
     let actions: MockReviewActions
     let record: () -> Void
+    @State private var menu = false
+    @State private var reference: MockRecordText?
+
+    /// 正文一行最多这么宽
+    private static let measure: CGFloat = 680
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 36) {
-            if !single { head; take }
-            if !item.good.isEmpty { good }
-            if !item.fixes.isEmpty { fixes }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 11)).foregroundStyle(V3.fnt).accessibilityHidden(true)
-                Text("追问记录").foregroundStyle(V3.fnt).fixedSize().padding(.trailing, 6)
-                Text(verbatim: item.probes).foregroundStyle(V3.sub).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                Button("本题原话与批注 ›", action: record).buttonStyle(MockLinkStyle(size: 13, color: V3.link))
-            }.font(V3.sans(13))
+        VStack(alignment: .leading, spacing: 0) {
+            // 单题复盘的题目、结论和得分已经写在页头和结论卡里
+            if !single { head.padding(.bottom, 32) }
+            VStack(alignment: .leading, spacing: 48) {
+                if !item.fixes.isEmpty { fixes }
+                if let reference {
+                    VStack(alignment: .leading, spacing: 10) {
+                        heading("参考回答")
+                        MockRecordTextView(text: reference, hot: nil) { _ in }
+                    }.frame(maxWidth: Self.measure, alignment: .leading)
+                }
+            }
+            Spacer(minLength: 44)
             buttons
-        }.accessibilityElement(children: .contain).accessibilityLabel("第 \(item.no) 题")
+        }
+        .padding(.top, 12)
+        .onChange(of: item.reference, initial: true) { _, text in reference = text.map { MockRecordText($0, notes: [], size: 16, line: 28) } }
+        .accessibilityElement(children: .contain).accessibilityLabel("第 \(item.no) 题")
     }
 
     private var head: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 12) {
-                    Text(verbatim: "第 \(item.no) 题 · \(item.style)").foregroundStyle(V3.fnt)
-                    if item.retest { Text(verbatim: item.previousScore.map { "复测题 · 上次 \($0) 分" } ?? "复测题").foregroundStyle(V3.blue) }
-                }.font(V3.sans(12)).frame(height: 18)
-                Text(verbatim: item.question).font(V3.sans(16, weight: .medium)).foregroundStyle(V3.txt).lineHeight(16, 24).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            if let score = item.score {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    if let before = item.previousScore { Text(verbatim: "\(before) → ").font(V3.number(14, weight: .regular)).foregroundStyle(V3.quiet) }
-                    Text(verbatim: "\(score) 分").font(V3.number(16, weight: .medium)).foregroundStyle(V3.txt)
-                }.fixedSize()
-            }
-            HomeDoodleView(id: doodle, size: 64).padding(.top, -6)
-        }
-    }
-
-    @ViewBuilder private var take: some View {
-        if item.conclusion != nil || item.conclusionDetail != nil {
-            VStack(alignment: .leading, spacing: 6) {
-                if let text = item.conclusion { Text(verbatim: text).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineHeight(14, 22) }
-                if let text = item.conclusionDetail { Text(verbatim: text).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22) }
-            }
-            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.leading, 16)
-            .overlay(alignment: .leading) { Rectangle().fill(V3.txt).frame(width: 2) }
-        }
-    }
-
-    private func heading(_ symbol: String, _ tone: MockReviewTone, _ title: String, _ note: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 12.5)).foregroundStyle(tone.color).accessibilityHidden(true)
-            Text(verbatim: title).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt)
-            Text(verbatim: note).font(V3.sans(12)).foregroundStyle(V3.fnt).padding(.leading, 2)
-        }.frame(height: 22).padding(.bottom, 18)
-    }
-
-    /// 一句话后面跟小标签；放不下时标签落到下一行
-    private func titled(_ text: String, _ tag: String?, bad: Bool, weight: Font.Weight) -> some View {
-        let line = Text(verbatim: text).font(V3.sans(14, weight: weight)).foregroundStyle(V3.txt)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { line.fixedSize(); if let tag { MockChip(text: tag, tone: bad ? .bad : .mute) } }.frame(minHeight: 22)
-            VStack(alignment: .leading, spacing: 4) { line.lineHeight(14, 22).fixedSize(horizontal: false, vertical: true); if let tag { MockChip(text: tag, tone: bad ? .bad : .mute) } }
-        }
-    }
-
-    private var good: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading("checkmark.circle", .good, "表现较好", "\(item.good.count) 项")
-            VStack(alignment: .leading, spacing: 18) {
-                ForEach(Array(item.good.enumerated()), id: \.offset) { _, point in
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "checkmark").font(.system(size: 10.5, weight: .medium)).foregroundStyle(MockReviewTone.good.color).frame(width: 14, height: 22).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 4) {
-                            titled(point.text, point.tag, bad: false, weight: .regular)
-                            if let quote = point.quote { Text(verbatim: quote).font(V3.sans(13)).foregroundStyle(V3.fnt).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true) }
-                        }
-                    }
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 16) {
+                Text(verbatim: MockReviewModel.eyebrow(item)).foregroundStyle(V3.fnt).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) { MockDot(tone: item.outcome.tone); Text(verbatim: item.outcome.name).foregroundStyle(V3.sub) }.fixedSize()
+                if let score = item.score { Text(verbatim: "\(score) 分").font(V3.number(16, weight: .medium)).foregroundStyle(V3.txt).fixedSize() }
+            }.font(V3.sans(13)).frame(height: 24)
+            Text(verbatim: item.question).font(V3.serif(24)).foregroundStyle(V3.txt).lineHeight(24, 32, .serif).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if let take = MockReviewModel.take(item) {
+                Text(verbatim: take).font(V3.sans(16)).foregroundStyle(V3.txt).lineHeight(16, 28).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .frame(maxWidth: Self.measure, alignment: .leading)
             }
         }
+    }
+
+    private func heading(_ title: String, _ note: String? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(verbatim: title).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.sub)
+            if let note { Text(verbatim: note).font(V3.sans(13)).foregroundStyle(V3.fnt) }
+        }.frame(height: 22)
     }
 
     private var fixes: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading("exclamationmark.circle", .warn, "待改进", "\(item.fixes.count) 项 · 按影响程度排序")
-            VStack(alignment: .leading, spacing: 32) {
+        VStack(alignment: .leading, spacing: 12) {
+            heading("需要改进", "\(item.fixes.count) 处")
+            VStack(alignment: .leading, spacing: 28) {
                 ForEach(Array(item.fixes.enumerated()), id: \.offset) { index, fix in
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(verbatim: String(format: "%02d", index + 1)).font(V3.number(14, weight: .regular)).foregroundStyle(V3.quiet).frame(width: 20, height: 22, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 10) {
-                            titled(fix.title, fix.tag, bad: fix.fact, weight: .medium)
-                            if let quote = fix.quote {
-                                Text(verbatim: quote).font(V3.sans(13)).foregroundStyle(V3.fnt).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true)
-                                    .padding(.bottom, 4).overlay(alignment: .bottom) { MockStroke.quote.padding(.horizontal, -2) }
-                            }
-                            if let text = fix.fix {
-                                HStack(alignment: .top, spacing: 8) {
-                                    MockStroke.arrow.padding(.top, -2)
-                                    Text(verbatim: text).font(V3.sans(14)).foregroundStyle(V3.txt).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                                }
+                    HStack(alignment: .top, spacing: 0) {
+                        // 只有一处时不写序号
+                        if item.fixes.count > 1 { Text(verbatim: "\(index + 1)").font(V3.number(16, weight: .medium)).foregroundStyle(V3.fnt).frame(width: 24, height: 24, alignment: .leading).accessibilityHidden(true) }
+                        VStack(alignment: .leading, spacing: 4) {
+                            titled(fix)
+                            if let text = MockReviewModel.fixText(fix) {
+                                (Text(verbatim: text.said ?? "").foregroundColor(V3.fnt) + Text(verbatim: text.fix ?? "").foregroundColor(V3.txt)).font(V3.sans(16))
+                                    .lineHeight(16, 28).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
-        }
+        }.frame(maxWidth: Self.measure, alignment: .leading)
     }
 
-    private func button(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { HStack(spacing: 6) { Image(systemName: symbol).font(.system(size: 11)); Text(verbatim: title) } }.buttonStyle(SketchButton(dark: false, minWidth: 0))
-    }
-    private func link(_ symbol: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { HStack(spacing: 4) { Image(systemName: symbol).font(.system(size: 11)); Text(verbatim: title) } }.buttonStyle(MockLinkStyle(size: 13, color: V3.sub))
+    /// 说错的地方后面跟「事实错误」；放不下时落到下一行
+    private func titled(_ fix: MockReviewItem.Fix) -> some View {
+        let line = Text(verbatim: fix.title).font(V3.sans(16, weight: .medium)).foregroundStyle(V3.txt)
+        let wrong = HStack(spacing: 6) { MockDot(tone: .bad); Text("事实错误").font(V3.sans(13)).foregroundStyle(V3.sub) }.fixedSize().frame(height: 20)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { line.fixedSize(); if fix.fact { wrong } }.frame(minHeight: 24)
+            VStack(alignment: .leading, spacing: 0) { line.lineHeight(16, 24).fixedSize(horizontal: false, vertical: true); if fix.fact { wrong } }
+        }
     }
 
     private var buttons: some View {
-        HStack(spacing: 12) {
-            if let play = actions.play {
-                button(actions.playing ? "stop.fill" : "play.fill", actions.playing ? "停止播放" : "播放本题录音" + (item.durationMs > 0 ? " \(MockReviewModel.duration(item.durationMs))" : ""), play)
+        HStack(spacing: 16) {
+            if let practice = actions.practice, !item.intro {
+                Button(action: practice) { HStack(spacing: 6) { Image(systemName: "target").font(.system(size: 12)); Text(verbatim: single ? "再练一次" : "单题练习") } }.buttonStyle(V3ButtonStyle(kind: .ghost))
             }
-            if let practice = actions.practice { button("target", single ? "再练一次" : "单题练习", practice) }
+            if let play = actions.play {
+                Button(action: play) {
+                    HStack(spacing: 4) {
+                        Image(systemName: actions.playing ? "stop.fill" : "play.fill").font(.system(size: 10))
+                        Text(verbatim: actions.playing ? "停止播放" : "播放录音" + (item.durationMs > 0 ? " \(MockReviewModel.duration(item.durationMs))" : ""))
+                    }
+                }.buttonStyle(MockLinkStyle(size: 13, color: V3.link))
+            }
             Spacer(minLength: 0)
-            if let judge = actions.judge { link("pencil", "评分申诉", judge) }
-            if let evaluate = actions.evaluate { link("arrow.clockwise", "重新评估", evaluate) }
-        }
+            Button("本题原话与批注 ›", action: record).buttonStyle(MockLinkStyle(size: 13, color: V3.link))
+            if actions.judge != nil || actions.evaluate != nil {
+                Button { menu.toggle() } label: { Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(V3.sub).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("更多操作")
+                    .anchoredPanel(isPresented: $menu, placement: .above, trailing: true, width: 160, corner: 12) { _ in
+                        VStack(spacing: 0) {
+                            if let judge = actions.judge { row("评分申诉", judge) }
+                            if let evaluate = actions.evaluate { row("重新评估", evaluate) }
+                        }.padding(6)
+                    }
+            }
+        }.frame(minHeight: 32)
     }
+
+    private func row(_ title: String, _ action: @escaping () -> Void) -> some View { MockJumpRow(text: title, on: false) { menu = false; action() } }
 }
 
 // MARK: 右栏
@@ -466,25 +467,57 @@ private struct MockCardPlaceholder: View {
     }
 }
 
-/// 长期记忆更新：读到前和没开时不出现；还在记入时按预计时间再读（Web `useMemoryFeedback`）。
+/// 这一场给长期记忆带来的变化；还在记入时按预计时间再读（Web `useMemoryFeedback`）。
+@MainActor @Observable
+private final class MockMemoryFeed {
+    private(set) var points: [JSONValue]?
+    private(set) var pending: JSONValue?
+    private(set) var levels: [JSONValue] = []
+    /// 记忆没开或读不到时整张卡不出现
+    var shown: Bool { pending != nil || points != nil || !levels.isEmpty }
+
+    func load(_ source: MockReviewFacts.Source, api: any APIClient) async {
+        let key = source.key, id = source.id
+        guard !id.isEmpty else { return }
+        var tries = 0
+        while !Task.isCancelled {
+            // 两类分开读，互不依赖，一起发；没答好的知识点在单题里，不在这里告知
+            async let progress = try? api.careerRequest(path: "/api/memory/feedback", method: "GET", query: [key: id, "kinds": "progress"], body: nil)
+            async let insight = try? api.careerRequest(path: "/api/memory/feedback", method: "GET", query: [key: id, "kinds": "insight"], body: nil)
+            var found: [JSONValue]?, wait: JSONValue?
+            for value in [await progress, await insight] {
+                guard let value, value["enabled"]?.bool == true, let card = value["card"], card != .null else { continue }
+                if card.text("status") == "pending" { wait = card } else { found = (found ?? []) + (card["points"]?.items ?? []) }
+            }
+            if Task.isCancelled { return }
+            if wait == nil {
+                let comparison = try? await api.careerRequest(path: "/api/memory/review-comparison", method: "GET", query: [key: id], body: nil)
+                if Task.isCancelled { return }
+                levels = MockReviewModel.levels(comparison); points = found; pending = nil
+                return
+            }
+            pending = wait; tries += 1
+            if tries >= 8 { return }
+            let left = CareerApplication.date(wait?.text("expected_at") ?? "")?.timeIntervalSinceNow ?? 15
+            try? await Task.sleep(for: .seconds(min(120, max(15, left))))
+        }
+    }
+}
+
+/// 长期记忆更新：读到了但这场没带来变化时留占位。
 private struct MockMemoryCard: View {
     @Environment(SessionStore.self) private var session
     @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
     @Environment(\.accessibilityReduceMotion) private var still
-    let mockID: String
-    let revision: String
+    let feed: MockMemoryFeed
     /// 第一场模拟面试：第一次打开时压暗整页只亮这一块
     let first: Bool
-    @State private var points: [JSONValue]?
-    @State private var pending: JSONValue?
-    @State private var levels: [JSONValue] = []
     private var coach: CoachSlot { CoachSlot(id: "report-first", user: session.coachUser) }
 
     var body: some View {
-        let rows = MockReviewModel.memory(points: points ?? [], levels: levels)
+        let rows = MockReviewModel.memory(points: feed.points ?? [], levels: feed.levels)
         Group {
-            if let pending { waiting(pending) }
-            else if points == nil && levels.isEmpty { EmptyView() }
+            if let pending = feed.pending { waiting(pending) }
             else if rows.isEmpty {
                 MockSideCard(title: "长期记忆更新", sub: "本场未更新", art: { HomeDoodleView(id: "g:0", size: 48).opacity(0.35) }) {
                     MockCardPlaceholder(rows: [180, 120], reason: "本场没有新的变化写入长期记忆，复盘内容不受影响。")
@@ -507,7 +540,6 @@ private struct MockMemoryCard: View {
                              actions: [CoachAction(label: "回首页看看") { router?.jump(.section(.home)) }, CoachAction(label: "先看完报告")]) { coach.dismiss() }
             }
         }
-        .task(id: "\(mockID):\(revision)") { await load() }
     }
 
     private func waiting(_ card: JSONValue) -> some View {
@@ -535,42 +567,16 @@ private struct MockMemoryCard: View {
             MockCardNote(text: wait + "完成后自动显示，无需刷新页面。")
         }
     }
-
-    private func load() async {
-        let api = session.api, id = mockID
-        guard !id.isEmpty else { return }
-        var tries = 0
-        while !Task.isCancelled {
-            // 两类分开读，互不依赖，一起发；没答好的知识点在单题里，不在这里告知
-            async let progress = try? api.careerRequest(path: "/api/memory/feedback", method: "GET", query: ["mock_interview_id": id, "kinds": "progress"], body: nil)
-            async let insight = try? api.careerRequest(path: "/api/memory/feedback", method: "GET", query: ["mock_interview_id": id, "kinds": "insight"], body: nil)
-            var found: [JSONValue]?, wait: JSONValue?
-            for value in [await progress, await insight] {
-                guard let value, value["enabled"]?.bool == true, let card = value["card"], card != .null else { continue }
-                if card.text("status") == "pending" { wait = card } else { found = (found ?? []) + (card["points"]?.items ?? []) }
-            }
-            if Task.isCancelled { return }
-            if wait == nil {
-                let comparison = try? await api.careerRequest(path: "/api/memory/review-comparison", method: "GET", query: ["mock_interview_id": id], body: nil)
-                if Task.isCancelled { return }
-                levels = MockReviewModel.levels(comparison); points = found; pending = nil
-                return
-            }
-            pending = wait; tries += 1
-            if tries >= 8 { return }
-            let left = CareerApplication.date(wait?.text("expected_at") ?? "")?.timeIntervalSinceNow ?? 15
-            try? await Task.sleep(for: .seconds(min(120, max(15, left))))
-        }
-    }
 }
 
 private struct MockPlanCard: View {
     let plan: [MockReviewModel.Plan]
     let single: Bool
     let again: (count: Int, action: () -> Void)?
-    let toggle: (Int, Bool) -> Void
+    /// 给空的只列出来，不能打勾（真实面试）
+    let toggle: ((Int, Bool) -> Void)?
     var body: some View {
-        MockSideCard(title: "改进计划", sub: plan.isEmpty ? "暂无改进项" : "已完成 \(plan.filter(\.done).count) / \(plan.count)", art: { HomeDoodleView(id: "g:4", size: 48).opacity(plan.isEmpty ? 0.35 : 1) }) {
+        MockSideCard(title: "改进计划", sub: plan.isEmpty ? "暂无改进项" : toggle == nil ? "共 \(plan.count) 项" : "已完成 \(plan.filter(\.done).count) / \(plan.count)", art: { HomeDoodleView(id: "g:4", size: 48).opacity(plan.isEmpty ? 0.35 : 1) }) {
             if plan.isEmpty { MockCardPlaceholder(rows: [150, 120, 170], boxes: true, reason: "本场有效回答较少，未能生成改进计划。") }
             else { VStack(spacing: 0) { ForEach(plan) { row($0) } }.padding(.top, -4) }
             if let again {
@@ -587,7 +593,7 @@ private struct MockPlanCard: View {
 
     private func row(_ item: MockReviewModel.Plan) -> some View {
         HStack(spacing: 8) {
-            Button { toggle(item.id, !item.done) } label: {
+            if let toggle { Button { toggle(item.id, !item.done) } label: {
                 HStack(spacing: 10) {
                     ZStack {
                         if item.done { RoundedRectangle(cornerRadius: 4).fill(V3.fnt2); Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white) }
@@ -596,7 +602,13 @@ private struct MockPlanCard: View {
                     Text(verbatim: item.title).font(V3.sans(14)).foregroundStyle(item.done ? V3.quiet : V3.txt).lineLimit(1)
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).help(item.title).accessibilityLabel(item.title).accessibilityValue(item.done ? "已完成" : "未完成")
+            }.buttonStyle(.plain).help(item.title).accessibilityLabel(item.title).accessibilityValue(item.done ? "已完成" : "未完成") } else {
+                HStack(spacing: 10) {
+                    Text(verbatim: String(format: "%02d", item.id + 1)).font(V3.number(12, weight: .medium)).foregroundStyle(V3.fnt).frame(width: 18, alignment: .leading).accessibilityHidden(true)
+                    Text(verbatim: item.title).font(V3.sans(14)).foregroundStyle(V3.txt).lineLimit(1)
+                    Spacer(minLength: 0)
+                }.help(item.title)
+            }
             if let ref = item.ref { Text(verbatim: ref).font(V3.sans(12)).foregroundStyle(V3.fnt).fixedSize() }
         }.frame(height: 36)
     }
@@ -625,95 +637,96 @@ private struct MockVoiceCard: View {
     }
 }
 
-private struct MockResumeCheckCard: View {
-    let check: JSONValue?
-    let single: Bool
-    var body: some View {
-        let status = check?.text("status"), items = status == "completed" ? check?["items"]?.items ?? [] : []
-        MockSideCard(title: "简历一致性核对", sub: items.isEmpty ? (status == "not_requested" ? "未关联" : "本场未涉及") : "对照项目资料 · \(items.count) 处表述",
-                     art: { HomeDoodleView(id: "g:5", size: 48).opacity(items.isEmpty ? 0.35 : 1) }) {
-            if items.isEmpty {
-                MockCardPlaceholder(rows: [150, 180], boxes: true, reason: status == "not_requested" ? "本场未关联简历或项目资料，暂无法核对经历表述。"
-                                    : status == "failed" ? "这次核对没有完成，复盘内容不受影响。" : single ? "本题没有讲到简历里的经历，无需核对。" : "本场没有讲到需要核对的经历表述。")
-            } else {
-                VStack(alignment: .leading, spacing: 18) { ForEach(Array(items.enumerated()), id: \.offset) { _, item in row(item) } }
-            }
-        }
-    }
+// MARK: 整场评估
 
-    private func row(_ item: JSONValue) -> some View {
-        let name = MockReviewModel.checkName(item.text("verdict"))
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
-                MockChip(text: name.text, tone: name.bad ? .bad : .mute).frame(height: 22)
-                Text(verbatim: "“\(item.text("claim"))”").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true)
-            }
-            if let note = item.text("note").nonEmptyValue ?? item.text("quote").nonEmptyValue {
-                Text(verbatim: note).font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-// MARK: 能力评估
-
-private struct MockAbilityTable: View {
-    let detail: JSONValue
-    let items: [MockReviewItem]
-    let few: Bool
+/// 左能力、右简历核对，和上面的单题详情、右栏对齐成同样两栏。
+/// 没有整场结论的练习不评能力，只在核对出内容时才有这一块。
+private struct MockOverview: View {
+    let facts: MockReviewFacts
+    let split: (side: CGFloat, gap: CGFloat)
     let narrow: Bool
+    let linkResume: (() -> Void)?
 
     var body: some View {
-        let (rows, missing) = MockReviewModel.abilities(detail, items)
-        if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                rule.padding(.bottom, 32)
-                HStack(spacing: 8) {
-                    Image(systemName: "speedometer").font(.system(size: 13)).accessibilityHidden(true)
-                    Text("能力评估").font(V3.sans(16, weight: .medium))
-                    Spacer(minLength: 12)
-                    Text(verbatim: few ? "\(rows.count) 项有依据 · 题少时只列有依据的能力项" : "\(rows.count) 项 · 由各题评分点汇总，不单独计分").font(V3.sans(12)).foregroundStyle(V3.fnt).lineLimit(1)
-                }.foregroundStyle(V3.txt).frame(height: 24).padding(.bottom, 14)
-                rule
-                line(Text("能力维度"), Text("表现"), Text("依据"), Text("相关题目")).font(V3.sans(12)).foregroundStyle(V3.fnt).frame(height: 40)
-                ForEach(rows) { row in
-                    rule
-                    line(Text(verbatim: row.label).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt), meter(row.level),
-                         Text(verbatim: row.comment).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true), refs(row))
-                        .padding(.vertical, 6).frame(minHeight: 55).accessibilityElement(children: .combine)
+        let whole = facts.layout == .full || facts.layout == .few, rows = whole ? facts.abilities : []
+        let checked = whole || facts.check.status == "failed" || facts.check.status == "completed" && !facts.check.items.isEmpty
+        if !rows.isEmpty || checked {
+            let place = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: split.gap)) : AnyLayout(HStackLayout(alignment: .top, spacing: split.gap))
+            VStack(alignment: .leading, spacing: 40) {
+                Rectangle().fill(V3.line).frame(height: 1)
+                place {
+                    if !rows.isEmpty { abilities(rows).frame(maxWidth: .infinity, alignment: .leading) }
+                    if checked { check.frame(width: narrow || rows.isEmpty ? nil : split.side, alignment: .leading).frame(maxWidth: narrow || rows.isEmpty ? .infinity : nil, alignment: .leading) }
                 }
-                if !missing.isEmpty {
-                    rule
-                    MockFlow { Text("本场未涉及").font(V3.sans(12)).foregroundStyle(V3.fnt).frame(height: 20).padding(.trailing, 4); ForEach(missing, id: \.self) { tag($0, dashed: true) } }.padding(.top, 14)
+            }.padding(.top, 48)
+        }
+    }
+
+    private func heading(_ symbol: String, _ title: String, _ note: String?) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.system(size: 13)).accessibilityHidden(true)
+            Text(verbatim: title).font(V3.sans(16, weight: .medium)).fixedSize()
+            if let note { Text(verbatim: note).font(V3.sans(13)).foregroundStyle(V3.fnt).lineLimit(1).padding(.leading, 4) }
+        }.foregroundStyle(V3.txt).frame(height: 24).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
+    }
+
+    private func abilities(_ rows: [MockReviewModel.Ability]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("speedometer", "能力评估", facts.layout == .few ? "\(rows.count) 项有依据 · 题少时只列有依据的能力项" : "\(rows.count) 项 · 由各题评分点汇总，不单独计分")
+            ForEach(rows) { row in
+                let name = Text(verbatim: row.label).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true)
+                let level = HStack(spacing: 8) { MockDot(tone: row.level.tone); Text(verbatim: row.level.name).font(V3.sans(14)).foregroundStyle(V3.txt) }.fixedSize().frame(height: 22)
+                let comment = Text(verbatim: row.comment).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if narrow {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(alignment: .top, spacing: 0) { name.frame(width: 116, alignment: .leading); level; Spacer(minLength: 12); refs(row.refs) }
+                            comment
+                        }
+                    } else {
+                        HStack(alignment: .top, spacing: 0) {
+                            name.frame(width: 116, alignment: .leading); level.frame(width: 84, alignment: .leading)
+                            comment.padding(.trailing, 16).frame(maxWidth: .infinity, alignment: .leading)
+                            refs(row.refs).frame(width: 156, alignment: .trailing)
+                        }
+                    }
+                }.padding(.vertical, 10).accessibilityElement(children: .combine)
+            }
+            if !facts.missing.isEmpty {
+                Text(verbatim: "本场未涉及：" + facts.missing.joined(separator: "、")).font(V3.sans(13)).foregroundStyle(V3.fnt).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true).padding(.top, 14)
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("能力评估")
+    }
+
+    /// 「第 N 题」一行放不下时最后一个折下去
+    private func refs(_ list: [String]) -> some View {
+        let line = { (list: ArraySlice<String>) in HStack(spacing: 10) { ForEach(list, id: \.self) { Text(verbatim: $0).fixedSize() } }.frame(height: 22) }
+        return ViewThatFits(in: .horizontal) {
+            line(list[...])
+            VStack(alignment: .trailing, spacing: 0) { line(list.prefix(2)); line(list.dropFirst(2)) }
+        }.font(V3.sans(13)).foregroundStyle(V3.fnt)
+    }
+
+    private var check: some View {
+        let items = facts.check.status == "completed" ? facts.check.items : [], unlinked = facts.check.status == "not_requested"
+        return VStack(alignment: .leading, spacing: 0) {
+            heading("checkmark.circle", "简历一致性核对", items.isEmpty ? nil : "\(items.count) 处表述")
+            if items.isEmpty {
+                Text(verbatim: unlinked ? linkResume == nil ? "本场未关联简历或项目资料，暂无法核对经历表述。" : "本场未关联简历或项目资料，关联后可核对面试中的表述是否与资料一致。"
+                     : facts.check.status == "failed" ? "这次核对没有完成，复盘内容不受影响。" : "本场没有讲到需要核对的经历表述。")
+                    .font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                if unlinked, let linkResume { Button("关联简历 ›", action: linkResume).buttonStyle(MockLinkStyle(size: 13, color: V3.link)).padding(.top, 8) }
+            } else {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .top, spacing: 12) {
+                            Text(verbatim: item.claim).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                            if item.verdict != "consistent" { let name = MockReviewModel.checkName(item.verdict); MockChip(text: name.text, tone: name.bad ? .bad : .mute).frame(height: 22) }
+                        }
+                        if let note = item.note { Text(verbatim: note).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true) }
+                    }.padding(.vertical, 10)
                 }
-            }.padding(.top, 32)
-        }
-    }
-
-    private var rule: some View { Rectangle().fill(V3.line).frame(height: 1) }
-
-    private func line(_ name: some View, _ level: some View, _ why: some View, _ refs: some View) -> some View {
-        HStack(spacing: 0) {
-            name.frame(width: 156, alignment: .leading)
-            level.frame(width: narrow ? 130 : 174, alignment: .leading)
-            if narrow { Spacer(minLength: 0) } else { why.padding(.trailing, 12).frame(maxWidth: .infinity, alignment: .leading) }
-            refs.fixedSize()
-        }
-    }
-
-    private func meter(_ level: MockReviewModel.Ability.Level) -> some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 3) { ForEach(0..<3, id: \.self) { RoundedRectangle(cornerRadius: 2).fill($0 < level.bars ? (level == .weak ? MockReviewTone.warn : .good).color : V3.line).frame(width: 16, height: 6) } }
-            Text(verbatim: level.name).font(V3.sans(13)).foregroundStyle(V3.sub)
-        }
-    }
-
-    private func refs(_ row: MockReviewModel.Ability) -> some View {
-        HStack(spacing: 6) { ForEach(row.refs, id: \.self) { if row.all { Text(verbatim: $0).font(V3.sans(12)).foregroundStyle(V3.fnt) } else { tag($0, dashed: false) } } }
-    }
-
-    private func tag(_ text: String, dashed: Bool) -> some View {
-        Text(verbatim: text).font(V3.sans(12)).foregroundStyle(dashed ? V3.quiet : V3.sub).fixedSize().padding(.horizontal, 6).frame(height: 20)
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(V3.cl, style: StrokeStyle(lineWidth: 1, dash: dashed ? [3, 2] : [])))
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("简历一致性核对")
     }
 }

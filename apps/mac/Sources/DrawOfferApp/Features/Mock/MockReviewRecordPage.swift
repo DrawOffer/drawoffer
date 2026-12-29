@@ -57,7 +57,11 @@ final class MockSessionPlayer {
 /// 完整问答记录（Figma 09 · 09；Web `review/MockRecord.tsx`）：原话按题排下来，左边窄栏写“问 / 追问 / 答”；
 /// 复盘里引到的原话用荧光笔标出、编号，右边同一高度写批注，鼠标停在任一边两边一起加深。语音场次底部有一条全场播放条。
 struct MockReviewRecordPage: View {
-    let detail: JSONValue
+    enum Mode { case voice, text }
+    let meta: String
+    /// 作答方式；真实面试没有，不写「文字作答」
+    let mode: Mode?
+    var deleted = false
     let items: [MockReviewItem]
     let initial: String?
     let back: () -> Void
@@ -72,8 +76,7 @@ struct MockReviewRecordPage: View {
     @State private var at: String?
     @State private var hot: Int?
 
-    private var deleted: Bool { detail["recordings_deleted"]?.bool == true }
-    private var voice: Bool { detail.text("answer_mode") == "voice" }
+    private var voice: Bool { mode == .voice }
     private var segments: [MockReviewRecord.Segment] { voice && !deleted ? MockReviewRecord.segments(blocks) : [] }
 
     var body: some View {
@@ -121,7 +124,7 @@ struct MockReviewRecordPage: View {
         let notes = blocks.reduce(0) { $0 + $1.turns.reduce(0) { $0 + $1.notes.count } }, follows = items.reduce(0) { $0 + $1.follows }
         let annotated = items.contains(where: \.annotated)
         return VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: MockReviewModel.recordMeta(detail)).frame(height: 18)
+            Text(verbatim: meta).frame(height: 18)
             Text("完整问答记录").font(V3.serif(28)).foregroundStyle(V3.txt).lineHeight(28, 36, .serif).accessibilityAddTraits(.isHeader)
             HStack(spacing: 14) {
                 Text(verbatim: ["\(items.count) 题", follows > 0 ? "追问 \(follows) 次" : nil, annotated ? "批注 \(notes) 条" : nil].compactMap { $0 }.joined(separator: " · "))
@@ -202,7 +205,7 @@ struct MockReviewRecordPage: View {
             tag("答")
             Group {
                 if let time = turn.turn.time { Text(verbatim: time) }
-                if turn.turn.answer != nil { if !voice { Text("文字作答") } else if deleted { Text("录音已删除") } }
+                if turn.turn.answer != nil { if mode == .text { Text("文字作答") } else if voice, deleted { Text("录音已删除") } }
             }.font(V3.sans(11)).foregroundStyle(V3.quiet).lineLimit(1).fixedSize().frame(height: 16)
             if let index = segments.firstIndex(where: { $0.turnID == turn.id }) {
                 Button { start(index) } label: {
@@ -262,7 +265,7 @@ struct MockReviewRecordPage: View {
     }
 }
 
-private struct MockJumpRow: View {
+struct MockJumpRow: View {
     let text: String
     let on: Bool
     let action: () -> Void

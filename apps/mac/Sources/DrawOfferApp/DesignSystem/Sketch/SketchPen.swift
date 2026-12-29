@@ -37,6 +37,9 @@ struct SketchMark: Sendable {
     var path: Path
     var tone: SketchTone
     var opacity: Double = 1
+    /// 描虚线而不是填色：还没有内容的框和圆（Web `.ink-outline`）
+    var dashed = false
+    static func outline(_ path: Path) -> SketchMark { SketchMark(path: path, tone: .stone, dashed: true) }
 }
 
 /// 颜色加透明度。
@@ -117,7 +120,11 @@ enum Sketch {
 
     /// 用蜡笔把一块多边形逐笔涂满，合成一条路径。angle 笔触角度，gap 笔距，width 笔宽，inset 离边多远收笔。
     static func crayon(_ shape: SketchPoints, angle: Double, gap: Double, width: Double, inset: Double, seed: Int) -> Path {
-        let random = SketchRandom(seed)
+        crayon(shape, angle: angle, gap: gap, width: width, inset: inset, random: SketchRandom(seed))
+    }
+
+    /// 几层蜡笔叠着涂时共用一个随机序列。
+    static func crayon(_ shape: SketchPoints, angle: Double, gap: Double, width: Double, inset: Double, random: SketchRandom) -> Path {
         let radians = angle * .pi / 180, c = cos(radians), s = sin(radians)
         let turned = shape.map { pt($0.x * c + $0.y * s, $0.y * c - $0.x * s) }
         guard let top = turned.map(\.y).min(), let bottom = turned.map(\.y).max() else { return Path() }
@@ -150,7 +157,7 @@ enum Sketch {
 
     /// 整组转动或平移。
     static func moved(_ marks: [SketchMark], _ transform: CGAffineTransform) -> [SketchMark] {
-        marks.map { SketchMark(path: $0.path.applying(transform), tone: $0.tone, opacity: $0.opacity) }
+        marks.map { SketchMark(path: $0.path.applying(transform), tone: $0.tone, opacity: $0.opacity, dashed: $0.dashed) }
     }
 
     static func filled(_ points: SketchPoints, _ fill: SketchFill?, seed: Int, angle: Double = -52, gap: Double = 3.6, width: Double = 3.2, inset: Double = 0.1) -> [SketchMark] {

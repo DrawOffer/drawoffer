@@ -74,13 +74,17 @@ struct TemplateSwitchSheet: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.fixed(134), spacing: 16), GridItem(.fixed(134), spacing: 16)], alignment: .leading, spacing: 16) {
-                            ForEach(visible) { template in
-                                card(template).id(template.id)
-                                    .onAppear { if template.id == visible.last?.id, shown < filtered.count { shown += 20 } }
+                            // 份数写成网格的页脚：放在网格外面时位置按懒加载的估算高度算，会压在卡片上
+                            Section {
+                                ForEach(visible) { template in
+                                    card(template).id(template.id)
+                                        .onAppear { if template.id == visible.last?.id, shown < filtered.count { shown += 20 } }
+                                }
+                            } footer: {
+                                Text(visible.count < filtered.count ? "已显示 \(visible.count) / \(filtered.count) 套 · 滚到底自动加载下 20 套" : "共 \(filtered.count) 套")
+                                    .font(V3.sans(12)).foregroundStyle(Color(hex: 0x8F8F8A)).frame(maxWidth: .infinity)
                             }
-                        }.padding(.leading, 23).padding(.top, 16).padding(.bottom, 16)
-                        Text(visible.count < filtered.count ? "已显示 \(visible.count) / \(filtered.count) 套 · 滚到底自动加载下 20 套" : "共 \(filtered.count) 套")
-                            .font(V3.sans(12)).foregroundStyle(Color(hex: 0x8F8F8A)).frame(maxWidth: .infinity).padding(.bottom, 24)
+                        }.padding(.leading, 23).padding(.top, 16).padding(.bottom, 24)
                     }.scrollIndicators(.never)
                     // 打开时把当前模板滚到可视区中间
                     .onAppear {

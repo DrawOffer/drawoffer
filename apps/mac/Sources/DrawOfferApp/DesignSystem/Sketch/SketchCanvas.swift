@@ -204,7 +204,10 @@ struct SketchInk: View, Equatable {
         Canvas { context, _ in
             context.scaleBy(x: k, y: k)
             context.translateBy(x: -art.box.minX, y: -art.box.minY)
-            for mark in art.marks { context.fill(mark.path, with: .color(mark.tone.color.opacity(mark.opacity))) }
+            for mark in art.marks {
+                let color = GraphicsContext.Shading.color(mark.tone.color.opacity(mark.opacity))
+                if mark.dashed { context.stroke(mark.path, with: color, style: StrokeStyle(lineWidth: 1.3, lineCap: .round, dash: [3, 3.2])) } else { context.fill(mark.path, with: color) }
+            }
         }
     }
 }

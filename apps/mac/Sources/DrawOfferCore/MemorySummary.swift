@@ -54,8 +54,6 @@ public struct MemorySummary: Equatable, Sendable {
         }
     }
 
-    /// 台历上最多列几处（Web `journey.tsx` 的 `TOPIC_LIMIT`）。
-    public static let topicLimit = 3
     /// 读摘要时要多少条 todo（Web `getMemorySummary(applicationId, 20)`），也是一次登记已告知的上限。
     public static let topicFetchLimit = 20
 
@@ -65,18 +63,14 @@ public struct MemorySummary: Equatable, Sendable {
         public let issues: [String]
     }
 
-    /// 台历上的考点（Web `useMemoryTopics`）：长期记忆里没答稳的知识点（`knowledge_gap` 且指向 topic、带名字），
-    /// 按名字去重保留第一条，最多 `topicLimit` 处；关闭记忆时为空。
+    /// 长期记忆里没答稳的考点（Web `loadWeakTopics`）：`knowledge_gap` 且指向 topic、带名字，按名字去重保留第一条；关闭记忆时为空。
     public var topics: [Topic] {
         guard enabled else { return [] }
         var seen = Set<String>()
-        var result: [Topic] = []
-        for item in todo where item.kind == "knowledge_gap" {
-            guard let target = item.target, target.kind == "topic", !target.label.isEmpty, seen.insert(target.label).inserted else { continue }
-            result.append(Topic(ref: target.ref, label: target.label, issues: item.issues))
-            if result.count == Self.topicLimit { break }
+        return todo.compactMap { item in
+            guard item.kind == "knowledge_gap", let target = item.target, target.kind == "topic", !target.label.isEmpty, seen.insert(target.label).inserted else { return nil }
+            return Topic(ref: target.ref, label: target.label, issues: item.issues)
         }
-        return result
     }
 
     /// 列出这几处时登记为已告知的问题（Web `discloseMemory("prep", …)`：各处的 issues 拼起来，最多 20 条）。

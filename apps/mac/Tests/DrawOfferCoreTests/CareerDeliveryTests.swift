@@ -52,13 +52,3 @@ import Testing
     #expect(CareerTimeSpan.label(75) == "1.25 小时")
     #expect(CareerTimeSpan.label(120) == "2 小时")
 }
-
-@Test func dropOnRecordStepKeepsOnlyRecordings() {
-    let names = ["一面.m4a", "简历.PDF", "录屏.MOV"]
-    let record = CareerDropRule.accept(names, figure: .recordEmpty)
-    #expect(record.kept == [0, 2] && record.notice == CareerDropRule.recordingOnlyNotice)
-    #expect(CareerDropRule.accept(["a.mp3"], figure: .recordFailed).notice == nil)
-    let other = CareerDropRule.accept(names, figure: .questions)
-    #expect(other.kept == [0, 1, 2] && other.notice == nil)
-    #expect(!CareerDropRule.isMedia("noext"))
-}

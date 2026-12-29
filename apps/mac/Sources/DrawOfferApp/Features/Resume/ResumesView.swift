@@ -13,6 +13,8 @@ struct ResumesView: View {
     @Binding var editResumeID: String?
     /// 首页“选择文件”：每次变化打开一次导入。
     var importRequest: UUID? = nil
+    /// 投递详情「新建简历」：进来就开始新建。
+    var createRequest: Binding<Bool> = .constant(false)
 
     @State private var resumes: [ResumeSummary] = []
     @State private var defaultID: String?
@@ -73,6 +75,7 @@ struct ResumesView: View {
         .task(id: "\(account)|\(reload)") { await load() }
         .task(id: importPoll) { if importPoll != nil { await pollImports() } }
         .task(id: importRequest) { if importRequest != nil, !account.isEmpty { importSheet = true } }
+        .onChange(of: createRequest.wrappedValue, initial: true) { _, wanted in if wanted { createRequest.wrappedValue = false; checkCapacityThenBrowse() } }
         .centeredSheet(isPresented: $importSheet) {
             ResumeImportSheet(close: { importSheet = false }, accepted: { title in
                 importSheet = false

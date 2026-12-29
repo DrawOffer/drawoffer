@@ -223,7 +223,7 @@ struct WorkspaceView: View {
                                talk: { router.jump(.talk($0)) },
                                // 知识图谱「聊一聊」侧栏：↗ 在对话页接着聊同一条；新建对话后刷新侧栏「最近对话」
                                openChat: { router.jump(.chat($0)) },
-                               chatsChanged: reloadChats)
+                               chatsChanged: reloadChats, openGraph: $router.openGraph)
             } else { Color.white }
         case .datasets: DatasetLibraryView(openDataset: $router.openDataset)
         case .mock:
@@ -236,7 +236,7 @@ struct WorkspaceView: View {
         case .templates:
             TemplatesView(onCreated: { id in router.editResumeID = id.isEmpty ? nil : id; router.select(.resumes) })
         case .resumes:
-            ResumesView(focusResumeID: $router.focusResumeID, editResumeID: $router.editResumeID, importRequest: importRequest)
+            ResumesView(focusResumeID: $router.focusResumeID, editResumeID: $router.editResumeID, importRequest: importRequest, createRequest: $router.createResume)
         case .assistant:
             if user != nil, let chat = router.chat {
                 AssistantChatView(sessionID: chat.sessionID, initialMessage: nil,
@@ -250,7 +250,7 @@ struct WorkspaceView: View {
                     .id(chat.token)
             } else { Color.white }
         case .notes:
-            if user != nil { InterviewNotesView(incoming: $router.openNote) }
+            if user != nil { InterviewNotesView(incoming: $router.openNote, direction: $router.openNotesDirection) }
         case .opportunities:
             if user != nil { JobPoolView(incomingJob: $router.openPoolJob, openApplication: { router.jump(.application($0)) }, openCareerProfile: { router.jump(.careerProfile) }) }
         case .account:

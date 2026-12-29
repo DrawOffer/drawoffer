@@ -35,12 +35,12 @@ private let fixture = #"""
     #expect(!off.enabled && off.todo.isEmpty && off.readiness.isEmpty)
 }
 
-/// 台历考点与 Web `useMemoryTopics` 一致：只要指向 topic、带名字的知识缺口，按名字去重，最多 3 处；登记已告知的是这几处的 issues。
+/// 台历考点与 Web `useMemoryTopics` 一致：只要指向 topic、带名字的知识缺口，按名字去重；页面只显示前 3 处，登记已告知的是显示出来的那几处的 issues。
 @Test func memoryTopicsFilterAndDeduplicateLikeWeb() throws {
     let summary = MemorySummary(json: try json(fixture))
-    #expect(summary.topics.map(\.ref) == ["redis.aof", "tcp", "jvm"])
-    #expect(summary.topics.map(\.label) == ["Redis：AOF 重写", "TCP 握手", "JVM（垃圾回收）"])
-    #expect(MemorySummary.disclosed(summary.topics) == ["i1", "i2", "i8"])
+    #expect(summary.topics.map(\.ref) == ["redis.aof", "tcp", "jvm", "sql"])
+    #expect(summary.topics.map(\.label) == ["Redis：AOF 重写", "TCP 握手", "JVM（垃圾回收）", "SQL 索引"])
+    #expect(MemorySummary.disclosed(Array(summary.topics.prefix(3))) == ["i1", "i2", "i8"])
     let many = (0..<25).map { MemorySummary.Topic(ref: "r\($0)", label: "l\($0)", issues: ["a\($0)"]) }
     #expect(MemorySummary.disclosed(many).count == 20)
     var off = try json(fixture)

@@ -19,6 +19,8 @@ struct HomeMemoryView: View {
     var openChat: ((String) -> Void)? = nil
     /// 侧栏里新建或更新了对话：让侧栏“最近对话”重新读取
     var chatsChanged: (() -> Void)? = nil
+    /// 从别处来看知识图谱：打开后清掉
+    var openGraph: Binding<Bool> = .constant(false)
 
     @State private var graph: HomeGraph?
     @State private var mocks: HomeMockProgress?
@@ -54,7 +56,9 @@ struct HomeMemoryView: View {
         }
         .background(.white)
         .task { await HomeArt.warm(); drawn = true }
-        .task(id: account) { opened = nil; await load() }
+        .task(id: account) { await load() }
+        .onChange(of: account) { opened = nil }
+        .onChange(of: openGraph.wrappedValue, initial: true) { _, wanted in if wanted { opened = GraphTarget(key: nil); openGraph.wrappedValue = false } }
     }
 
     /// 日常首页一直留在底下：从图谱回来时不重放进场。
