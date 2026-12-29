@@ -3,7 +3,7 @@ import DrawOfferCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A3.2 重命名简历（统一弹窗 462 宽，Web `RenameResumeDialog`）与复制为新简历（同一弹窗换文案）。
+/// A3.2 重命名简历（统一弹窗 520 宽，Web `RenameResumeDialog`）与复制为新简历（同一弹窗换文案）。
 /// 重命名只改列表标题，不写入正文；复制携带固定的 `client_request_id`，结果不确定时重试不会多复制一份。
 struct ResumeTitleSheet: View {
     enum Mode { case rename, copy }
@@ -102,12 +102,15 @@ struct ResumeShareSheet: View {
     var body: some View {
         V3StandardDialog(title: "分享简历", subtitle: "为「\(resume.title)」生成只读链接，对方不用登录就能查看。", width: 520, close: close) {
             if !loaded && !loadFailed {
-                V3Loading("正在读取分享状态…").frame(maxWidth: .infinity, minHeight: 150)
+                // 稿 466:5507：链接行和状态行画占位，设置项读到后再出现
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) { V3Skeleton(height: 36, radius: 8); V3Skeleton(width: 132, height: 36, radius: 18) }
+                    HStack(spacing: 8) { V3Skeleton(width: 7, height: 7, radius: 3.5); V3Skeleton(width: 96, height: 9) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+                .accessibilityElement(children: .ignore).accessibilityLabel("正在读取分享状态…")
             } else if loadFailed {
-                VStack(spacing: 12) {
-                    Text("分享状态读取失败，请稍后重试。").foregroundStyle(V3.red)
-                    Button("重试") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                }.frame(maxWidth: .infinity, minHeight: 150)
+                LineFailed(text: "分享状态读取失败，请稍后重试。", size: 12, color: V3.red) { Task { await load() } }.frame(minHeight: 150)
             } else {
                 VStack(alignment: .leading, spacing: 20) {
                     if let share { link(share) }
@@ -167,35 +170,43 @@ struct ResumeShareSheet: View {
         }
     }
 
+    /// 「谁可以查看」「有效期」左右各占一半，「下载 PDF」一行开关在右。
     private func settings(_ share: ResumeShare?) -> some View {
         let allowDownload = share?.allowDownload ?? createAllowDownload
-        return VStack(alignment: .leading, spacing: 12) {
-            row("谁可以查看") {
-                V3Segmented(options: [(true, "公开"), (false, "仅自己")], selection: Binding(get: { share?.isPublic ?? createPublic }, set: { value in
-                    if let share { if value != share.isPublic { Task { await update(["visibility": .string(value ? "public" : "private")]) } } } else { createPublic = value }
-                }), segmentWidth: 88)
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 16) {
+                column("谁可以查看") {
+                    V3Segmented(options: [(true, "公开"), (false, "仅自己")], selection: Binding(get: { share?.isPublic ?? createPublic }, set: { value in
+                        if let share { if value != share.isPublic { Task { await update(["visibility": .string(value ? "public" : "private")]) } } } else { createPublic = value }
+                    }), segmentWidth: 107)
+                }
+                column("有效期") {
+                    V3Segmented(options: ResumeShare.Expiry.allCases.map { (Optional($0), $0.rawValue) },
+                                selection: Binding(get: { share.map { $0.expiry() } ?? createExpiry }, set: { value in
+                                    guard let value else { return }
+                                    if share != nil { Task { await update(["expires_at": ResumeShare.encode(value.date())]) } } else { createExpiry = value }
+                                }), segmentWidth: 71)
+                }
+                Spacer(minLength: 0)
             }
-            row("有效期") {
-                V3Segmented(options: ResumeShare.Expiry.allCases.map { (Optional($0), $0.rawValue) },
-                            selection: Binding(get: { share.map { $0.expiry() } ?? createExpiry }, set: { value in
-                                guard let value else { return }
-                                if share != nil { Task { await update(["expires_at": ResumeShare.encode(value.date())]) } } else { createExpiry = value }
-                            }), segmentWidth: 88)
-            }
-            row("下载 PDF") {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("下载 PDF").foregroundStyle(V3.sub)
+                    Text(allowDownload ? "关闭后，分享页不显示下载入口" : "关闭后，任何访问者（包括分享者）均不可下载").font(V3.sans(12)).foregroundStyle(V3.fnt)
+                }
+                Spacer(minLength: 0)
                 Toggle("允许下载 PDF", isOn: Binding(get: { allowDownload }, set: { value in
                     if share != nil { Task { await update(["allow_download": .bool(value)]) } } else { createAllowDownload = value }
                 })).toggleStyle(.switch).controlSize(.small).tint(V3.txt).labelsHidden()
-                Text(allowDownload ? "关闭后，分享页不显示下载入口" : "关闭后，任何访问者（包括分享者）均不可下载").font(V3.sans(12)).foregroundStyle(V3.fnt)
             }
         }
     }
 
-    private func row<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
-        HStack(spacing: 12) {
-            Text(title).foregroundStyle(V3.fnt).frame(width: 84, alignment: .leading)
+    private func column<Control: View>(_ title: String, @ViewBuilder control: () -> Control) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).foregroundStyle(V3.sub)
             control()
-        }.frame(minHeight: 30)
+        }
     }
 
     private var regenerationNote: String {
@@ -266,7 +277,7 @@ struct ResumeShareSheet: View {
     }
 }
 
-/// A3.1 新建简历（统一弹窗 720 宽，Web `ResumeCreateDialog`）：「选模板」+ 岗位分段，5 列模板缩略图（160 高灰底格、选中墨黑描边与右上对勾），
+/// A3.1 新建简历（统一弹窗 640 宽，Web `ResumeCreateDialog`）：「选模板」+ 岗位分段，5 列模板缩略图（144 高灰底格、选中墨黑描边与右上对勾），
 /// 「简历名称」输入；底部左侧「共 N 套，之后可在编辑器里换」，右侧取消 +「创建并进入编辑器」。创建后进编辑器的新建引导。
 struct ResumeCreateSheet: View {
     @Environment(SessionStore.self) private var session
@@ -288,7 +299,7 @@ struct ResumeCreateSheet: View {
     private var selected: ResumeTemplate? { templates.first { $0.id == selectedID } }
 
     var body: some View {
-        V3StandardDialog(title: "新建简历", subtitle: "选一套模板、起个名字，创建后跟着引导一步步写。", width: 720, close: { if !busy { close() } }) {
+        V3StandardDialog(title: "新建简历", subtitle: "选一套模板、起个名字，创建后跟着引导一步步写。", width: 640, close: { if !busy { close() } }) {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 12) {
                     Text("选模板").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt)
@@ -313,23 +324,20 @@ struct ResumeCreateSheet: View {
         .task { await load() }
     }
 
-    /// 5 列、行高 186（格 160 + 名称），行距 14、列距 12；两行高，多了在里面滚。
+    /// 5 列、行高 170（格 144 + 名称），行距 14、列距 12；两行高，多了在里面滚。
     @ViewBuilder private var grid: some View {
-        let height: CGFloat = 386
+        let height: CGFloat = 354
         if loading {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: Self.columns), spacing: 14) {
                 ForEach(0..<10, id: \.self) { _ in
                     VStack(spacing: 8) {
-                        V3Skeleton(height: 160, radius: 8)
+                        V3Skeleton(height: 144, radius: 8)
                         V3Skeleton(width: 56, height: 8)
                     }
                 }
             }.frame(height: height, alignment: .top).accessibilityLabel("正在加载简历模板…")
         } else if loadFailed {
-            VStack(spacing: 12) {
-                Text("模板暂时无法加载，请检查网络后重试。").foregroundStyle(V3.sub)
-                Button("重新加载") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-            }.frame(maxWidth: .infinity).frame(height: 186)
+            LineFailed(text: "模板暂时无法加载，请检查网络后重试。", button: "重新加载") { Task { await load() } }.frame(height: 186)
         } else if templates.isEmpty {
             Text("当前没有可用模板，暂时无法新建简历。").foregroundStyle(V3.sub).frame(maxWidth: .infinity).frame(height: 186)
         } else {
@@ -365,14 +373,14 @@ struct ResumeCreateSheet: View {
         return Button { select(template.id) } label: {
             VStack(spacing: 8) {
                 ZStack(alignment: .topTrailing) {
-                    TemplateThumbnail(template: template, radius: 2).frame(width: 92)
+                    TemplateThumbnail(template: template, radius: 2).frame(width: 82)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if on {
                         Image(systemName: "checkmark").font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
                             .frame(width: 18, height: 18).background(V3.txt, in: Circle()).padding(6)
                     }
                 }
-                .frame(height: 160)
+                .frame(height: 144)
                 .background(V3.field, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? V3.txt : .clear, lineWidth: 1.5))
                 Text(template.name).font(V3.sans(12, weight: on ? .medium : .regular)).foregroundStyle(on ? V3.txt : V3.sub)
@@ -474,44 +482,41 @@ struct ResumeImportSheet: View {
     @State private var error: String?
     @State private var targeted = false
 
-    /// Web `ResumeImportDialog`（02.1b）：560 宽；未选文件时是 184 高的点阵拖放区，选中后是 116 高插图与 64 高文件行；
-    /// 页脚左侧提示、积分说明、取消 80 与「导入并开始解析」132。
+    /// 520 宽：没选文件时是虚线拖放区，选中后换成文件行；下面是简历名称。
     var body: some View {
-        V3Dialog(width: 560, closable: !busy, close: close) {
-            ResumeSheetHead(title: "导入简历", sub: "AI 会把文件拆成可编辑的模块，之后可以随时修改。")
-            if let file {
-                V3DotStage(height: 116) { ImportArt(single: ImportArt.tag(file.lastPathComponent)) }.padding(.top, 16)
-                fileRow(file).padding(.top, 20)
-            } else {
-                Button(action: pick) {
-                    ZStack(alignment: .top) {
-                        ImportArt(single: nil).frame(height: 104)
-                        Text("拖入简历文件，或点击选择").font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).frame(height: 16).offset(y: 120)
-                        Text("支持 Markdown、DOCX、PDF，最大 10 MB").font(V3.sans(11)).foregroundStyle(V3.fnt).frame(height: 13).offset(y: 144)
-                    }
-                    .frame(maxWidth: .infinity).frame(height: 182, alignment: .top)
-                    .background { V3DotStage(height: nil) { EmptyView() }.opacity(targeted ? 0.85 : 1) }
-                    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(targeted ? Color(hex: 0xDCDCD8) : Color(hex: 0xE9E9E5), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).disabled(busy).accessibilityLabel("选择 Markdown、DOCX 或 PDF 文件").padding(.top, 16)
-                .dropDestination(for: URL.self) { urls, _ in if let first = urls.first { choose(first) }; return !urls.isEmpty } isTargeted: { targeted = $0 }
-            }
-            ResumeSheetField(label: "简历名称", placeholder: "例如：张三｜产品经理", text: $title, error: error, disabled: busy, submit: submit)
-                .onChange(of: title) { error = nil }.padding(.top, 24)
-        } left: {
-            Text(file == nil ? "未选择文件" : "默认使用文件名（不含扩展名），可修改").font(V3.sans(11.5)).foregroundStyle(V3.fnt).lineLimit(1)
-        } foot: {
-            FeatureCostLabel(code: "resume_import")
-            Button("取消", action: close).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36, width: 79)).disabled(busy).keyboardShortcut(.cancelAction)
-            Button(busy ? "正在导入…" : "导入并开始解析", action: submit).buttonStyle(V3ButtonStyle(kind: .dark, height: 36, width: 132)).disabled(busy || file == nil)
+        V3StandardDialog(title: "导入简历", subtitle: "AI 会把文件拆成可编辑的模块，之后可以随时修改。", close: { if !busy { close() } }) {
+            if let file { fileRow(file) } else { dropZone }
+            ResumeDialogInput(label: "简历名称", placeholder: "例如：张三｜产品经理", text: $title, error: error, disabled: busy, submit: submit)
+                .onChange(of: title) { error = nil }
+        } note: {
+            if !busy { if file == nil { Text("未选择文件") } else { FeatureCostLabel(code: "resume_import") } }
+        } actions: {
+            Button("取消", action: close).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36)).disabled(busy)
+            Button(busy ? "正在导入…" : "导入并开始解析", action: submit).buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).disabled(busy || file == nil)
         }
         .onAppear { if let initialFile, file == nil { choose(initialFile) } }
     }
 
+    /// 虚线拖放区：上传箭头、一句动作、一行格式说明；拖着文件经过时底色变深。
+    private var dropZone: some View {
+        Button(action: pick) {
+            VStack(spacing: 0) {
+                Image(systemName: "square.and.arrow.up").font(.system(size: 18)).foregroundStyle(V3.txt)
+                Text("拖入简历文件，或点击选择").font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).padding(.top, 14)
+                Text("支持 Markdown、DOCX、PDF，最大 10 MB").font(V3.sans(12)).foregroundStyle(V3.fnt).padding(.top, 6)
+            }
+            .frame(maxWidth: .infinity).frame(height: 136)
+            .background(targeted ? V3.hl : V3.page, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(targeted ? V3.fnt : V3.fnt2, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(busy).accessibilityLabel("选择 Markdown、DOCX 或 PDF 文件")
+        .dropDestination(for: URL.self) { urls, _ in if let first = urls.first { choose(first) }; return !urls.isEmpty } isTargeted: { targeted = $0 }
+    }
+
     /// `.hv3-file`：圆角 12 的白卡，64 高一行（格式色块 36、名称 13/500、大小 11、「移除文件」链接），导入中下方加进度条。
     private func fileRow(_ file: URL) -> some View {
-        let tag = ImportArt.tag(file.lastPathComponent)
+        let tag = ImportFileKind.tag(file.lastPathComponent)
         return VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text(tag.label).font(V3.number(9.5, weight: .bold)).foregroundStyle(tag.color)
@@ -572,10 +577,9 @@ struct ResumeImportSheet: View {
 }
 
 
-/// Web `ImportArt`：多份文件纸（MD / DOCX / PDF）或单份带格式的纸，经虚线箭头变成分好模块的简历纸，右上一个 spark 角标。
-struct ImportArt: View {
+/// 导入文件的格式色块。
+enum ImportFileKind {
     struct Tag { let label: String; let color: Color; let soft: Color }
-    let single: Tag?
 
     static func tag(_ name: String) -> Tag {
         switch (name as NSString).pathExtension.lowercased() {
@@ -583,72 +587,6 @@ struct ImportArt: View {
         case "docx", "doc": Tag(label: "DOCX", color: V3.blue, soft: V3.blueSoft)
         default: Tag(label: "MD", color: V3.sub, soft: V3.field)
         }
-    }
-
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            if let single {
-                paper(x: 168, y: 22, w: 48, h: 62, tag: single.label, color: single.color, rotate: 6)
-            } else {
-                paper(x: 128, y: 22, w: 46, h: 60, tag: "MD", color: V3.sub, rotate: 10)
-                paper(x: 150, y: 18, w: 46, h: 60, tag: "DOCX", color: V3.blue, rotate: 2)
-                paper(x: 172, y: 22, w: 46, h: 60, tag: "PDF", color: Color(hex: 0xD9822B), rotate: -6)
-            }
-            arrow.offset(x: 232, y: 46)
-            modules(filled: single == nil ? 3 : 2).offset(x: 284, y: 14)
-            Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 22, height: 22).background(V3.txt, in: Circle()).shadow(color: .black.opacity(0.1), radius: 3, y: 2).offset(x: 346, y: 6)
-        }
-        .frame(width: 496, height: single == nil ? 104 : 116, alignment: .topLeading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .accessibilityHidden(true)
-    }
-
-    private func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color = Color(hex: 0xECECEA), r: CGFloat = 1) -> some View {
-        RoundedRectangle(cornerRadius: r).fill(color).frame(width: w, height: h).offset(x: x, y: y)
-    }
-
-    private func sheet<C: View>(_ w: CGFloat, _ h: CGFloat, @ViewBuilder _ content: () -> C) -> some View {
-        ZStack(alignment: .topLeading) { content() }
-            .frame(width: w, height: h, alignment: .topLeading)
-            .background(.white).clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(V3.cl)).shadow(color: .black.opacity(0.06), radius: 8, y: 6)
-    }
-
-    private func paper(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, tag: String, color: Color, rotate: Double) -> some View {
-        sheet(w, h) {
-            bar(7, 9, w * 0.55, 4, Color(hex: 0xDCDCD8), r: 2)
-            bar(7, 18, w * 0.7, 3, r: 2)
-            bar(7, 25, w * 0.5, 3, r: 2)
-            Text(tag).font(.system(size: 7.5, weight: .bold)).foregroundStyle(.white)
-                .frame(width: tag.count > 2 ? 30 : 24, height: 13).background(color, in: RoundedRectangle(cornerRadius: 3)).offset(x: 7, y: h - 20)
-        }.rotationEffect(.degrees(rotate)).offset(x: x, y: y)
-    }
-
-    private func modules(filled: Int) -> some View {
-        sheet(76, 88) {
-            bar(9, 9, 30, 5, V3.txt)
-            bar(9, 18, 46, 3, Color(hex: 0xDCDCD8))
-            ForEach(Array([28.0, 48, 67].enumerated()), id: \.offset) { index, top in
-                if index < filled {
-                    ZStack(alignment: .topLeading) {
-                        bar(5, 3.5, 24, 3, Color(hex: 0xDCDCD8))
-                        bar(5, 9, 38, 2.5)
-                    }.frame(width: 58, height: 15, alignment: .topLeading).background(V3.field, in: RoundedRectangle(cornerRadius: 3)).offset(x: 9, y: top)
-                } else {
-                    RoundedRectangle(cornerRadius: 3).stroke(Color(hex: 0xE9E9E5), style: StrokeStyle(lineWidth: 1, dash: [3, 2])).frame(width: 58, height: 15).offset(x: 9, y: top)
-                }
-            }
-        }
-    }
-
-    private var arrow: some View {
-        Canvas { context, _ in
-            var line = Path(); line.move(to: CGPoint(x: 2, y: 7)); line.addLine(to: CGPoint(x: 34, y: 7))
-            context.stroke(line, with: .color(Color(hex: 0xB9B9B3)), style: StrokeStyle(lineWidth: 1.4, dash: [3, 3]))
-            var head = Path(); head.move(to: CGPoint(x: 34, y: 3)); head.addLine(to: CGPoint(x: 39, y: 7)); head.addLine(to: CGPoint(x: 34, y: 11))
-            context.stroke(head, with: .color(Color(hex: 0xB9B9B3)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-        }.frame(width: 44, height: 14)
     }
 }
 
@@ -684,56 +622,7 @@ struct FeatureCostLabel: View {
     }
 }
 
-// MARK: - 03 页弹窗公共件（02.1a–02.1f）
-
-enum ResumeSheetStyle {
-    /// 稿中标签、提示与计数的浅灰字 #96968F。
-    static let hint = Color(hex: 0x96968F)
-}
-
-/// 弹窗标题：20/600（29 高）+ 12.5 号说明（距标题 2）。
-struct ResumeSheetHead: View {
-    let title: String
-    var sub: String? = nil
-    var body: some View {
-        Text(title).font(.system(size: 20, weight: .semibold)).foregroundStyle(V3.txt).frame(height: 29)
-        if let sub {
-            Text(sub).font(V3.sans(12.5)).foregroundStyle(V3.sub).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
-        }
-    }
-}
-
-/// 弹窗输入：11 号灰字标签，下面 40 高 #f4f4f2 底、圆角 8 的输入框（聚焦白底细边，出错红边与提示）。
-struct ResumeSheetField: View {
-    let label: String
-    let placeholder: String
-    @Binding var text: String
-    var error: String? = nil
-    var disabled = false
-    var maxLength = 255
-    var submit: () -> Void = {}
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(label).font(V3.sans(11)).foregroundStyle(ResumeSheetStyle.hint).frame(height: 13)
-            TextField("", text: $text)
-                .textFieldStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.txt).focused($focused)
-                .overlay(alignment: .leading) {
-                    if text.isEmpty { Text(placeholder).font(V3.sans(13)).foregroundStyle(V3.fnt2).allowsHitTesting(false) }
-                }
-                .padding(.horizontal, 14).frame(height: 40)
-                .background(focused ? Color.white : V3.field, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(error != nil ? V3.red : focused ? V3.cl : .clear))
-                .disabled(disabled).onSubmit(submit).accessibilityLabel(label)
-                .onAppear { focused = true }
-                .onChange(of: text) { if text.count > maxLength { text = String(text.prefix(maxLength)) } }
-            if let error { Text(error).font(V3.sans(12)).foregroundStyle(V3.red).fixedSize(horizontal: false, vertical: true) }
-        }
-    }
-}
-
-/// A3.4 删除简历（统一弹窗 462 宽，Web `DeleteResumeDialog`）：只说会影响什么，红色只给「删除」。
+/// A3.4 删除简历（确认弹窗 400 宽，Web `DeleteResumeDialog`）：只说会影响什么，红色只给「删除」。
 struct ResumeDeleteSheet: View {
     let resume: ResumeSummary
     let busy: Bool
@@ -741,8 +630,9 @@ struct ResumeDeleteSheet: View {
     let cancel: () -> Void
 
     var body: some View {
-        V3StandardDialog(title: "删除这份简历？", subtitle: "「\(resume.title)」删除后不能恢复。", close: cancel) {
-            Text("公开分享链接会失效，关联的求职记录不再带着这份简历。").foregroundStyle(V3.sub).fixedSize(horizontal: false, vertical: true)
+        V3StandardDialog(title: "删除这份简历？", subtitle: "「\(resume.title)」删除后不能恢复。公开分享链接会失效，关联的求职记录不再带着这份简历。",
+                         width: 400, close: cancel) {
+            EmptyView()
         } note: {
             EmptyView()
         } actions: {

@@ -139,9 +139,7 @@ private struct ObjButton: View {
     var body: some View {
         Button(action: action) {
             Text(busy ? "处理中…" : label).font(V3.sans(12.5, weight: .medium)).foregroundStyle(dark ? Color.white : V3.txt)
-                .padding(.horizontal, 16).frame(height: 29)
-                .background(dark ? V3.txt : Color.white, in: Capsule()).overlay(Capsule().stroke(dark ? Color.clear : V3.cl))
-                .contentShape(Capsule())
+                .padding(.horizontal, 16).frame(height: 29).glass(dark ? .dark : .light)
         }.buttonStyle(.plain).disabled(busy)
     }
 }

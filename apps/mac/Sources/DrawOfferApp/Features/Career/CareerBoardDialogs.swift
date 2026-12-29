@@ -16,14 +16,7 @@ struct CareerPillStyle: ButtonStyle {
             .font(V3.sans(height < 36 ? 13 : 14, weight: .medium)).lineLimit(1).fixedSize()
             .foregroundStyle(kind == .light ? V3.txt : .white)
             .padding(.horizontal, height < 36 ? 14 : 19).frame(maxWidth: fill ? .infinity : nil).frame(height: height)
-            .background {
-                switch kind {
-                case .dark: Capsule().fill(pressed ? Color(hex: 0x0E0E0D) : V3.txt)
-                case .danger: Capsule().fill(pressed ? Color(hex: 0xC33B3B) : V3.red)
-                case .light: Capsule().fill(pressed ? V3.field : .white).overlay(Capsule().strokeBorder(V3.sk2))
-                }
-            }
-            .opacity(enabled ? 1 : 0.38).contentShape(Capsule())
+            .glass(kind == .dark ? .dark : kind == .danger ? .danger : .light, pressed: pressed).opacity(enabled ? 1 : 0.38)
     }
 }
 
@@ -54,15 +47,7 @@ struct CareerCategorySheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("修改求职分类").font(V3.sans(18, weight: .semibold)).foregroundStyle(V3.txt).frame(height: 24)
-                    Text(application.company + " · " + application.title).font(V3.sans(14)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 20)
-                }
-                Spacer(minLength: 12)
-                CareerCloseButton(action: close).disabled(busy)
-            }
+        V3StandardDialog(title: "修改求职分类", subtitle: application.company + " · " + application.title, close: { if !busy { close() } }) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 0) {
                     ForEach([("internship", "实习"), ("campus", "校招"), ("full_time", "正式"), ("", "未分类")], id: \.0) { value, label in
@@ -79,13 +64,10 @@ struct CareerCategorySheet: View {
                 .accessibilityElement(children: .contain).accessibilityLabel("求职分类")
                 if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).fixedSize(horizontal: false, vertical: true) }
             }
-            HStack(spacing: 8) {
-                Spacer()
-                Button("取消", action: close).buttonStyle(CareerPillStyle()).disabled(busy)
-                Button(busy ? "保存中…" : "保存") { Task { await save() } }.buttonStyle(CareerPillStyle(kind: .dark)).keyboardShortcut(.defaultAction).disabled(busy)
-            }
+        } note: { EmptyView() } actions: {
+            Button("取消", action: close).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36)).disabled(busy)
+            Button(busy ? "保存中…" : "保存") { Task { await save() } }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).keyboardShortcut(.defaultAction).disabled(busy)
         }
-        .padding(24).frame(width: 512)
     }
 
     private func save() async {
@@ -97,7 +79,7 @@ struct CareerCategorySheet: View {
     }
 }
 
-/// 终止这条求职记录？左侧图标，右侧说明。
+/// 终止这条求职记录？
 struct CareerTerminateSheet: View {
     let application: CareerApplication
     let api: any APIClient
@@ -109,22 +91,12 @@ struct CareerTerminateSheet: View {
     @State private var requestID = UUID().uuidString.lowercased()
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 20) {
-            HStack(alignment: .top, spacing: 16) {
-                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 16, weight: .medium)).foregroundStyle(V3.txt)
-                    .frame(width: 42, height: 42).background(V3.line, in: RoundedRectangle(cornerRadius: 10))
-                VStack(alignment: .leading, spacing: 13) {
-                    Text("终止这条求职记录？").font(V3.sans(18, weight: .semibold)).foregroundStyle(V3.txt).frame(height: 30)
-                    Text("状态会变为“已主动结束”，笔试、面试和 Offer 历史仍保留。").font(V3.sans(14)).foregroundStyle(V3.fnt).lineHeight(14, 22).fixedSize(horizontal: false, vertical: true)
-                    if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).fixedSize(horizontal: false, vertical: true) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            HStack(spacing: 16) {
-                Button("取消", action: close).buttonStyle(CareerPillStyle()).keyboardShortcut(.cancelAction).disabled(busy)
-                Button(busy ? "正在终止…" : "确认终止") { Task { await confirm() } }.buttonStyle(CareerPillStyle(kind: .dark)).disabled(busy)
-            }
+        V3StandardDialog(title: "终止这条求职记录？", subtitle: "状态会变为“已主动结束”，笔试、面试和 Offer 历史仍保留。", width: 400, error: error, close: { if !busy { close() } }) {
+            EmptyView()
+        } actions: {
+            Button("取消", action: close).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36)).disabled(busy)
+            Button(busy ? "正在终止…" : "确认终止") { Task { await confirm() } }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).disabled(busy)
         }
-        .padding(24).frame(width: 420)
     }
 
     private func confirm() async {
@@ -152,18 +124,17 @@ struct CareerConfirmDialog<Art: View>: View {
     var body: some View {
         VStack(spacing: 20) {
             V3DotlessStage(content: art)
-                .overlay(alignment: .topTrailing) { CareerCloseButton(action: cancel).disabled(busy).padding(.top, -3).padding(.trailing, -6) }
             VStack(spacing: 6) {
-                Text(title).font(V3.sans(20, weight: .semibold)).foregroundStyle(V3.txt).lineHeight(20, 28).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(V3.serif(20)).foregroundStyle(V3.txt).lineHeight(20, 28).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 Text(message).font(V3.sans(14)).foregroundStyle(V3.fnt).lineHeight(14, 22).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                 if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             }
-            HStack(spacing: 12) {
-                Button("取消", action: cancel).buttonStyle(CareerPillStyle(fill: true))
+            HStack(spacing: 8) {
+                Button("取消", action: cancel).buttonStyle(CareerPillStyle(fill: true)).keyboardShortcut(.cancelAction)
                 Button(busy ? busyLabel : confirm, action: run).buttonStyle(CareerPillStyle(kind: danger ? .danger : .dark, fill: true))
             }.disabled(busy)
         }
-        .padding(24).frame(width: 420).background(.white)
+        .padding(24).frame(width: 400).background(.white)
     }
 }
 
@@ -171,7 +142,7 @@ struct CareerConfirmDialog<Art: View>: View {
 private struct V3DotlessStage<Content: View>: View {
     let content: () -> Content
     var body: some View {
-        ZStack(alignment: .topLeading) { content() }.frame(width: 372, height: 128, alignment: .topLeading)
+        ZStack(alignment: .topLeading) { content() }.frame(width: 372, height: 128, alignment: .topLeading).frame(width: 352).clipped()
             .background(V3.stage, in: RoundedRectangle(cornerRadius: 11)).accessibilityHidden(true)
     }
 }
@@ -239,80 +210,5 @@ struct CareerAddedToast: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: item)
-    }
-}
-
-/// 没有求职进程，或搜索没有结果：插图 + 标题 + 一句说明，画在页面正中，不套卡片。
-struct CareerBoardBlank: View {
-    /// 搜索词；空表示看板本身是空的
-    let query: String
-    /// 页头下面还有没有工具栏（看板真的一条都没有时不显示）
-    let toolbar: Bool
-    let installPlugin: () -> Void
-    let createFirst: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if query.isEmpty { columnsArt } else { searchArt }
-            Text(query.isEmpty ? "还没有求职进程" : "没有匹配的求职进程").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt).frame(height: 26).padding(.top, 28)
-            Text(query.isEmpty ? "装上浏览器插件，在招聘网站上一键把岗位存进来；\n也可以用右上角「导入岗位」粘贴岗位文字。" : "换个公司、职位或阶段关键词试试。")
-                .font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 21).multilineTextAlignment(.center).padding(.top, 6)
-            if query.isEmpty {
-                HStack(spacing: 8) {
-                    Text("从这里开始").font(V3.sans(12)).foregroundStyle(V3.fnt).padding(.trailing, 2)
-                    Button(action: installPlugin) { Image(systemName: "puzzlepiece.extension").font(.system(size: 11)); Text("安装浏览器插件") }.buttonStyle(CareerPillStyle(height: 32))
-                    Button("创建第一条求职进程", action: createFirst).buttonStyle(CareerPillStyle(height: 32))
-                }.padding(.top, 22)
-            }
-        }
-        // 上面有页头和工具栏，往上抬一点，让这一块在整个窗口里上下居中
-        .padding(.bottom, toolbar ? 138 : 64)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var columnsArt: some View {
-        HStack(spacing: 6) {
-            ForEach(Array([("待投递", V3.fnt), ("面试中", V3.blue), ("Offer", V3.green)].enumerated()), id: \.offset) { index, column in
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: 4) {
-                        Circle().fill(column.1).frame(width: 5, height: 5)
-                        Text(column.0).font(V3.sans(9)).foregroundStyle(V3.sub).fixedSize()
-                    }.padding(.leading, 3).frame(height: 12)
-                    ZStack(alignment: .topLeading) {
-                        if index == 0 {
-                            RoundedRectangle(cornerRadius: 4).fill(.white).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(V3.cl)).shadow(color: .black.opacity(0.08), radius: 3, y: 2)
-                            ArtBar(x: 7, y: 8, w: 28, h: 3, r: 1.5, color: V3.sk2)
-                            ArtBar(x: 7, y: 17, w: 18, h: 3, r: 1.5)
-                        } else { RoundedRectangle(cornerRadius: 4).strokeBorder(V3.line) }
-                    }.frame(height: 30)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 5).padding(.top, 8).frame(width: 58, height: 96)
-                .background(V3.page, in: RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(V3.line))
-            }
-        }.accessibilityHidden(true)
-    }
-
-    private var searchArt: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 9)).foregroundStyle(V3.fnt)
-                Text(query).font(V3.sans(10)).foregroundStyle(V3.sub).lineLimit(1)
-            }
-            .padding(.horizontal, 12).frame(width: 160, height: 26, alignment: .leading).background { Capsule().fill(.white).shadow(color: .black.opacity(0.06), radius: 3, y: 2) }
-            .overlay(Capsule().strokeBorder(V3.cl))
-            .overlay(alignment: .topTrailing) {
-                Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(.white).frame(width: 20, height: 20).background(V3.txt, in: Circle()).offset(x: 9, y: -9)
-            }
-            .padding(.bottom, 2)
-            ForEach([74, 48, 62] as [CGFloat], id: \.self) { width in
-                HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(V3.line).frame(width: 8, height: 3)
-                    RoundedRectangle(cornerRadius: 1.5).fill(V3.line).frame(width: width, height: 3)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 9).frame(width: 160, height: 14).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(V3.cl, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-            }
-        }.accessibilityHidden(true)
     }
 }

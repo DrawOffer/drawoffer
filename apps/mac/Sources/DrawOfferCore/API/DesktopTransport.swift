@@ -109,6 +109,8 @@ final class DesktopTransport: DesktopRequesting {
         if let overlap = ScheduleOverlapError(status: status, body: value) { return overlap }
         // 来源链接已经有岗位：带回原来那条，界面让用户选择更新它。
         if let duplicate = JobDuplicateError(body: value) { return duplicate }
+        // 邀请码、下单不成的原因由后端写好，带回来直接显示。
+        if let refused = ServerReasonError(body: value) { return refused }
         return APIError.server(status: status, code: value?["error"]?.stringValue ?? "HTTP_\(status)")
     }
 

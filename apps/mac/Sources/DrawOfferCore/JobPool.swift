@@ -357,12 +357,6 @@ public struct PoolPlaza: Hashable, Sendable {
     /// 筛选按钮上的字：「筛选」/「筛选 · 3」。
     public var filterLabel: String { panel.count > 0 ? "筛选 · \(panel.count)" : "筛选" }
 
-    /// 空结果插图里搜索框的字。
-    public var emptySummary: String {
-        let type = JobPool.types.first { $0.value == self.type }?.label ?? ""
-        return ([q.trimmingCharacters(in: .whitespaces)] + panel.cities + panel.categories + [type]).filter { !$0.isEmpty }.joined(separator: " · ").nonEmptyValue ?? "筛选"
-    }
-
     /// 清除筛选：类型、关键词、智能推荐和弹层条件都回到默认，看法与公司不变。
     public func cleared() -> PoolPlaza { var next = PoolPlaza(); next.mode = mode; next.companyID = companyID; return next }
 

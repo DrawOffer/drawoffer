@@ -282,6 +282,9 @@ struct AssistantActionCards: View {
     var send: ((String) -> Void)? = nil
 
     static let actionTypes: Set<String> = ["confirm", "receipt", "handoff", "objects", "jobs", "profile_gate"]
+    /// 回复里带的方案卡没有 `type`，每项带 `plan`；客户端给一张入口卡，到会员中心里看和买。
+    static func isPlans(_ card: JSONValue) -> Bool { card.text("type").isEmpty && (card["items"]?.items ?? []).contains { $0["plan"] != nil && $0["plan"] != .null } }
+    static func shows(_ card: JSONValue) -> Bool { actionTypes.contains(card.text("type")) || isPlans(card) }
     static let startJobSearch = "按我的求职画像找匹配的岗位"
     @State private var started = false
 
@@ -300,6 +303,9 @@ struct AssistantActionCards: View {
                         switch card.text("type") {
                         case "receipt": receipt(card)
                         case "handoff": handoff(card)
+                        case "" where Self.isPlans(card):
+                            let packs = (card["items"]?.items ?? []).allSatisfy { $0.text("group") == "pack" }
+                            cardButton(symbol: "crown", title: card.text("title").nilIfEmpty ?? "会员方案", subtitle: packs ? "购买积分" : "查看方案与价格", active: false) { router.jump(packs ? .packs : .plans) }
                         default: ForEach(Array(objects(card).enumerated()), id: \.offset) { _, item in object(item) }
                         }
                     }
@@ -316,9 +322,9 @@ struct AssistantActionCards: View {
         let ready = jobMissing?.isEmpty ?? false
         return HStack(spacing: 10) {
             Button { started = true; send?(Self.startJobSearch) } label: {
-                Text("开始找岗位").font(V3.sans(13)).foregroundStyle(ready && !started && send != nil ? .white : Color(hex: 0xB5B5B0))
+                Text("开始找岗位").font(V3.sans(13)).foregroundStyle(.white)
                     .padding(.horizontal, 17).frame(height: 32)
-                    .background(ready && !started && send != nil ? V3.txt : Color(hex: 0xF1F1EF), in: Capsule()).contentShape(Capsule())
+                    .glass(.dark).opacity(ready && !started && send != nil ? 1 : 0.38)
             }.buttonStyle(.plain).disabled(!ready || started || send == nil)
             if ready { Text("画像已完善").font(V3.sans(13)).foregroundStyle(V3.fnt) }
             else {
@@ -724,8 +730,7 @@ struct AssistantSmallGhost: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1)
             .padding(.horizontal, 14).frame(height: 26)
-            .background(configuration.isPressed ? V3.field : .white, in: Capsule()).overlay(Capsule().stroke(V3.cl))
-            .opacity(enabled ? 1 : 0.45).padding(.leading, 2).contentShape(Capsule())
+            .glass(pressed: configuration.isPressed).opacity(enabled ? 1 : 0.45).padding(.leading, 2)
     }
 }
 
@@ -814,7 +819,7 @@ struct AssistantContextPanel: View {
 
     @ViewBuilder private var empty: some View {
         if groups.isEmpty {
-            Text("正在读取可引用的资料…").font(V3.sans(13)).foregroundStyle(V3.fnt).padding(.horizontal, 10).frame(height: 36, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
+            V3SpinnerLine(label: "正在读取可引用的资料…").padding(.horizontal, 10).frame(height: 36, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
         } else {
             // 当前分类没有结果时，提示其他分类的命中数，点一下切过去
             let others = types.filter { $0 != currentType }.map { ($0, items($0).count) }.filter { $0.1 > 0 }

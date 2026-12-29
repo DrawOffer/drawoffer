@@ -38,16 +38,14 @@ struct MockReportV2: View {
             if let detail, let view = MockRV.view(detail, context: context) {
                 content(detail, view)
             } else if let detail {
-                VStack(spacing: 12) {
-                    Text("这场还没有评估报告").font(V3.serif(22)).foregroundStyle(MockPalette.ink)
-                    Button("刷新") { self.detail = nil; Task { await load() } }.buttonStyle(MockPillStyle(kind: .ghost))
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.white).id(detail.display("id"))
+                SpotEmpty(spot: "doc", title: "这场还没有评估报告") {
+                    Button("重新加载") { self.detail = nil; Task { await load() } }.buttonStyle(.spot)
+                }.background(.white).id(detail.display("id"))
             } else if let failed {
-                VStack(spacing: 10) {
-                    Text(failed.contains("不存在") ? "找不到这场模拟面试" : "模拟面试没有加载出来").font(V3.serif(22)).foregroundStyle(MockPalette.ink)
-                    Text(verbatim: failed).font(V3.sans(13)).foregroundStyle(MockPalette.sub)
-                    Button("返回\(back.label)", action: back.action).buttonStyle(MockPillStyle()).padding(.top, 6)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
+                let gone = failed.contains("不存在")
+                SpotEmpty(spot: gone ? "gone" : "failed", title: gone ? "没有找到这场模拟面试" : "内容没有加载出来", detail: failed) {
+                    Button("返回\(back.label)", action: back.action).buttonStyle(.spot)
+                }.background(.white)
             } else { V3Loading("正在打开复盘…").frame(maxWidth: .infinity, maxHeight: .infinity).background(.white) }
         }
         .overlay { MockNoticeToast(notice: $notice) }
@@ -72,10 +70,10 @@ struct MockReportV2: View {
         }
         .centeredSheet(item: $removing) { kind in
             if kind == .recordings {
-                MockConfirmCard(title: "删除本场录音？", desc: "录音删除后不能恢复，识别文字和评估结果都会保留。", confirm: "删除录音", busy: saving, busyLabel: "正在删除…",
+                MockConfirmCard(title: "删除本场录音？", desc: "录音删除后不能恢复，识别文字和评估结果都会保留。", confirm: "删除录音", danger: true, busy: saving, busyLabel: "正在删除…",
                                 onConfirm: { Task { await removeRecordings() } }, onCancel: { removing = nil })
             } else {
-                MockConfirmCard(title: "删除这场模拟面试？", desc: "删除后这场的问答、录音和复盘都不能恢复。", confirm: "删除", busy: saving, busyLabel: "正在删除…",
+                MockConfirmCard(title: "删除这场模拟面试？", desc: "删除后这场的问答、录音和复盘都不能恢复。", confirm: "删除", danger: true, busy: saving, busyLabel: "正在删除…",
                                 onConfirm: { Task { await removeSession() } }, onCancel: { removing = nil })
             }
         }
@@ -88,7 +86,7 @@ struct MockReportV2: View {
         let anyRecording = detail.text("answer_mode") == "voice" && view.questions.contains { hasRecording($0, detail) }
         // 记录盖在复盘上面，返回时复盘还在原来的位置
         ZStack {
-            MockReviewPage(detail: detail, items: items, context: context, readiness: readiness, current: MockReviewModel.firstOpen(items, question), back: back,
+            MockReviewPage(facts: MockReviewModel.facts(detail, items, context: context), items: items, readiness: readiness, current: MockReviewModel.firstOpen(items, question), back: back,
                            open: { question = $0 }, record: { id in stopQuestion(); reading = (id, true) }, remove: { removing = .session },
                            actions: { item in entry(item).map { actions($0, detail, view) } ?? MockReviewActions() },
                            again: weak.isEmpty ? nil : (min(3, weak.count), { start(weak, detail, view) }),
@@ -99,7 +97,7 @@ struct MockReportV2: View {
             }
             .opacity(reading.on ? 0 : 1).allowsHitTesting(!reading.on).accessibilityHidden(reading.on)
             if reading.on {
-                MockReviewRecordPage(detail: detail, items: items, initial: reading.at, back: { reading = (nil, false) }, open: { id in reading = (nil, false); question = id },
+                MockReviewRecordPage(meta: MockReviewModel.recordMeta(detail), mode: detail.text("answer_mode") == "voice" ? .voice : .text, deleted: detail["recordings_deleted"]?.bool == true, items: items, initial: reading.at, back: { reading = (nil, false) }, open: { id in reading = (nil, false); question = id },
                                      load: { await recording($0) }, failed: { notice = MockNotice(title: "这段录音放不了") })
             }
         }

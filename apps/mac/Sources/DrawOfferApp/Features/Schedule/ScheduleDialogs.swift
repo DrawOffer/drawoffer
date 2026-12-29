@@ -11,7 +11,7 @@ enum ScheduleInk {
     }
 }
 
-// MARK: - 场次详情（Web 08 · 09，统一弹窗 560 宽）
+// MARK: - 场次详情（Web 08 · 09，统一弹窗 520 宽）
 
 /// 去掉插画与状态胶囊，状态并入副标题；信息用 84 宽标签行；只有右上 ×，左下「查看求职记录 ›」，每个弹窗一个墨黑主按钮。
 /// 开放作答窗口在未完成且可改时多一段「我的作答计划」：开始时间 + 时长一行，越界当场提示并禁用保存。
@@ -44,7 +44,7 @@ struct ScheduleDetailDialog: View {
 
     var body: some View {
         let model = self.model
-        V3StandardDialog(title: model.title, subtitle: model.subtitle, width: 560, showClose: true, close: close) {
+        V3StandardDialog(title: model.title, subtitle: model.subtitle, width: 520, showClose: true, close: close) {
             VStack(alignment: .leading, spacing: 12) {
                 V3DialogField(model.timeLabel, model.timeValue)
                 if let label = model.personLabel {
@@ -65,9 +65,9 @@ struct ScheduleDetailDialog: View {
                 if model.cancelled && !current.raw.text("cancellation_reason").isEmpty { V3DialogField("取消原因", current.raw.text("cancellation_reason")) }
                 if model.isWindow && !model.editablePlan { V3DialogField("作答计划", model.planText, muted: current.raw.text("answer_plan_start_at").isEmpty) }
             }
-            if model.editablePlan { planSection }
+            if model.editablePlan { VStack(alignment: .leading, spacing: 20) { Rectangle().fill(V3.line).frame(height: 1); planSection } }
             if let note = model.note { Text(note).foregroundStyle(V3.sub).fixedSize(horizontal: false, vertical: true) }
-            if loading && item == nil { Text("正在加载完整面试详情…").font(V3.sans(12)).foregroundStyle(V3.fnt) }
+            if loading && item == nil { V3SpinnerLine(label: "正在加载完整面试详情…") }
             if let error { Text(error).font(V3.sans(12)).foregroundStyle(V3.red).fixedSize(horizontal: false, vertical: true) }
         } note: {
             if model.showRecordLink { V3TextLink(title: "查看求职记录", action: openRecord) }
@@ -116,22 +116,13 @@ struct ScheduleDetailDialog: View {
                 }
             }
             HStack(spacing: 8) {
-                Text("作答时间").foregroundStyle(V3.fnt).frame(width: 76, alignment: .leading)
                 Button { planPicker = true } label: {
-                    fieldLabel(planStart.map { ScheduleInk.format($0, "MM-dd HH:mm") } ?? "选择开始时间", placeholder: planStart == nil, width: 168, invalid: planProblem != nil)
+                    fieldLabel(planStart.map { ScheduleInk.format($0, "M月d日 HH:mm") } ?? "选择开始时间", placeholder: planStart == nil, icon: "calendar", width: 220, invalid: planProblem != nil)
                 }
                 .buttonStyle(.plain).accessibilityLabel("计划作答时间")
                 .popover(isPresented: $planPicker, arrowEdge: .top) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        DatePicker("计划作答时间", selection: Binding(get: { planStart ?? max(current.start, Date()) }, set: { planStart = $0; error = nil }),
-                                   in: current.start...max(current.start, current.end), displayedComponents: [.date, .hourAndMinute])
-                            .datePickerStyle(.graphical).labelsHidden()
-                        HStack {
-                            Spacer()
-                            Button("取消") { planPicker = false }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                            Button("确定") { if planStart == nil { planStart = max(current.start, Date()) }; planPicker = false }.buttonStyle(V3ButtonStyle(kind: .dark))
-                        }
-                    }.padding(16).frame(width: 320)
+                    CareerTimePop(slots: [CareerTimeSlot(key: "plan", label: "开始", value: Binding(get: { planStart }, set: { planStart = $0; error = nil }), clearable: true)],
+                                  duration: ("用时", Binding(get: { String(planMinutes) }, set: { planMinutes = max(1, Int($0) ?? planMinutes); error = nil })))
                 }
                 Menu {
                     ForEach(Array(Set([30, 45, 60, 90, 120, 180, planMinutes])).sorted(), id: \.self) { minutes in
@@ -139,7 +130,7 @@ struct ScheduleDetailDialog: View {
                             Text("\(minutes) 分钟" + (planStart.map { "  至 " + ScheduleInk.format($0.addingTimeInterval(Double(minutes) * 60), "HH:mm") } ?? ""))
                         }
                     }
-                } label: { fieldLabel("\(planMinutes) 分钟", placeholder: false, width: 104, invalid: false) }
+                } label: { fieldLabel("\(planMinutes) 分钟", placeholder: false, width: 120, invalid: planProblem != nil) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("作答时长")
                 Spacer(minLength: 0)
             }
@@ -147,15 +138,16 @@ struct ScheduleDetailDialog: View {
         }
     }
 
-    private func fieldLabel(_ text: String, placeholder: Bool, width: CGFloat, invalid: Bool) -> some View {
-        HStack(spacing: 6) {
+    private func fieldLabel(_ text: String, placeholder: Bool, icon: String? = nil, width: CGFloat, invalid: Bool) -> some View {
+        HStack(spacing: 8) {
+            if let icon { Image(systemName: icon).font(.system(size: 12)).foregroundStyle(V3.fnt) }
             Text(text).font(.system(size: 13).monospacedDigit()).foregroundStyle(placeholder ? V3.fnt : V3.txt).lineLimit(1)
             Spacer(minLength: 0)
             Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium)).foregroundStyle(V3.fnt)
         }
-        .padding(.horizontal, 10).frame(width: width, height: 28)
-        .background(.white, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(invalid ? V3.red : .black.opacity(0.12)))
+        .padding(.horizontal, 12).frame(width: width, height: 36)
+        .background(.white, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(invalid ? V3.red : .black.opacity(0.12)))
         .contentShape(Rectangle())
     }
 
@@ -203,13 +195,13 @@ struct ScheduleEmptyDialog: View {
         switch kind {
         case .noJobs:
             V3StandardDialog(title: "还没有岗位", subtitle: "面试要记在某个岗位下。先去投递看板添加收到通知的岗位，或在岗位广场挑一个，之后就能在这里安排。",
-                             width: 440, showClose: true, close: close) { EmptyView() } actions: {
+                             width: 400, showClose: true, close: close) { EmptyView() } actions: {
                 Button("去岗位广场") { go(.opportunities) }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 36))
                 Button("去投递看板") { go(.jobs) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).keyboardShortcut(.defaultAction)
             }
         case .noneEligible:
             V3StandardDialog(title: "没有能安排的岗位", subtitle: "投递看板上的岗位都已安排了下一轮或已结束。要改已安排的那一轮，去投递看板里改。",
-                             width: 440, showClose: true, close: close) { EmptyView() } actions: {
+                             width: 400, showClose: true, close: close) { EmptyView() } actions: {
                 Button("去投递看板") { go(.jobs) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).keyboardShortcut(.defaultAction)
             }
         }
@@ -218,7 +210,7 @@ struct ScheduleEmptyDialog: View {
 
 // MARK: - 页头日期选择（Figma 07.3 / 07.4）
 
-/// 周视图点日期：整周选择（周一开头），选中周整行浅蓝、首尾两天蓝底；右上「‹ 本周 ›」。
+/// 周视图点日期：整周选择（周一开头），选中周整行浅蓝蓝字；右上「‹ 本周 ›」。
 struct ScheduleWeekGrid: View {
     let selected: Date
     let pick: (Date) -> Void
@@ -234,7 +226,7 @@ struct ScheduleWeekGrid: View {
                 Text("\(String(calendar.component(.year, from: month))) 年 \(calendar.component(.month, from: month)) 月").font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt)
                 Spacer()
                 arrow("chevron.left", label: "上个月") { month = calendar.date(byAdding: .month, value: -1, to: month)! }
-                Button("本周") { pick(Date()) }.buttonStyle(.plain).font(V3.sans(12, weight: .medium)).foregroundStyle(V3.txt).padding(.horizontal, 12)
+                Button("本周") { pick(Date()) }.buttonStyle(.plain).font(V3.sans(12, weight: .medium)).foregroundStyle(V3.blue).padding(.horizontal, 12)
                 arrow("chevron.right", label: "下个月") { month = calendar.date(byAdding: .month, value: 1, to: month)! }
             }.padding(.leading, 17).padding(.trailing, 15).frame(height: 24).padding(.top, 15)
             HStack(spacing: 2) {
@@ -249,14 +241,12 @@ struct ScheduleWeekGrid: View {
                             ForEach(0..<7, id: \.self) { column in
                                 let day = days[row * 7 + column]
                                 let inside = calendar.isDate(day, equalTo: thisMonth, toGranularity: .month)
-                                let end = on && (column == 0 || column == 6)
-                                Text("\(calendar.component(.day, from: day))").font(.system(size: 12, weight: end ? .medium : .regular).monospacedDigit())
-                                    .foregroundStyle(end ? .white : inside ? V3.txt : Color(hex: 0xB5B5B0))
+                                Text("\(calendar.component(.day, from: day))").font(.system(size: 12, weight: on ? .medium : .regular).monospacedDigit())
+                                    .foregroundStyle(on ? V3.blue : inside ? V3.txt : Color(hex: 0xB5B5B0))
                                     .frame(width: 36, height: 30)
-                                    .background(end ? V3.blue : .clear, in: RoundedRectangle(cornerRadius: 7))
                             }
                         }
-                        .background(on ? V3.blueSoft : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .background(on ? V3.blueSoft : .clear, in: Capsule())
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(ScheduleInk.format(start, "M月d日") + " 起的一周").accessibilityAddTraits(on ? .isSelected : [])
                 }

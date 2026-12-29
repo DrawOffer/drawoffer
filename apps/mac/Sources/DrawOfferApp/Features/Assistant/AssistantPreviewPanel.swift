@@ -226,14 +226,14 @@ struct PreviewStateView: View {
     var missingTitle = "这个文件已不可用"
     var missingDetail = "它可能已被删除或移动，对话中的引用保留为灰色。"
     var body: some View {
-        VStack(spacing: 8) {
-            if state == .loading { ProgressView().controlSize(.small) }
-            else {
+        if state == .loading { V3SkeletonDocument() }
+        else {
+            VStack(spacing: 8) {
                 Text(unsupported ? "暂不支持预览此格式" : state == .missing ? missingTitle : "预览加载失败").font(V3.sans(13.5, weight: .medium)).foregroundStyle(V3.txt)
                 Text(unsupported ? "Word、图片等格式请在资料库下载后查看；AI 已读取其中的文字内容。" : state == .missing ? missingDetail : "网络异常或文件解析未完成，可以从“更多操作”重新加载。")
                     .font(V3.sans(12)).foregroundStyle(V3.fnt).multilineTextAlignment(.center)
-            }
-        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

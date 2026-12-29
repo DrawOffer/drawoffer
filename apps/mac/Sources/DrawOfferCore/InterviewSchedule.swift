@@ -33,6 +33,18 @@ public struct ScheduledInterview: Identifiable, Sendable {
         if start <= now { return openWindow ? "待完成" : "进行中" }
         return openWindow ? "未开始" : "已安排"
     }
+    /// 已经结束或取消：日历上变浅。
+    public func past(_ now: Date) -> Bool { !editable || end <= now }
+    public var cancelled: Bool { raw.text("status") == "cancelled" }
+    /// 「视频 · 腾讯会议」「北京 · 现场」；笔试、测评、AI 面试只写平台。
+    public var meetingLabel: String {
+        if raw.text("mode") == "onsite" { return [raw.text("location"), "现场"].filter { !$0.isEmpty }.joined(separator: " · ") }
+        let url = raw.text("meeting_url")
+        let platform = url.contains("feishu.cn") || url.contains("larksuite.com") ? "飞书会议" : url.contains("meeting.tencent.com") ? "腾讯会议" : url.contains("nowcoder.com") ? "牛客网" : nil
+        if openWindow || ["written_test", "assessment", "ai_interview", "other"].contains(raw.text("stage_type")) { return ["线上", platform].compactMap { $0 }.joined(separator: " · ") }
+        let mode = raw.text("mode") == "video" ? "视频" : raw.text("mode") == "phone" ? "电话" : "其他方式"
+        return [mode, platform].compactMap { $0 }.joined(separator: " · ")
+    }
     public func overlaps(_ from: Date, _ to: Date) -> Bool { start < to && end > from }
 }
 
@@ -73,20 +85,61 @@ public enum ScheduleCalendar {
     }
 }
 
+/// 月视图里的一条：固定场次、作答计划占它那几天，作答窗口从开放日画到截止日。
+public struct ScheduleMonthBar: Identifiable, Sendable {
+    public let id: String
+    public let item: ScheduledInterview
+    /// 官方作答时段；其余是有确切时间的场次或作答计划。
+    public let window: Bool
+    /// 在这一周里从第几列到第几列（0 是周一）。
+    public let first: Int
+    public let last: Int
+    public let lane: Int
+    /// 结束那天在这一周里（跨周的长条只在最后一段写截止时间）。
+    public let closes: Bool
+}
+
+extension ScheduleCalendar {
+    /// 一周里的长条各占一行：作答窗口在前，其余按开始时间往下排。
+    public static func monthBars(_ items: [ScheduledInterview], weekStart: Date, calendar: Calendar = Beijing.calendar) -> [ScheduleMonthBar] {
+        let weekEnd = calendar.date(byAdding: .day, value: 7, to: weekStart)!
+        let windows = items.filter(\.openWindow).map { (item: $0, window: true) }, timed = items.compactMap(\.timed).map { (item: $0, window: false) }
+        let shown = (windows + timed).filter { $0.item.overlaps(weekStart, weekEnd) }.sorted {
+            if $0.window != $1.window { return $0.window }
+            return $0.item.start == $1.item.start ? $0.item.id < $1.item.id : $0.item.start < $1.item.start
+        }
+        func column(_ date: Date) -> Int { calendar.dateComponents([.day], from: weekStart, to: calendar.startOfDay(for: date)).day ?? 0 }
+        var lanes: [Set<Int>] = []
+        return shown.map { entry in
+            let first = max(0, column(entry.item.start)), end = column(max(entry.item.start, entry.item.end.addingTimeInterval(-1)))
+            let last = max(first, min(6, end)), days = Set(first...last)
+            let lane = lanes.firstIndex { $0.isDisjoint(with: days) } ?? lanes.count
+            if lane == lanes.count { lanes.append(days) } else { lanes[lane].formUnion(days) }
+            return ScheduleMonthBar(id: entry.item.id + (entry.window ? "-window" : ""), item: entry.item, window: entry.window, first: first, last: last, lane: lane, closes: end <= 6)
+        }
+    }
+}
+
 /// 面试日程页头与新建入口（Web `InterviewCenterPage` 的 `ScheduleView` 页头、`canAddScheduledStage`）。
 public enum SchedulePage {
     private static func format(_ date: Date, _ pattern: String) -> String { Beijing.text(date, pattern, locale: Beijing.chinese) }
 
-    /// 翻页组中间的日期：「2026 年 9 月」/「9 月 21 日 – 27 日」/ 跨月「9 月 28 日 – 10 月 4 日」。
+    /// 翻页组中间的日期：「2026年9月」/「9月21日 – 27日」/ 跨月「9月28日 – 10月4日」。
     public static func title(month: Bool, anchor: Date, calendar: Calendar = Beijing.calendar) -> String {
         if month {
             let start = calendar.dateInterval(of: .month, for: anchor)!.start
-            return "\(calendar.component(.year, from: start)) 年 \(calendar.component(.month, from: start)) 月"
+            return "\(calendar.component(.year, from: start))年\(calendar.component(.month, from: start))月"
         }
         let start = ScheduleCalendar.weekStart(anchor, calendar: calendar)
         let end = calendar.date(byAdding: .day, value: 6, to: start)!
         let (m1, d1, m2, d2) = (calendar.component(.month, from: start), calendar.component(.day, from: start), calendar.component(.month, from: end), calendar.component(.day, from: end))
-        return m1 == m2 ? "\(m1) 月 \(d1) 日 – \(d2) 日" : "\(m1) 月 \(d1) 日 – \(m2) 月 \(d2) 日"
+        return m1 == m2 ? "\(m1)月\(d1)日 – \(d2)日" : "\(m1)月\(d1)日 – \(m2)月\(d2)日"
+    }
+
+    /// 作答窗口的起止：「12月22日 09:00 – 25日 18:00」，跨月时写全。
+    public static func windowRange(_ item: ScheduledInterview, calendar: Calendar = Beijing.calendar) -> String {
+        let same = calendar.isDate(item.start, equalTo: item.end, toGranularity: .month)
+        return format(item.start, "M月d日 HH:mm") + " – " + format(item.end, same ? "d日 HH:mm" : "M月d日 HH:mm")
     }
 
     /// 日程里能直接加一场的岗位：没结束、没到 Offer，且待投递（后端补记投递时间）或上一轮在等结果。
@@ -124,7 +177,10 @@ public struct ScheduleDetail: Sendable {
     public var isTest: Bool { item.label.contains("测评") }
     public var isAI: Bool { item.label.range(of: "AI", options: .caseInsensitive) != nil }
     public var cancelled: Bool { status == "cancelled" }
-    public var completed: Bool { status == "completed" }
+    /// 准点场次过了结束时间就算完成。
+    public var completed: Bool { status == "completed" || (status == "scheduled" && !isWindow && item.end <= now) }
+    /// 还没结束的准点场次打开就能改（Web 08 · 10.06）；其余是只读详情。
+    public var editsInPlace: Bool { live && !isWindow && canReschedule }
     /// 还没完成也没取消（Web 的 upcoming / active）。
     public var live: Bool { !cancelled && !completed }
     public var active: Bool { live && item.start <= now && item.end > now }
@@ -167,28 +223,28 @@ public struct ScheduleDetail: Sendable {
 
     public var timeLabel: String { isWindow ? "官方时段" : cancelled ? "原定时间" : "时间" }
     public var timeValue: String {
-        isWindow ? format(item.start, "MM-dd HH:mm") + " – " + format(item.end, "MM-dd HH:mm")
+        isWindow ? format(item.start, "M月d日 HH:mm") + " – " + format(item.end, "M月d日 HH:mm")
             : format(item.start, "M月d日 EEE HH:mm") + " – " + format(item.end, "HH:mm")
     }
 
-    /// 面试官「李老师（技术负责人）」；笔试、测评、AI 面试写作联系人，没填就不显示。
+    /// 面试官「李老师 · 技术负责人」；笔试、测评、AI 面试写作联系人，没填就不显示。
     public var person: String {
         let name = item.raw.text("interviewer_name"), role = item.raw.text("interviewer_title")
         if name.isEmpty { return role }
-        return role.isEmpty ? name : "\(name)（\(role)）"
+        return role.isEmpty ? name : "\(name) · \(role)"
     }
     public var personLabel: String? {
         if !isExam && !isTest && !isAI { return "面试官" }
         return person.isEmpty ? nil : "联系人"
     }
-    public var modeText: String { ["video": "视频面试", "onsite": "现场面试", "phone": "电话面试"][item.raw.text("mode")] ?? "其他方式" }
+    public var modeText: String { isExam || isTest || isAI ? item.meetingLabel : ["video": "视频面试", "onsite": "现场面试", "phone": "电话面试"][item.raw.text("mode")] ?? "其他方式" }
     public var meeting: String { item.raw.text("meeting_url") }
     public var showLink: Bool { !meeting.isEmpty && live }
     public var missingVideoLink: Bool { meeting.isEmpty && live && !isWindow && item.raw.text("mode") == "video" }
     public var linkLabel: String { isExam ? "笔试链接" : isTest ? "测评链接" : isAI ? "面试链接" : "会议链接" }
     public var planText: String {
         guard let start = CareerApplication.date(item.raw.text("answer_plan_start_at")), let end = CareerApplication.date(item.raw.text("answer_plan_end_at")) else { return "未安排" }
-        return format(start, "MM-dd HH:mm") + " · \(max(1, Int((end.timeIntervalSince(start) / 60).rounded()))) 分钟"
+        return format(start, "M月d日 HH:mm") + " · \(max(1, Int((end.timeIntervalSince(start) / 60).rounded()))) 分钟"
     }
 
     public var note: String? {
@@ -218,7 +274,7 @@ public struct ScheduleDetail: Sendable {
     /// 作答计划必须完整落在官方时段内；超出时说明怎么改（保存按钮随之不可点）。
     public static func planProblem(start: Date?, minutes: Int, window: ScheduledInterview) -> String? {
         guard let start else { return nil }
-        let stamp = { (date: Date) in Beijing.text(date, "MM-dd HH:mm") }
+        let stamp = { (date: Date) in Beijing.text(date, "M月d日 HH:mm", locale: Beijing.chinese) }
         let end = start.addingTimeInterval(Double(minutes) * 60)
         if start < window.start { return "开始时间早于官方开放时间 \(stamp(window.start))，换晚一点。" }
         if end > window.end { return "会做到 \(stamp(end))，超过了截止时间 \(stamp(window.end))，换早一点或缩短时长。" }

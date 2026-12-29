@@ -1,6 +1,6 @@
 import Foundation
 
-/// 资料库「求职进程」项目（Web `datasets/jobProjects.ts`）：不单独存储，由投递 + 面试场次 + 关联到场次的资料 + Offer 材料聚合。
+/// 资料库里的岗位档案（Web `datasets/jobProjects.ts`）：不单独存储，由投递 + 面试场次 + 关联到场次的资料 + Offer 材料聚合。
 public enum JobProjects {
     public enum State: String, Sendable { case done, current, upcoming, offer }
 
@@ -25,16 +25,6 @@ public enum JobProjects {
         public let lastActivity: Double
 
         public var offer: Bool { ["received", "accepted"].contains(application.text("offer_status")) }
-        /// 下一场：第一个 current 节点。
-        public var next: Node? { nodes.first { $0.state == .current } }
-        /// 强调「下一场」，没有下一场时强调最后走到的阶段。
-        public var focusKey: String? { (next ?? nodes.last { $0.state != .upcoming })?.key }
-        /// 阶段链最多 5 个阶段：保留投递和最近 3 个，中间用省略号（nil）。
-        public var chain: [Node?] { nodes.count <= 5 ? nodes : [nodes[0], nil] + nodes.suffix(3) }
-        public var materialSummary: String {
-            let parts = [datasetCount > 0 ? "\(datasetCount) 份资料" : "", recordCount > 0 ? "\(recordCount) 份记录" : ""].filter { !$0.isEmpty }
-            return parts.isEmpty ? "还没有资料" : parts.joined(separator: " · ")
-        }
     }
 
     public static func time(_ value: String?) -> Double { value.flatMap(CareerApplication.date)?.timeIntervalSince1970 ?? 0 }
@@ -88,13 +78,6 @@ public enum JobProjects {
             if a.element.lastActivity != b.element.lastActivity { return a.element.lastActivity > b.element.lastActivity }
             return a.offset < b.offset
         }.map(\.element)
-    }
-
-    /// 每份资料所在项目的显示名：求职进程项目优先。
-    public static func labels(_ projects: [Project]) -> [String: String] {
-        var labels: [String: String] = [:]
-        for project in projects { for node in project.nodes { for dataset in node.datasets { labels[dataset.id] = project.name } } }
-        return labels
     }
 
     /// `formatDatasetFileSize`：B / KB / MB / GB，整数不带小数，否则保留一位。

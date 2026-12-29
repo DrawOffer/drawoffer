@@ -18,7 +18,7 @@ struct MockJudgeDialog: View {
         let shown = options.contains { $0.value == current } ? current : options[0].value
         let ai = question.aiLevel
         let name: String? = ai.flatMap { $0 <= 0 ? "没到「了解」" : question.layered ? "「\(MockRV.levelLabel($0))」" : nil }
-        MockConfirmCard(title: "这题判得不对？", desc: "选你觉得自己实际达到的程度，本题会按它重新显示。", confirm: "确认修改", busy: busy,
+        MockConfirmCard(title: "这题判得不对？", desc: "选你觉得自己实际达到的程度，本题会按它重新显示。", confirm: "确认修改", width: 520, busy: busy,
                         onConfirm: { save(shown == ai ? nil : shown, reason.trimmingCharacters(in: .whitespacesAndNewlines).nonEmptyValue) }, onCancel: close) {
             VStack(alignment: .leading, spacing: 12) {
                 MockJudgeSeg(options: options.map { ($0.value, $0.title) }, current: shown) { picked = $0 }
@@ -33,12 +33,12 @@ struct MockJudgeDialog: View {
                     }
                     .onChange(of: reason) { _, value in if value.count > 300 { reason = String(value.prefix(300)) } }
                     .accessibilityLabel("补充说明（选填）")
-            }.padding(.top, 14)
+            }.padding(.top, 20)
         }
     }
 }
 
-/// 判得不对里选层的分段（Figma 09 · 10.06）：404 × 40 的浅灰底，每格等宽，选中的是 33 高的白底小圆角。
+/// 判得不对里选层的分段（Figma 09 · 10.06）：撑满 × 40 的浅灰底，每格等宽，选中的是 33 高的白底小圆角。
 private struct MockJudgeSeg: View {
     let options: [(Int, String)]
     let current: Int
@@ -75,7 +75,7 @@ struct MockEditDialog: View {
     var body: some View {
         let turns = question.turns.filter(\.editable)
         MockConfirmCard(title: "修改识别稿", desc: remaining > 0 ? "只改听错的字，保存后这题会重新评分。" : "只改听错的字。这题的重新评分次数已用完，保存后只更新文字。",
-                        confirm: remaining > 0 ? "保存并重新评分" : "保存", busy: busy, busyLabel: "正在保存…", onConfirm: { save(drafts) }, onCancel: close) {
+                        confirm: remaining > 0 ? "保存并重新评分" : "保存", width: 520, busy: busy, busyLabel: "正在保存…", onConfirm: { save(drafts) }, onCancel: close) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(turns) { turn in
@@ -89,7 +89,7 @@ struct MockEditDialog: View {
                     }
                 }
             }
-            .frame(maxHeight: 360).padding(.top, 22).padding(.bottom, -9)
+            .frame(maxHeight: 360).padding(.top, 20)
         }
         .onAppear { drafts = Dictionary(uniqueKeysWithValues: turns.map { ($0.id, $0.answer ?? "") }) }
     }

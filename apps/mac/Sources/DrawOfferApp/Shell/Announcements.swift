@@ -148,10 +148,9 @@ final class AnnouncementCenter {
     }
 }
 
-/// 顶行铃铛（17 页 03 · A2 / A4）：28 方块、圆角 8，与侧栏开关同一套样式；有未读时右上角 7px 橙点，外圈 1.5px 底色描边。
-/// 后台录音上传并入铃铛（12 页 05.1–05.4，Web `AnnouncementBell` + `BackgroundUploadBell`）：上传中外圈一道蓝色进度环、不亮点；
-/// 传完亮蓝点、失败或中断亮橙点（优先于未读点）；第一次上传时铃铛下方提示一句「进度在铃铛这里」。
-/// 后台导入面试记录（Web `RecordImportBell`）也并进来：导入中外圈是估算进度环，没导入完的亮橙点（优先于上传的点）。
+/// 顶行铃铛（Figma「12 · 用户通知」01.03）：28 方块、圆角 8，与侧栏开关同一套样式。
+/// 有未读（公告、站内消息、传完还没看过的录音）时右上角一个橙色数字；上传或导入中外圈一道蓝色进度环、不亮标记；
+/// 录音没传完、面试记录没导入完时只亮一个橙色圆点（优先于数字）。第一次上传时铃铛下方提示一句进度在哪看。
 struct AnnouncementBell: View {
     @Environment(SessionStore.self) private var session
     @Environment(AnnouncementCenter.self) private var center
@@ -167,7 +166,7 @@ struct AnnouncementBell: View {
         let importing = imports.items.filter(\.working)
         let busy = bell.progress != nil || !importing.isEmpty
         let warn = imports.items.count > importing.count || bell.dot == .warn
-        let dot: Color? = busy ? nil : warn ? NoticeUploadPalette.warn : bell.dot == .info ? V3.blue : center.unreadCount > 0 ? Color(hex: 0xE8791A) : nil
+        let unread = unreadTotal
         Button {
             if open { open = false } else { show() }
         } label: {
@@ -183,25 +182,32 @@ struct AnnouncementBell: View {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if let dot {
-                        Circle().fill(dot).frame(width: 7, height: 7).background(Circle().fill(surface).padding(-1.5)).offset(x: 17, y: 4)
+                    if !busy, warn {
+                        Circle().fill(NoticeUploadPalette.warn).frame(width: 7, height: 7).background(Circle().fill(surface).padding(-1.5)).offset(x: 17, y: 5)
+                    } else if !busy, unread > 0 {
+                        Text(unread > 99 ? "99+" : String(unread)).font(V3.sans(10, weight: .medium)).foregroundStyle(.white).fixedSize()
+                            .padding(.horizontal, 3).frame(minWidth: 14).frame(height: 14)
+                            .background(NoticeUploadPalette.warn, in: Capsule())
+                            .background(Capsule().fill(surface).padding(-1.5)).offset(x: 14, y: 1)
+                            .accessibilityHidden(true)
                     }
                 }
         }.buttonStyle(TitleIconStyle(open: open))
             .help("通知").accessibilityLabel(label(bell))
-            .anchoredPanel(isPresented: $open, placement: .below, width: 372) { room in
+            .anchoredPanel(isPresented: $open, placement: .below, width: 360, corner: 12) { room in
                 NoticeCenterList(maxHeight: room,
                                  pick: { ids, index in open = false; center.detail = (ids, index) },
                                  pickMessage: { message in open = false; openMessage(message) },
                                  leave: { open = false })
             }
-            // 05.1：第一次后台上传时在铃铛下方提示一句，点「知道了」或打开铃铛后不再出现
-            .anchoredPanel(isPresented: Binding(get: { uploads.hint && !open }, set: { if !$0 { uploads.dismissHint() } }), placement: .below, width: 276) { _ in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("录音在后台上传，进度在铃铛这里").font(V3.sans(13.5, weight: .medium)).foregroundStyle(V3.txt)
-                    Text("可以先去做别的。关掉 App 会中断，之后选回同一个文件就能接着传。").font(V3.sans(12.5)).foregroundStyle(V3.sub)
-                        .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                    Button("知道了") { uploads.dismissHint() }.buttonStyle(.plain).font(V3.sans(12.5, weight: .medium)).foregroundStyle(V3.link)
+            // 01.02：第一次后台上传时在铃铛下方提示一句，点「知道了」或打开铃铛后不再出现
+            .anchoredPanel(isPresented: Binding(get: { uploads.hint && !open }, set: { if !$0 { uploads.dismissHint() } }), placement: .below, width: 280, corner: 12) { _ in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("录音在后台上传，进度在这里").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).frame(height: 22)
+                    Text("可以先去做别的。关掉 App 会中断，之后选回同一个文件就能接着传。").font(V3.sans(13)).foregroundStyle(V3.sub)
+                        .lineHeight(13, 20).fixedSize(horizontal: false, vertical: true)
+                    Button("知道了") { uploads.dismissHint() }.buttonStyle(.plain).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.link)
+                        .frame(maxWidth: .infinity, alignment: .trailing).frame(height: 22).padding(.top, 4)
                 }.padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
             }
             .onChange(of: open) { _, now in if !now { uploads.markSeen() } }
@@ -214,11 +220,15 @@ struct AnnouncementBell: View {
         Task { await center.refresh(api: session.api, force: true); center.viewList(api: session.api) }
     }
 
+    /// 铃铛上的数字：未读公告与站内消息，加上传完还没看过的录音。
+    private var unreadTotal: Int { center.unreadCount + uploads.items.filter { $0.status == .done && !$0.seen }.count }
+
     private func label(_ bell: UploadBellState) -> String {
         if let progress = bell.progress { return "通知，正在上传 \(Int(progress * 100))%" }
         if imports.items.contains(where: \.working) { return "通知，正在导入面试记录" }
-        if center.unreadCount > 0 { return "通知，\(center.unreadCount > 99 ? "99+" : String(center.unreadCount)) 条未读" }
-        return bell.dot != nil ? "通知，有未读" : "通知"
+        let unread = unreadTotal
+        if unread > 0 { return "通知，\(unread > 99 ? "99+" : String(unread)) 条未读" }
+        return bell.dot == .warn || !imports.items.isEmpty ? "通知，有需要处理的" : "通知"
     }
 
     /// Web `openMessage`：记一次打开，再去消息指向的页面；原生没有对应栏目的交给浏览器。
@@ -237,8 +247,8 @@ struct NoticeImportantChip: View {
     }
 }
 
-/// 公告详情（5:32 · 06.1 / 06.2，Web `AnnouncementDialogHost` 680×440）：一行灰字「分类 · 日期」（重要公告前加橙色标签）
-/// 与右上角 ×，下面 28 号粗体标题和 15 号正文，正文在弹窗里滚动；底部一道细线，左侧「1 / 3」，右侧墨黑胶囊「下一条 →」或「知道了」。
+/// 公告详情（Figma「12 · 用户通知」02）：640×400。一行灰字「分类 · 日期」、28 号衬线标题、16 号正文（超出在弹窗里滚，底部渐隐），
+/// 按钮在右下角。有多条未读时左下角「1 / 3」，右下「关闭」+「下一条」；最后一条只有「知道了」。
 struct AnnouncementDetailSheet: View {
     @Environment(AnnouncementCenter.self) private var center
 
@@ -249,37 +259,42 @@ struct AnnouncementDetailSheet: View {
         let index = currentID.flatMap { ids.firstIndex(of: $0) } ?? -1
         if let currentID, let item = byID[currentID] {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    if item.important { NoticeImportantChip() }
-                    Text(item.metaText).font(V3.sans(13)).foregroundStyle(V3Skeleton.faint)
-                    Spacer(minLength: 12)
-                    Button { center.detail = nil } label: {
-                        Image(systemName: "xmark").font(.system(size: 13, weight: .regular)).frame(width: 28, height: 28).contentShape(Rectangle())
-                    }.buttonStyle(NoticeCloseStyle()).accessibilityLabel("关闭").padding(.trailing, -8)
-                }.frame(height: 20).padding(.top, 32).padding(.horizontal, 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        if item.important { NoticeImportantChip() }
+                        Text(item.metaText).font(V3.sans(16)).foregroundStyle(V3.sub)
+                    }.frame(height: 24)
+                    Text(item.title).font(V3.serif(28)).foregroundStyle(V3.txt).lineHeight(28, 40, .serif).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true).help(item.title)
+                }.padding(.top, 32).padding(.horizontal, 40)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(item.title).font(V3.sans(28, weight: .bold)).foregroundStyle(V3.txt).lineSpacing(6)
-                            .fixedSize(horizontal: false, vertical: true)
-                        NativeMarkdownView(source: item.body, size: 15, line: 26).foregroundStyle(Color(hex: 0x3D3D39))
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 40).padding(.top, 10).padding(.bottom, 8)
-                }.scrollIndicators(.automatic).frame(maxHeight: .infinity)
-                HStack(spacing: 10) {
+                    Group {
+                        if NoticeBody.handles(item.body) { NoticeBody(source: item.body) }
+                        else { NativeMarkdownView(source: item.body, size: 16, line: 28).foregroundStyle(V3.sub) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 40).padding(.bottom, 40)
+                }
+                .id(item.id)
+                .frame(maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    LinearGradient(colors: [.white.opacity(0), .white], startPoint: .top, endPoint: .bottom).frame(height: 40).allowsHitTesting(false)
+                }
+                .padding(.top, 16)
+                HStack(spacing: 12) {
                     if ids.count > 1 {
-                        Text("\(index + 1) / \(ids.count)").font(V3.sans(13)).foregroundStyle(V3Skeleton.faint)
+                        Text("\(index + 1) / \(ids.count)").font(V3.sans(13)).foregroundStyle(V3.quiet)
                             .accessibilityLabel("第 \(index + 1) 条，共 \(ids.count) 条")
                     }
                     Spacer()
                     if index < ids.count - 1 {
-                        Button { goTo(index + 1, ids: ids) } label: { HStack(spacing: 6) { Text("下一条"); Image(systemName: "arrow.right").font(.system(size: 11, weight: .semibold)) } }
-                            .buttonStyle(AccountPillButtonStyle(kind: .dark, width: 86, height: 35)).keyboardShortcut(.defaultAction)
+                        Button("关闭") { center.detail = nil }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 36, width: 104))
+                        Button("下一条") { goTo(index + 1, ids: ids) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36, width: 104)).keyboardShortcut(.defaultAction)
                     } else {
-                        Button("知道了") { center.detail = nil }.buttonStyle(AccountPillButtonStyle(kind: .dark, width: 86, height: 35)).keyboardShortcut(.defaultAction)
+                        Button("知道了") { center.detail = nil }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36, width: 104)).keyboardShortcut(.defaultAction)
                     }
-                }.padding(.leading, 40).padding(.trailing, 32).padding(.top, 16).padding(.bottom, 20)
-                    .overlay(alignment: .top) { Rectangle().fill(Color(hex: 0xF1F1EF)).frame(height: 1) }
+                }.padding(.leading, 40).padding(.trailing, 36).padding(.bottom, 24)
             }
-            .modalFrame(width: 680, height: 440)
+            .modalFrame(width: 640, height: 400)
             .background { Button("") { center.detail = nil }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         } else {
             Color.clear.frame(width: 1, height: 1).onAppear { center.detail = nil }
@@ -292,31 +307,71 @@ struct AnnouncementDetailSheet: View {
     }
 }
 
-/// `.ann-dialog-close`：28 方块，悬停浅灰底、字转深。
-private struct NoticeCloseStyle: ButtonStyle {
-    @State private var hover = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(hover ? V3.txt : V3.fnt)
-            .background(hover || configuration.isPressed ? Color(hex: 0xF1F1EF) : .clear, in: RoundedRectangle(cornerRadius: 7))
-            .onHover { hover = $0 }
+/// 公告正文的排版（02.06 / 02.07）：小标题 16 Medium 墨色，正文与列表 16/28 灰字，段与段隔 16。
+/// 公共的 `NativeMarkdownView` 标题字号偏大，这里只处理公告用到的标题、列表、引用和行内样式。
+private struct NoticeBody: View {
+    private struct Line {
+        enum Kind { case heading, bullet, text }
+        let kind: Kind
+        let text: AttributedString
+        let gap: Bool
+    }
+    let source: String
+    /// 表格、代码块和图片交给公共的 `NativeMarkdownView`。
+    static func handles(_ source: String) -> Bool { !["```", "![", "|--", "| --", "|:-", "| :-"].contains(where: source.contains) }
+
+    private var lines: [Line] {
+        var out: [Line] = [], blank = false
+        for raw in source.components(separatedBy: .newlines) {
+            var text = raw.trimmingCharacters(in: .whitespaces)
+            if text.isEmpty { blank = true; continue }
+            var kind = Line.Kind.text
+            let level = text.prefix(while: { $0 == "#" }).count
+            if level > 0, text.dropFirst(level).hasPrefix(" ") { kind = .heading; text = String(text.dropFirst(level + 1)) }
+            else if text.hasPrefix("- ") || text.hasPrefix("* ") { kind = .bullet; text = String(text.dropFirst(2)) }
+            else if text.hasPrefix("> ") { text = String(text.dropFirst(2)) }
+            // 小标题上面总是隔开，紧跟小标题的那一行不再隔
+            let gap = !out.isEmpty && (kind == .heading || (blank && out.last?.kind != .heading))
+            let styled = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+            out.append(Line(kind: kind, text: styled, gap: gap))
+            blank = false
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .top, spacing: 0) {
+                    if line.kind == .bullet {
+                        Circle().fill(V3.quiet).frame(width: 4, height: 4).padding(.leading, 5).padding(.trailing, 11).padding(.top, 12).accessibilityHidden(true)
+                    }
+                    Text(line.text).font(V3.sans(16, weight: line.kind == .heading ? .medium : .regular))
+                        .foregroundStyle(line.kind == .heading ? V3.txt : V3.sub).lineHeight(16, 28)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+                .padding(.top, line.gap ? 16 : 0)
+                .accessibilityAddTraits(line.kind == .heading ? .isHeader : [])
+            }
+        }.tint(V3.link)
     }
 }
 
 enum NoticeUploadPalette {
-    static let warn = Color(hex: 0xD9822B)
-    static let line = Color(hex: 0xECECEA)
+    static let warn = Color(hex: 0xD9730D)
+    static let line = Color(hex: 0xE8E8E4)
 }
 
-/// 套在铃铛外面的进度环（Web `UploadRing`）：r 12.5、1.6 线宽，#E4E4E0 底轨、蓝色进度，从 12 点顺时针走。
+/// 套在铃铛外面的进度环（Web `UploadRing`）：26 直径、2 线宽，#E4E4E0 底轨、蓝色进度，从 12 点顺时针走。
 struct UploadRing: View {
     let progress: Double
     var body: some View {
         ZStack {
-            Circle().stroke(Color(hex: 0xE4E4E0), lineWidth: 1.6)
+            Circle().stroke(Color(hex: 0xE4E4E0), lineWidth: 2)
             Circle().trim(from: 0, to: max(0.02, min(1, progress)))
-                .stroke(V3.blue, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .stroke(V3.blue, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.3), value: progress)
-        }.frame(width: 25, height: 25).accessibilityHidden(true).allowsHitTesting(false)
+        }.frame(width: 26, height: 26).accessibilityHidden(true).allowsHitTesting(false)
     }
 }

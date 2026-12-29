@@ -24,7 +24,7 @@ struct WorkspaceSidebar: View {
     @State private var showAll = false
     @State private var userMenu = false
     @State private var userHover = false
-    @State private var tier: String?
+    @Environment(BillingStore.self) private var billing: BillingStore?
 
     private var user: User? {
         if case .signedIn(let user) = session.phase { return user }
@@ -55,14 +55,6 @@ struct WorkspaceSidebar: View {
         }
         .frame(width: Self.width)
         .background(Self.background)
-        .task(id: user?.id ?? "") { await loadTier() }
-    }
-
-    private func loadTier() async {
-        guard user != nil else { tier = nil; return }
-        if let result = try? await session.api.careerRequest(path: "/api/billing/summary", method: "GET", query: [:], body: nil) {
-            tier = BillingSummary(json: result).tierLabel
-        }
     }
 
     /// 导航行：224×32、圆角 8；图标 17 在左 10，文字 14 在左 38；选中 7% 黑底、图标和文字都是墨色、文字 Medium，没选中的浅一档。
@@ -86,7 +78,10 @@ struct WorkspaceSidebar: View {
             if !collapsed.contains(key) {
                 VStack(alignment: .leading, spacing: 2) {
                     switch sessions.status {
-                    case .loading, .idle: muted("正在读取对话…")
+                    case .loading, .idle:
+                        VStack(alignment: .leading, spacing: 20) {
+                            V3Skeleton(width: 132, height: 10); V3Skeleton(width: 96, height: 10)
+                        }.padding(.horizontal, 10).padding(.vertical, 11).accessibilityElement(children: .ignore).accessibilityLabel("正在读取对话…")
                     case .error: muted("对话列表暂时无法读取")
                     case .ready:
                         if items.isEmpty { muted(key == "pin" ? "还没有置顶对话" : "还没有对话") }
@@ -144,7 +139,7 @@ struct WorkspaceSidebar: View {
                     UserAvatar(user: user, size: 30)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(name).font(.system(size: 13.5, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 19)
-                        if let tier { Text(tier).font(.system(size: 12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 16) }
+                        if let tier = billing?.summary?.tierLabel { Text(tier).font(.system(size: 12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 16) }
                     }
                     Spacer(minLength: 0)
                     SideIconView(icon: .updown).foregroundStyle(V3.fnt)
@@ -152,8 +147,8 @@ struct WorkspaceSidebar: View {
                     .background(userMenu ? .black.opacity(0.07) : selection == .account || userHover ? .black.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 10))
                     .onHover { userHover = $0 }
             }.buttonStyle(.plain).accessibilityLabel("打开个人菜单，当前账号：\(name)")
-                .anchoredPanel(isPresented: $userMenu, placement: .above, width: 224) { _ in
-                    UserMenu(openPlans: { userMenu = false; openPlans() },
+                .anchoredPanel(isPresented: $userMenu, placement: .above, width: 288, corner: 12) { _ in
+                    UserMenu(user: user, openPlans: { userMenu = false; openPlans() },
                              openAccount: { userMenu = false; selection = .account },
                              openCareerProfile: { userMenu = false; openCareerProfile() },
                              close: { userMenu = false })
@@ -302,37 +297,43 @@ private struct SessionRow: View {
     }
 }
 
-/// 账户菜单（17 页 03 · A3）：我的额度（剩余积分）、求职画像、个人设置与退出登录。头像和名字就在下面那一行，这里不再重复。
-/// 菜单项 34 高、圆角 8、图标 16、文字 14；右侧积分 13，用完时红色。
+/// 个人菜单（Figma 01 页 420:5580，Web `UserMenu.tsx`）：头像、名字和方案，下面是会员中心（剩余积分）、求职画像、个人设置与退出登录。
 private struct UserMenu: View {
     @Environment(SessionStore.self) private var session
+    @Environment(BillingStore.self) private var billing: BillingStore?
+    let user: User
     let openPlans: () -> Void
     let openAccount: () -> Void
     let openCareerProfile: () -> Void
     let close: () -> Void
-    @State private var summary: BillingSummary?
     @State private var loggingOut = false
 
     var body: some View {
+        let summary = billing?.summary
         VStack(alignment: .leading, spacing: 0) {
-            item("我的额度", symbol: "gauge.with.dots.needle.33percent", trailing: summary.map { "\($0.availableText) 积分" } ?? "—",
-                 warn: summary?.exhausted == true, action: openPlans)
+            HStack(spacing: 10) {
+                UserAvatar(user: user, size: 36)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(user.nickname.isEmpty ? (user.email ?? "我") : user.nickname).font(.system(size: 15, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).frame(height: 22)
+                    Text(summary?.tierLabel ?? " ").font(.system(size: 12)).foregroundStyle(V3.fnt).lineLimit(1).frame(height: 18)
+                }
+            }.padding(.horizontal, 10).padding(.vertical, 6)
+            divider
+            item("会员中心", symbol: "crown", trailing: summary.map { "\($0.availableText) 积分" } ?? "—", warn: summary?.exhausted == true, action: openPlans)
             item("求职画像", symbol: "person", action: openCareerProfile)
             item("个人设置", symbol: "gearshape", action: openAccount)
-            Rectangle().fill(V3.line).frame(height: 1).padding(.vertical, 5).padding(.horizontal, 10)
+            divider
             item(loggingOut ? "正在退出…" : "退出登录", symbol: "rectangle.portrait.and.arrow.right") {
                 guard !loggingOut else { return }
                 loggingOut = true
                 close()
                 Task { await session.signOut() }
             }.disabled(loggingOut)
-        }.padding(6)
-            .task {
-                if let result = try? await session.api.careerRequest(path: "/api/billing/summary", method: "GET", query: [:], body: nil) {
-                    summary = BillingSummary(json: result)
-                }
-            }
+        }.padding(8)
+            .task { await billing?.load(api: session.api) }
     }
+
+    private var divider: some View { Rectangle().fill(V3.line).frame(height: 1).padding(.vertical, 6).padding(.horizontal, 2) }
 
     private func item(_ title: String, symbol: String, trailing: String? = nil, warn: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -340,7 +341,7 @@ private struct UserMenu: View {
                 Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(V3.sub).frame(width: 16, height: 16)
                 Text(title).font(.system(size: 14)).foregroundStyle(V3.txt).frame(maxWidth: .infinity, alignment: .leading)
                 if let trailing { Text(trailing).font(.system(size: 13)).foregroundStyle(warn ? V3.red : V3.fnt).fixedSize() }
-            }.padding(.horizontal, 10).frame(height: 34).contentShape(Rectangle())
+            }.padding(.horizontal, 10).frame(height: 36).contentShape(Rectangle())
         }.buttonStyle(MenuRowStyle(corner: 8))
     }
 }

@@ -81,22 +81,21 @@ struct CareerActionStyle: ButtonStyle {
         return Group {
             switch kind {
             case .outline:
-                label.foregroundStyle(CareerPalette.text).padding(.horizontal, large ? 14 : 10).frame(height: large ? 32 : 28)
-                    .background(configuration.isPressed ? CareerPalette.field : .white, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.black.opacity(0.1)))
+                label.foregroundStyle(CareerPalette.text).padding(.horizontal, large ? 14 : 12).frame(height: large ? 32 : 28)
+                    .glass(pressed: configuration.isPressed)
             case .primary:
-                label.foregroundStyle(.white).padding(.horizontal, large ? 14 : 10).frame(height: large ? 32 : 28)
-                    .background(enabled ? (configuration.isPressed ? Color.black : CareerPalette.text) : Color(hex: 0x9E9E99), in: RoundedRectangle(cornerRadius: 6))
+                label.foregroundStyle(.white).padding(.horizontal, large ? 14 : 12).frame(height: large ? 32 : 28)
+                    .glass(.dark, pressed: configuration.isPressed)
             case .text, .danger:
                 label.foregroundStyle(kind == .danger ? CareerPalette.red : CareerPalette.sub).padding(.horizontal, 10).frame(height: 28)
-                    .background(configuration.isPressed ? CareerPalette.field : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    .background(configuration.isPressed ? CareerPalette.field : .clear, in: Capsule())
             case .link:
                 label.foregroundStyle(CareerPalette.blue)
             case .muted:
                 label.foregroundStyle(configuration.isPressed ? CareerPalette.text : CareerPalette.faint)
             }
         }
-        .opacity(enabled || kind == .primary ? 1 : 0.6)
+        .opacity(enabled ? 1 : kind == .primary ? 0.38 : 0.6)
         .contentShape(Rectangle())
     }
 }
@@ -122,20 +121,6 @@ struct CareerFileBadge: View {
         Text(Self.badge(name)).font(LibraryTypography.sans(8, weight: .medium)).foregroundStyle(CareerPalette.sub)
             .frame(width: size, height: size)
             .overlay(RoundedRectangle(cornerRadius: 7).stroke(CareerPalette.border))
-    }
-}
-
-/// Breadcrumb used by the progress, stage-detail and report pages.
-struct CareerBreadcrumb: View {
-    let back: String
-    let current: String
-    let action: () -> Void
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(back, action: action).buttonStyle(CareerActionStyle(kind: .muted)).titleRowControl()
-            Text("/").foregroundStyle(CareerPalette.faint)
-            Text(current).foregroundStyle(CareerPalette.faint).lineLimit(1)
-        }.font(LibraryTypography.sans(12))
     }
 }
 
@@ -208,12 +193,18 @@ enum CareerErrors {
         }
     }
 
+    /// AI 入口的积分拒绝（Web `creditErrorMessage`）；别的错误为空。
+    static func credit(_ code: String) -> String? {
+        code == "CREDIT_INSUFFICIENT" ? "积分不足，本次 AI 请求没有发出。" : code == "PAID_CREDIT_REQUIRED" ? "这项功能需要开通会员后使用。" : nil
+    }
+
     static func message(_ error: Error) -> String {
         if error is CancellationError { return "操作已取消。" }
         if case APIError.unauthorized = error { return "登录已失效，请重新登录。" }
         if let overlap = ScheduleOverlap.message(error) { return overlap }
         if case APIError.server(let status, let code) = error {
             if let text = CareerTranscript.importError(code) { return text }
+            if let text = credit(code) { return text }
             if code == "LLM_MODEL_NOT_CONFIGURED" { return "请先配置模拟面试的 AI 模型，再生成复盘。" }
             if let text = progress(code) { return text }
             if status == 409 { return "内容已在其他地方更新，请刷新后重试。" }

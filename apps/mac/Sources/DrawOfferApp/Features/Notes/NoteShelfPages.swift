@@ -15,15 +15,15 @@ struct NoteFavoritesPage: View {
         PoolPage {
             VStack(alignment: .leading, spacing: 0) {
                 NoteShelfHead(title: "我的收藏", back: back)
-                if failed { V3LoadFailed { tick += 1 }.padding(.top, 28) }
+                if failed { V3LoadFailed { tick += 1 } }
                 else if let page {
                     if page.items.isEmpty {
-                        NoteEmpty(title: "还没有收藏面经", message: "在面经详情页点击「收藏」，之后可以在这里查看。") { Button("浏览面经", action: back).buttonStyle(CareerPillStyle(kind: .dark)) }
+                        SceneEmpty(scene: "favorite", title: "还没有收藏面经", detail: "在面经详情页点击“收藏”，之后可以在这里查看。") { Button("浏览面经", action: back).buttonStyle(.scene(.dark)) }
                     } else {
                         NoteCards(items: page.items, open: open).padding(.top, 28)
                         NoteMore(cursor: page.nextCursor, loading: loadingMore, more: more)
                     }
-                } else { V3Loading("正在加载我的收藏…").frame(maxWidth: .infinity).padding(.top, 180) }
+                } else { V3Loading("正在加载我的收藏…", retry: { tick += 1 }).frame(maxWidth: .infinity).padding(.top, 180) }
             }
         }
         .task(id: tick) {
@@ -68,27 +68,30 @@ struct NoteMinePage: View {
     @State private var working = false
     @State private var notice: MockNotice?
 
+    /// 一份投稿都没有：不放状态页签
+    private var blank: Bool { tab == .all && page?.items.isEmpty == true }
+
     var body: some View {
         PoolPage {
             VStack(alignment: .leading, spacing: 0) {
                 NoteShelfHead(title: "我的投稿", back: back)
-                tabs.padding(.top, 22)
-                if failed { V3LoadFailed { tick += 1 }.padding(.top, 28) }
+                if !blank { tabs.padding(.top, 22) }
+                if failed { V3LoadFailed { tick += 1 } }
                 else if let page {
                     if !page.items.isEmpty {
                         VStack(spacing: 0) { ForEach(page.items) { row($0) } }.padding(.top, 12)
                         NoteMore(cursor: page.nextCursor, loading: loadingMore, more: more)
                     } else if tab == .all {
-                        NoteEmpty(title: "还没有投稿", message: "完成的模拟面试可以整理成面经投稿。") { Button("查看面试记录") { router?.jump(.mockRecords) }.buttonStyle(CareerPillStyle(kind: .dark)) }
+                        SceneEmpty(scene: "submit", title: "还没有投稿", detail: "把参加过的面试整理成面经，审核通过后可获得 50 积分。") { Button("查看面试记录") { router?.jump(.mockRecords) }.buttonStyle(.scene(.dark)) }
                     } else {
-                        NoteEmpty(title: "这里还没有投稿", message: "更换上方的状态后再试。") { EmptyView() }
+                        SpotEmpty(spot: "doc", title: "这里还没有投稿", detail: "更换上方的状态后再试。")
                     }
-                } else { V3Loading("正在加载我的投稿…").frame(maxWidth: .infinity).padding(.top, 180) }
+                } else { V3Loading("正在加载我的投稿…", retry: { tick += 1 }).frame(maxWidth: .infinity).padding(.top, 180) }
             }
         }
         .overlay { MockNoticeToast(notice: $notice) }
         .centeredSheet(item: $confirming) { note in
-            MockConfirmCard(title: "撤回这份投稿？", desc: "撤回后投稿会删除，之后还可以重新投稿这场面试。", confirm: "撤回", busy: working, onConfirm: { Task { await withdraw(note) } }, onCancel: { confirming = nil })
+            MockConfirmCard(title: "撤回这份投稿？", desc: "撤回后投稿会删除，之后还可以重新投稿这场面试。", confirm: "撤回", danger: true, busy: working, onConfirm: { Task { await withdraw(note) } }, onCancel: { confirming = nil })
         }
         .task(id: "\(tab.rawValue):\(tick)") { await load() }
     }

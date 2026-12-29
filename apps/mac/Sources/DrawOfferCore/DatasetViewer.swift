@@ -71,7 +71,7 @@ public enum DatasetViewer {
         if kind == .audio || kind == .video, let duration, duration > 0 { items.append(formatClock(duration)) }
         items.append(source ? "\(uploadDay(record.raw.text("content_updated_at").nonEmptyValue ?? record.raw.text("created_at"))) 更新"
                             : "\(uploadDay(record.raw.text("created_at"))) 上传")
-        if let label = record.raw.text("interview_label").nonEmptyValue { items.append("已关联 \(label)") }
+        if let label = record.raw.text("interview_label").nonEmptyValue { items.append("关联 \(label)") }
         if ![.audio, .video, .image].contains(kind), active(record) { items.append("正在解析…") }
         return items
     }
@@ -273,8 +273,8 @@ public enum DatasetViewer {
         switch code {
         case "INVALID_DATASET_NAME": return "资料名称不能为空，不能包含路径符号或控制字符。"
         case "DATASET_NOT_FOUND": return "这份资料不存在或你无权操作。"
-        case "FOLDER_NOT_FOUND": return "项目不存在或已被删除，请重新选择。"
-        case "FOLDER_DELETE_CONFIRMATION_REQUIRED": return "项目内包含资料，请确认后再删除。"
+        case "FOLDER_NOT_FOUND": return "文件夹不存在或已被删除，请重新选择。"
+        case "FOLDER_DELETE_CONFIRMATION_REQUIRED": return "文件夹里还有资料，请确认后再删除。"
         case "DATASET_IN_PROGRESS", "DATASET_BUSY": return "资料正在解析，处理完成后再删除。"
         case "DATASET_NOT_RETRYABLE": return "只有解析失败的资料可以重新解析。"
         case "DATASET_SOURCE_UNAVAILABLE": return "原始文件已不可用，请重新上传资料。"

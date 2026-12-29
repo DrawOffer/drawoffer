@@ -152,10 +152,7 @@ struct CoachMarkLayer: View {
                         action.run?()
                     } label: {
                         Text(verbatim: action.label).font(V3.sans(13)).foregroundStyle(V3.txt).lineLimit(1)
-                            .padding(.horizontal, 14.5).frame(height: 33)
-                            .background(Capsule().fill(.white))
-                            .overlay(Capsule().strokeBorder(Color(hex: 0xD6D4CC)))
-                            .contentShape(Capsule())
+                            .padding(.horizontal, 14.5).frame(height: 33).glass()
                     }.buttonStyle(.plain)
                 }
             }.padding(.leading, 42)

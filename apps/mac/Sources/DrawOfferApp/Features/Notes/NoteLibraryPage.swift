@@ -20,6 +20,7 @@ import SwiftUI
 
     func reload() { revision += 1 }
     func clear() { filters = NoteFilters() }
+    func show(direction: String) { filters = NoteFilters(); filters.direction = direction; mode = .jobs }
     func only(company: String) { filters.company = company; mode = .jobs }
 
     func load(_ api: any APIClient) async {
@@ -152,7 +153,7 @@ struct NoteLibraryPage: View {
     }
 
     private var noResult: some View {
-        NoteEmpty(title: "没有符合条件的面经", message: "更换方向，或减少筛选条件。") { Button("清除筛选") { model.clear() }.buttonStyle(PoolGhostStyle()) }
+        SpotEmpty(spot: "search", title: "没有符合条件的面经", detail: "更换岗位、公司或轮次后再试。") { Button("清除筛选") { model.clear() }.buttonStyle(.spot) }
     }
 }
 
@@ -198,6 +199,7 @@ private struct NoteSkeleton: View {
                 }
             }
         }
+        .v3SkeletonFade(0.6)
         .accessibilityElement(children: .ignore).accessibilityLabel(companies ? "正在加载公司…" : "正在加载面经…")
     }
 }

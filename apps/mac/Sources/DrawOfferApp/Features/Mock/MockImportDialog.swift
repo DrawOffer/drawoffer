@@ -44,12 +44,12 @@ struct MockImportDialog: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("导入真实面试").font(V3.serif(20)).foregroundStyle(MockPalette.ink).lineHeight(20, 29, .serif)
                 Text("支持录音或文字稿，导入后会生成复盘并更新长期记忆。").font(V3.sans(14)).foregroundStyle(MockPalette.mute).lineHeight(14, 21)
             }
             MockSeg(label: "导入方式", options: [("file", "文件导入", false), ("paste", "粘贴文字", false)], current: paste ? "paste" : "file", pill: true) { paste = $0 == "paste" }
-                .padding(.top, 24)
+                .padding(.top, 20)
             Group {
                 if paste { pasteBox } else if let file { fileRow(file) } else { dropZone }
             }.padding(.top, 16)
@@ -64,14 +64,14 @@ struct MockImportDialog: View {
                 Button("取消", action: close).buttonStyle(.mock(false)).disabled(busy)
                 Button(busy ? "正在导入…" : "开始导入") { Task { await run() } }.buttonStyle(.mock()).disabled(!ready || busy)
             }
-            .padding(.top, 30)
+            .padding(.top, 24)
         }
         .environment(\.sketchScale, 1)
-        .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 24)
-        .frame(width: 462, alignment: .leading)
+        .padding(24)
+        .frame(width: 520, alignment: .leading)
         .background {
             ZStack {
-                RoundedRectangle(cornerRadius: 18).fill(.white).shadow(color: .black.opacity(0.08), radius: 14, y: 8)
+                RoundedRectangle(cornerRadius: 16).fill(.white).shadow(color: .black.opacity(0.08), radius: 14, y: 8)
                 if menu { Color.white.opacity(0.001).onTapGesture { menu = false } }
             }
         }
@@ -82,7 +82,7 @@ struct MockImportDialog: View {
                     Color.white.opacity(0.001)
                     MockConfirmCard(title: "替换这场的记录？", desc: "\(picked.text("title"))已经有面试记录，替换后会按新记录重新生成复盘。", confirm: "替换并重新复盘",
                                        onConfirm: { Task { await run(replace: true) } }, onCancel: { confirmReplace = false })
-                        .background(.white, in: RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.12), radius: 20, y: 10)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 16)).shadow(color: .black.opacity(0.12), radius: 20, y: 10)
                 }
             }
         }
@@ -129,7 +129,7 @@ struct MockImportDialog: View {
     private func fileRow(_ file: URL) -> some View {
         let bytes = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         return HStack(spacing: 12) {
-            MockFileIcon(format: file.pathExtension.lowercased())
+            FileTypeIcon(format: file.pathExtension, size: 32)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: file.lastPathComponent).font(V3.sans(14)).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.middle).frame(height: 20)
                 Text(verbatim: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).font(V3.sans(12)).monospacedDigit().foregroundStyle(V3.fnt).frame(height: 18)
@@ -308,47 +308,5 @@ struct MockImportDialog: View {
             failed = MockInterviewText.error(error)
             busy = false
         }
-    }
-}
-
-/// 还没上传的本地文件图标（Web `LocalFileIcon`）：折角纸 + 格式字或波形，按类型配色；40 的画法缩到 32。
-private struct MockFileIcon: View {
-    let format: String
-    var body: some View {
-        let video = ["mp4", "mov"].contains(format), audio = ["webm", "m4a", "mp3", "wav", "ogg", "aac"].contains(format)
-        let tone: (paper: UInt32, corner: UInt32, ink: UInt32) = video ? (0xFBF1E6, 0xF2D6B8, 0xD9822B) : audio ? (0xF3EEFA, 0xDDD0F0, 0x8A5CC7)
-            : format == "pdf" ? (0xFBF2F2, 0xF3D3D3, 0xD64545) : format.hasPrefix("doc") ? (0xEAF0FB, 0xC9D7F4, 0x3F6FD8) : (0xF1F1EF, 0xDCDCD8, 0x55554F)
-        let mark = format == "pdf" ? "PDF" : format.hasPrefix("doc") ? "W" : format == "md" ? "MD" : nil
-        Canvas { context, _ in
-            context.scaleBy(x: 0.8, y: 0.8)
-            var paper = Path()
-            paper.move(to: CGPoint(x: 10, y: 2)); paper.addLine(to: CGPoint(x: 24.5, y: 2)); paper.addLine(to: CGPoint(x: 33, y: 10.5)); paper.addLine(to: CGPoint(x: 33, y: 36))
-            paper.addQuadCurve(to: CGPoint(x: 31, y: 38), control: CGPoint(x: 33, y: 38)); paper.addLine(to: CGPoint(x: 10, y: 38))
-            paper.addQuadCurve(to: CGPoint(x: 8, y: 36), control: CGPoint(x: 8, y: 38)); paper.addLine(to: CGPoint(x: 8, y: 4))
-            paper.addQuadCurve(to: CGPoint(x: 10, y: 2), control: CGPoint(x: 8, y: 2)); paper.closeSubpath()
-            context.fill(paper, with: .color(Color(hex: tone.paper)))
-            var corner = Path()
-            corner.move(to: CGPoint(x: 24.5, y: 2)); corner.addLine(to: CGPoint(x: 24.5, y: 8.5))
-            corner.addQuadCurve(to: CGPoint(x: 26.5, y: 10.5), control: CGPoint(x: 24.5, y: 10.5)); corner.addLine(to: CGPoint(x: 33, y: 10.5)); corner.closeSubpath()
-            context.fill(corner, with: .color(Color(hex: tone.corner)))
-            if let mark {
-                context.draw(Text(verbatim: mark).font(.system(size: mark == "W" ? 14 : mark == "MD" ? 11 : 10, weight: .bold)).foregroundColor(Color(hex: tone.ink)), at: CGPoint(x: 20.5, y: 27))
-                return
-            }
-            var ink = Path()
-            if video {
-                ink.move(to: CGPoint(x: 16.5, y: 18.5)); ink.addLine(to: CGPoint(x: 16.5, y: 31)); ink.addLine(to: CGPoint(x: 26.5, y: 24.75)); ink.closeSubpath()
-                context.fill(ink, with: .color(Color(hex: tone.ink))); return
-            }
-            if audio {
-                for (x, y, h) in [(12.0, 23.5, 3.0), (15.5, 20.5, 9.0), (19.0, 18.0, 14.0), (22.5, 21.5, 7.0), (26.0, 19.5, 11.0), (29.0, 23.0, 3.0)] {
-                    ink.move(to: CGPoint(x: x, y: y)); ink.addLine(to: CGPoint(x: x, y: y + h))
-                }
-            } else {
-                for (y, w) in [(20.0, 14.0), (24.5, 14.0), (29.0, 9.0)] { ink.move(to: CGPoint(x: 13, y: y)); ink.addLine(to: CGPoint(x: 13 + w, y: y)) }
-            }
-            context.stroke(ink, with: .color(Color(hex: tone.ink)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-        }
-        .frame(width: 32, height: 32).accessibilityHidden(true)
     }
 }

@@ -99,6 +99,8 @@ private struct ModalScroll<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView(.vertical) { ModalFit(room: max(0, room)) { content } }.scrollBounceBehavior(.basedOnSize)
+            // 系统设为始终显示滚动条时，滚动条会占掉右侧一条宽度，弹窗左右留白就不等了
+            .scrollIndicators(.never)
     }
 }
 
@@ -119,20 +121,25 @@ private struct ModalFit: Layout {
     }
 }
 
-/// Sheet 外观：白底、四角 12、10% 黑描边、窗口级阴影。
+/// 弹窗外观（Figma「macOS / 弹窗阴影」）：白底、四角 16、细描边、一层大而柔的阴影。
 private struct ModalCard<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         content
             .background(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.black.opacity(0.1)))
-            .shadow(color: .black.opacity(0.18), radius: 28, y: 14)
-            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .modalChrome()
     }
 }
 
 extension View {
+    /// 弹窗的描边与阴影；自己画外框的弹窗（`centeredPanel`）也用它。
+    func modalChrome() -> some View {
+        overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.black.opacity(0.1), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.2), radius: 28, y: 20)
+            .shadow(color: .black.opacity(0.14), radius: 0.75)
+    }
+
     /// 弹窗的设计尺寸：窗口放得下就是这么大，放不下时跟着收小，里面的滚动区自己滚。用在有滚动区的弹窗上，代替写死的 `frame(width:height:)`。
     func modalFrame(width: CGFloat, height: CGFloat, alignment: Alignment = .center) -> some View {
         frame(minWidth: 0, idealWidth: width, maxWidth: width, minHeight: 0, idealHeight: height, maxHeight: height, alignment: alignment)
@@ -151,7 +158,7 @@ extension View {
         modifier(CenteredItemSheetModifier(item: item, onDismiss: onDismiss, sheet: content))
     }
 
-    /// 与 `.alert(_:isPresented:actions:message:)` 相同：260 宽、花标、按钮竖排（设计稿 00 页 Alert 89:35）。
+    /// 与 `.alert(_:isPresented:actions:message:)` 相同：400 宽，衬线标题 + 一句说明，按钮在右下横排。`actions` 里先写主按钮、最后写「取消」，画出来从右往左排。
     func centeredAlert<Actions: View, Message: View>(_ title: String, isPresented: Binding<Bool>,
                                                      @ViewBuilder actions: @escaping () -> Actions,
                                                      @ViewBuilder message: @escaping () -> Message) -> some View {
@@ -233,7 +240,7 @@ private struct CenteredAlertModifier<Actions: View, Message: View>: ViewModifier
 
 // MARK: Alert
 
-/// 设计稿 Alert：260 宽、花标 48、标题 13 半粗、说明 11、按钮竖排撑满；点任何按钮都会关闭（与系统 Alert 一致）。
+/// 确认框：400 宽、四边 24，标题说明距 4，说明与按钮距 24；点任何按钮都会关闭（与系统 Alert 一致）。
 private struct AlertCard<Actions: View, Message: View>: View {
     let title: String
     let close: () -> Void
@@ -241,38 +248,73 @@ private struct AlertCard<Actions: View, Message: View>: View {
     @ViewBuilder let message: () -> Message
 
     var body: some View {
-        VStack(spacing: 0) {
-            AppIconImage().frame(width: 48, height: 48).accessibilityHidden(true)
-            Text(title).font(V3.sans(13, weight: .semibold)).foregroundStyle(V3.txt).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
-            message().font(V3.sans(11)).foregroundStyle(V3.sub).multilineTextAlignment(.center).lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-            VStack(spacing: 8) { actions() }
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(V3.serif(20)).foregroundStyle(V3.txt).lineHeight(20, 28, .serif).fixedSize(horizontal: false, vertical: true)
+            message().font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 20)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+            TrailingRow(spacing: 8) { actions() }
                 .buttonStyle(AlertActionStyle(close: close))
-                .padding(.top, 16)
+                .padding(.top, 24)
         }
-        .padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
-        .frame(width: 260)
-        .background(.white, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.black.opacity(0.1)))
-        .shadow(color: .black.opacity(0.2), radius: 24, y: 12)
+        .padding(24).frame(width: 400, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 16))
+        .modalChrome()
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
 }
 
-/// 按钮按 role 着色：普通是墨黑主按钮、destructive 红色、cancel 浅灰（并接 Esc）；点完先执行动作再关闭。
+/// 从右往左排的一行：第一个在最右。
+private struct TrailingRow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = sizes.map(\.width).reduce(0, +) + spacing * CGFloat(max(0, sizes.count - 1))
+        return CGSize(width: max(width, proposal.width ?? width), height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.maxX
+        for subview in subviews {
+            subview.place(at: CGPoint(x: x, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+            x -= subview.sizeThatFits(.unspecified).width + spacing
+        }
+    }
+}
+
+private struct AlertSecondaryKey: EnvironmentKey { static let defaultValue = false }
+
+private extension EnvironmentValues {
+    var alertSecondary: Bool {
+        get { self[AlertSecondaryKey.self] }
+        set { self[AlertSecondaryKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// 确认框里不是主操作、也不是「取消」的那个按钮：画成白玻璃，不接 Esc。
+    func alertSecondary() -> some View { environment(\.alertSecondary, true) }
+}
+
+/// 按钮按 role 着色：普通是墨黑主按钮、destructive 红色、cancel 白色（并接 Esc）；点完先执行动作再关闭。
 private struct AlertActionStyle: PrimitiveButtonStyle {
     let close: () -> Void
-    func makeBody(configuration: Configuration) -> some View {
-        let role = configuration.role
-        let kind: AlertButtonStyle.Kind = role == .destructive ? .danger : role == .cancel ? .secondary : .primary
-        return Button(role: role) {
-            configuration.trigger()
-            close()
-        } label: { configuration.label }
-            .buttonStyle(AlertButtonStyle(kind: kind))
-            .modifier(CancelShortcut(active: role == .cancel))
+    func makeBody(configuration: Configuration) -> some View { Action(configuration: configuration, close: close) }
+
+    private struct Action: View {
+        let configuration: PrimitiveButtonStyleConfiguration
+        let close: () -> Void
+        @Environment(\.alertSecondary) private var secondary
+        var body: some View {
+            let role = configuration.role
+            Button(role: role) {
+                configuration.trigger()
+                close()
+            } label: { configuration.label }
+                .buttonStyle(V3ButtonStyle(kind: role == .destructive ? .danger : role == .cancel || secondary ? .ghost : .dark, height: 36))
+                .modifier(CancelShortcut(active: role == .cancel))
+        }
     }
 }
 

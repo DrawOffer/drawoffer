@@ -41,9 +41,8 @@ struct JobPoolJob: View {
                 V3Page(top: 38) {
                     VStack(alignment: .leading, spacing: 0) {
                         PoolCrumbs(back: root, current: "岗位不存在")
-                        PoolState(title: "没有找到这个岗位", message: "岗位可能已被移除，或链接不完整。", width: 314, stage: 96,
-                                  art: { PoolUnavailableArt(tag: "链接已失效") }) {
-                            Button("返回岗位广场", action: root).buttonStyle(PoolGhostStyle())
+                        SpotEmpty(spot: "gone", title: "没有找到这个岗位", detail: "岗位可能已被移除，或链接不完整。") {
+                            Button("返回岗位广场", action: root).buttonStyle(.spot)
                         }
                     }
                 }
@@ -51,7 +50,7 @@ struct JobPoolJob: View {
                 V3Page(top: 38) {
                     VStack(alignment: .leading, spacing: 0) {
                         PoolCrumbs(back: root, current: "岗位详情")
-                        PoolError(title: "岗位详情暂时无法加载", message: "网络不稳定或服务暂时不可用，稍后重试即可。") { revision += 1 }
+                        V3LoadFailed { revision += 1 }
                     }
                 }
             default:
@@ -329,13 +328,12 @@ struct JobPoolJob: View {
             } else {
                 Button { Task { await joinJob(job) } } label: {
                     Text(join.joiningID == job.text("id") ? "正在加入…" : "加入求职进程").font(V3.sans(14, weight: .medium)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 40).background(V3.txt, in: Capsule()).contentShape(Capsule())
+                        .frame(maxWidth: .infinity).frame(height: 40).glass(.dark)
                 }.buttonStyle(.plain).disabled(join.joiningID != nil).opacity(join.joiningID != nil ? 0.6 : 1)
             }
             if let url = URL(string: job.text("source_url")) {
                 Link(destination: url) {
-                    Text("去官网投递 ↗").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).frame(maxWidth: .infinity).frame(height: 40)
-                        .background(.white, in: Capsule()).overlay(Capsule().stroke(V3.cl)).contentShape(Capsule())
+                    Text("去官网投递 ↗").font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).frame(maxWidth: .infinity).frame(height: 40).glass()
                 }.buttonStyle(.plain)
             }
             if let deadline, !closed, let parsed = JobPool.deadline(deadline) { deadlineText(parsed) }

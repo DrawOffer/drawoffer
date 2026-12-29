@@ -53,7 +53,6 @@ struct ResumeEditorView: View {
     @State private var draftTimer: Task<Void, Never>?
     /// 这台电脑上没保存的修改写在旧版本上：等用户选留哪一份，选之前不动草稿文件。
     @State private var draftConflict: ResumeLocalDraft?
-    @State private var menuHover = false
     @State private var exporting = false
     @State private var importWarnings: [String] = []
     /// 新建引导（A2，Web `GuideFlow`）：引导进行中时整页换成引导——顶栏换成六步进度，纸右边一列一次问一件事。
@@ -84,10 +83,10 @@ struct ResumeEditorView: View {
             if !importWarnings.isEmpty { importBanner }
             if loading && record == nil { V3Loading("正在读取简历…").frame(maxWidth: .infinity, maxHeight: .infinity).background(Self.canvas) }
             else if record == nil {
-                VStack(spacing: 10) {
-                    Text(error ?? "简历读取失败。").font(V3.sans(13)).foregroundStyle(V3.red)
-                    Button("重试") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Self.canvas)
+                SpotEmpty(spot: "failed", title: "无法打开这份简历", detail: error ?? "简历读取失败。") {
+                    Button("返回主页", action: leave).buttonStyle(.spot)
+                    Button("重新尝试") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36, width: 132))
+                }.background(Self.canvas)
             } else {
                 canvasArea
             }
@@ -110,7 +109,7 @@ struct ResumeEditorView: View {
         // Web `ConfirmDialog`「修改还没保存」：暂不保存（修改留在这台电脑，下次打开时恢复）/ 保存并离开
         .centeredConfirmation(ResumeSave.leaveTitle, isPresented: $confirmLeave) {
             Button(ResumeSave.leaveConfirm) { Task { await saveAndLeave() } }.keyboardShortcut(.defaultAction)
-            Button(ResumeSave.leaveDiscard) { leaveNow() }
+            Button(ResumeSave.leaveDiscard) { leaveNow() }.alertSecondary()
             Button("取消", role: .cancel) {}
         } message: { Text(ResumeSave.leaveMessage) }
         // 必须选一个：没有「取消」，Esc 不关
@@ -273,68 +272,60 @@ struct ResumeEditorView: View {
 
     // MARK: Toolbar & preview
 
-    /// 顶栏（Web DRAWOFFER2-157 I 区 `.wbs-head`，Figma 04 页 5870:2945；Mac 稿 03 页还没有这一版，照 Web）：
-    /// 左上只有返回（28×28 圆形，平时透明、悬停浅灰底）；简历名在整个窗口正中、点了直接改名；
-    /// 右上“保存”（无边框文字，没改动时置灰，⌘S）+ 最右“⋯”菜单（撤销 / 重做、排版 / 模板、导出 PDF）。
+    /// 顶栏（Figma 04 页 04 分区）：左 ← | 排版 模板；简历名在整个窗口正中、点了直接改名；
+    /// 右 撤销 重做 | 保存 +「导出 PDF」浅灰胶囊。没有改动时保存显示灰字“已保存”。
     /// 整行 52 高，与红绿灯同一中线（y=26），左边让开红绿灯（`TitleRow.start`）。
     private var toolbar: some View {
-        ZStack {
-            HStack(spacing: 6) {
+        let open: ResumeEditorMenu.Command? = typeOpen ? .type : templateOpen ? .template : nil
+        let locked = busy || conflict || record == nil
+        let items = ResumeEditorMenu.items(canUndo: canUndo && !busy, canRedo: canRedo && !busy, openCard: open, exporting: exporting,
+                                           typeDisabled: locked, templateDisabled: locked, exportDisabled: exporting || record == nil)
+        let item = Dictionary(uniqueKeysWithValues: items.compactMap { entry in entry.command.map { ($0, entry) } })
+        return ZStack {
+            HStack(spacing: 2) {
                 Button { leave() } label: {
                     Image(systemName: "arrow.left").font(.system(size: 14)).frame(width: 28, height: 28).contentShape(Circle())
-                }.buttonStyle(HeadBackStyle()).help("返回我的简历").accessibilityLabel("返回我的简历")
+                }.buttonStyle(HeadIconStyle()).help("返回我的简历").accessibilityLabel("返回我的简历")
+                divider
+                command(item[.type]); command(item[.template])
                 Spacer(minLength: 16)
-                if conflict { Button("重新载入") { Task { await load() } }.buttonStyle(HeadSaveStyle(strong: true)) }
-                Button(ResumeSave.buttonLabel(saveStatus)) { Task { await save() } }
-                    .buttonStyle(HeadSaveStyle())
+                iconCommand(item[.undo], "arrow.uturn.backward").keyboardShortcut("z", modifiers: .command)
+                iconCommand(item[.redo], "arrow.uturn.forward").keyboardShortcut("z", modifiers: [.command, .shift])
+                divider
+                if conflict { Button("重新载入") { Task { await load() } }.buttonStyle(HeadTextStyle(strong: true)) }
+                Button(ResumeSave.headLabel(saveStatus, dirty: dirty)) { Task { await save() } }
+                    .buttonStyle(HeadTextStyle(strong: true))
                     .disabled(!ResumeSave.buttonEnabled(loaded: record != nil, dirty: dirty, status: saveStatus, pending: uploading || conflict))
                     .keyboardShortcut("s", modifiers: .command)
                     .help("保存到云端（⌘S）")
-                headMenu
+                if let export = item[.export] {
+                    Button(export.label) { perform(.export) }.buttonStyle(HeadTextStyle(strong: true, filled: true)).disabled(!export.enabled).padding(.leading, 4)
+                }
             }
             .padding(.leading, TitleRow.start).padding(.trailing, 14)
-            // 简历名在整个窗口正中（Web `.wbs-head-title` left:50%，最宽 360），不随左边给红绿灯让出的位置偏右
-            TitleField(title: $title).frame(maxWidth: 360).disabled(saving && panel == "template")
+            // 简历名在整个窗口正中，不随左边给红绿灯让出的位置偏右；窄窗口给两侧按钮让位
+            TitleField(title: $title).frame(maxWidth: 300).disabled(saving && panel == "template")
         }
         .frame(height: MainWindowSize.titleRow)
         .background(Self.canvas)
     }
 
-    /// Web `WorkbenchHeadMenu`：系统下拉菜单，快捷键提示与勾选态由系统画。
-    private var headMenu: some View {
-        let open: ResumeEditorMenu.Command? = typeOpen ? .type : templateOpen ? .template : nil
-        let items = ResumeEditorMenu.items(canUndo: canUndo && !busy, canRedo: canRedo && !busy, openCard: open, exporting: exporting,
-                                           typeDisabled: busy || conflict || record == nil, templateDisabled: busy || conflict || record == nil,
-                                           exportDisabled: exporting || record == nil)
-        return Menu {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                if let command = item.command {
-                    menuEntry(item, command)
-                } else {
-                    Divider()
-                }
-            }
-        } label: {
-            Image(systemName: "ellipsis").font(.system(size: 14, weight: .medium))
+    private var divider: some View { Rectangle().fill(Color.black.opacity(0.1)).frame(width: 1, height: 16).padding(.horizontal, 6) }
+
+    /// 排版、模板：文字按钮，卡片开着时垫浅灰底。
+    @ViewBuilder private func command(_ item: ResumeEditorMenu.Item?) -> some View {
+        if let item, let name = item.command {
+            Button(item.label) { perform(name) }.buttonStyle(HeadTextStyle(filled: item.checked)).disabled(!item.enabled)
+                .accessibilityAddTraits(item.checked ? .isSelected : [])
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .frame(width: 28, height: 28)
-        .background(Circle().fill(Color.black.opacity(menuHover ? 0.06 : 0)))
-        .onHover { menuHover = $0 }
-        .help("编辑器操作").accessibilityLabel("编辑器操作")
     }
 
-    @ViewBuilder private func menuEntry(_ item: ResumeEditorMenu.Item, _ command: ResumeEditorMenu.Command) -> some View {
-        switch command {
-        case .undo:
-            Button(item.label) { perform(command) }.keyboardShortcut("z", modifiers: .command).disabled(!item.enabled)
-        case .redo:
-            Button(item.label) { perform(command) }.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!item.enabled)
-        case .type, .template:
-            Toggle(item.label, isOn: Binding(get: { item.checked }, set: { _ in perform(command) })).disabled(!item.enabled)
-        case .export:
-            Button(item.label) { perform(command) }.disabled(!item.enabled)
+    private func iconCommand(_ item: ResumeEditorMenu.Item?, _ icon: String) -> some View {
+        Button { if let name = item?.command { perform(name) } } label: {
+            Image(systemName: icon).font(.system(size: 13)).frame(width: 28, height: 28).contentShape(Circle())
         }
+        .buttonStyle(HeadIconStyle()).disabled(item?.enabled != true)
+        .help("\(item?.label ?? "")（\(item?.hint ?? "")）").accessibilityLabel(item?.label ?? "")
     }
 
     private func perform(_ command: ResumeEditorMenu.Command) {
@@ -383,7 +374,7 @@ struct ResumeEditorView: View {
                         Button("") { setZoom(1) }.keyboardShortcut("0", modifiers: .command)
                     }.opacity(0).accessibilityHidden(true)
                 }
-        } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+        } else { V3Loading("正在读取简历…").frame(maxWidth: .infinity, maxHeight: .infinity) }
     }
 
     private func handlePaper(_ event: ResumeEditorEvent) {
@@ -679,32 +670,33 @@ struct ResumeEditorView: View {
 
 }
 
-
-
-
-/// Web `.wbs-back`：28×28 圆形，#55554f；悬停 6% 黑底、墨黑。
-private struct HeadBackStyle: ButtonStyle {
+/// 顶栏图标按钮：28×28 圆形，平时透明，悬停浅灰底。
+private struct HeadIconStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
+        let on = enabled && (hover || configuration.isPressed)
         configuration.label
-            .foregroundStyle(hover || configuration.isPressed ? V3.txt : Color(hex: 0x55554F))
-            .background(hover || configuration.isPressed ? Color.black.opacity(0.06) : .clear, in: Circle())
+            .foregroundStyle(!enabled ? Color(hex: 0xC4C4BD) : on ? V3.txt : Color(hex: 0x3B3B37))
+            .background(on ? Color.black.opacity(0.06) : .clear, in: Circle())
             .onHover { hover = $0 }
             .titleRowControl()
     }
 }
 
-/// Web `.wbs-save`：28 高胶囊、左右 16、12/500；平时 #55554f，悬停 4% 黑底墨黑，禁用 #b9b9b2。
-private struct HeadSaveStyle: ButtonStyle {
+/// 顶栏文字按钮：30 高、13 号；`strong` 墨黑中粗（保存、导出），`filled` 垫浅灰胶囊（导出、开着的卡片）。
+private struct HeadTextStyle: ButtonStyle {
     var strong = false
+    var filled = false
     @Environment(\.isEnabled) private var enabled
     @State private var hover = false
     func makeBody(configuration: Configuration) -> some View {
+        let on = enabled && (hover || configuration.isPressed)
         configuration.label
-            .font(V3.sans(12, weight: .medium)).lineLimit(1)
-            .foregroundStyle(!enabled ? Color(hex: 0xB9B9B2) : strong || hover ? V3.txt : Color(hex: 0x55554F))
-            .padding(.horizontal, 16).frame(minWidth: 56, minHeight: 28)
-            .background(enabled && (hover || configuration.isPressed) ? Color.black.opacity(0.04) : .clear, in: Capsule())
+            .font(V3.sans(13, weight: strong ? .medium : .regular)).lineLimit(1).fixedSize()
+            .foregroundStyle(!enabled ? Color(hex: 0x8A8A83) : strong || on ? V3.txt : Color(hex: 0x3B3B37))
+            .padding(.horizontal, filled && strong ? 16 : 12).frame(height: 30)
+            .background(Color.black.opacity(filled ? (on ? 0.09 : 0.055) : on ? 0.04 : 0), in: Capsule())
             .contentShape(Capsule())
             .onHover { hover = $0 }
             .titleRowControl()

@@ -1,29 +1,36 @@
 import DrawOfferCore
 import SwiftUI
 
-/// 12 · 安排时间与修改时间（Figma 07 页 84:523，12.01–12.03；Web `progress/ScheduleDialogs.tsx`）：
-/// 和推进弹窗同一套骨架——面包屑「投递 › 安排时间」、衬线标题、备注、一排固定宽度的属性胶囊，
-/// 时间在胶囊下方的浮层里按日历填（12.04 统一日期时间选择器）。时间撞上本人另一场安排时（409 `INTERVIEW_SCHEDULE_OVERLAP`）
-/// 说清撞上的是哪一场并禁用保存，改了时间才能再保存；不提供「仍然保存」（Web #1560）。
+/// 安排时间、修改时间和日程详情（Figma 07 页 456:5093；Web `progress/ScheduleDialogs.tsx`），和更新进度同一套版式。
+/// 时间撞上本人另一场安排时（409 `INTERVIEW_SCHEDULE_OVERLAP`）说清撞上的是哪一场并禁用保存，改了时间才能再保存（Web #1560）。
 /// 接口：安排用 `interview-sessions` + `answer-plan`；修改用 `reschedule` 与 `PUT interview-sessions/{id}`。
 struct CareerScheduleSheet: View {
     enum Target {
-        /// 当前阶段还没有排期：安排时间（12.01 / 12.02）。
+        /// 当前阶段还没有排期：安排时间。
         case arrange(JSONValue)
-        /// 已经排了期：修改时间（12.03）。
+        /// 已经排了期：修改时间；已取消的只改说明。
         case edit(JSONValue)
+    }
+    /// 从面试日程点开一场还没结束的安排：没改动时底部是去记录、模拟和进入，改了才换成「取消 + 保存修改」。
+    struct Detail {
+        /// 笔试、测评、AI 面试不问面试官。
+        let askInterviewer: Bool
+        let enterLabel: String
+        let openRecord: () -> Void
+        let practice: (() -> Void)?
     }
 
     let target: Target
-    /// 修改时间时用来写面包屑的投递；没有时读场次里的公司与岗位。
+    /// 修改时间时用来写公司和岗位的投递；没有时读场次里的。
     var application: JSONValue? = nil
+    var detail: Detail? = nil
     let api: any APIClient
     let close: () -> Void
     /// 保存完成；带一句提示时由调用方显示（部分步骤失败）。
     let saved: (String?) -> Void
 
     private static let writtenTypes: Set<String> = ["assessment", "written_test", "ai_interview"]
-    private static let modes: [(String, String)] = [("video", "视频"), ("onsite", "现场"), ("phone", "电话"), ("other", "其他")]
+    private static let modes: [(id: String, name: String)] = [("video", "视频"), ("onsite", "现场"), ("phone", "电话"), ("other", "其他")]
 
     @State private var prepared = false
     @State private var windowed = false
@@ -63,154 +70,86 @@ struct CareerScheduleSheet: View {
     private var readOnlySchedule: Bool { session.map { $0.text("status") == "cancelled" } ?? false }
     private var correctingHistory: Bool { !readOnlySchedule && session?.text("status") == "completed" }
     private var sessionWindow: Bool { session?.text("schedule_kind") == "open_window" }
-    /// 安排时：笔试类默认截止前完成；AI 面试后端只允许按时参加。
+    /// 安排时笔试类默认截止前完成。
     private var isWindow: Bool { session != nil ? sessionWindow : written && windowed }
     private var usesLocation: Bool { written && arranging != nil ? false : mode == "onsite" || mode == "other" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            crumbs.padding(.horizontal, 25).padding(.top, 19)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(V3.serif(24)).foregroundStyle(V3.txt).frame(height: 34)
-                // macOS 26 上字段带 foregroundStyle 时 prompt 颜色会被盖掉：占位字自己叠
-                TextField("", text: $note, axis: .vertical)
-                    .textFieldStyle(.plain).font(V3.sans(14)).foregroundStyle(V3.txt).lineLimit(1...4).accessibilityLabel("备注")
-                    .overlay(alignment: .topLeading) {
-                        if note.isEmpty { Text(notePlaceholder).font(V3.sans(14)).foregroundStyle(V3.fnt).allowsHitTesting(false) }
-                    }
-                    .onChange(of: note) { _, _ in touched() }
-                if let conflict {
-                    HStack(alignment: .top, spacing: 8) {
-                        Circle().fill(V3.orange).frame(width: 5, height: 5).padding(.top, 7)
-                        Text(conflict).font(V3.sans(12.5)).foregroundStyle(V3.sub).fixedSize(horizontal: false, vertical: true)
-                    }.padding(.top, 4).accessibilityElement(children: .combine)
-                }
-            }.padding(.horizontal, 25).padding(.top, 23)
-            props.padding(.horizontal, 25).padding(.top, 20)
-            if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).padding(.horizontal, 25).padding(.top, 12) }
-            Rectangle().fill(V3.line).frame(height: 1).padding(.top, 20)
-            HStack(spacing: 10) {
-                Spacer(minLength: 0)
-                Button("取消", action: close).buttonStyle(V3ButtonStyle(kind: .ghost)).disabled(busy).keyboardShortcut(.cancelAction)
-                Button(busy ? "正在保存…" : submitLabel) { Task { await save() } }
-                    .buttonStyle(V3ButtonStyle(kind: .dark)).disabled(busy || conflict != nil || (session != nil && !changed))
-            }.padding(.horizontal, 25).padding(.vertical, 15)
-        }
-        .frame(width: 640, alignment: .leading)
-        // 12.01–12.03 属性格按稿定宽（212 / 88 / 130）；推进弹窗那边按内容撑开
-        .environment(\.careerPropFixedWidth, true)
-        .interactiveDismissDisabled(busy)
+        FlowDialog(art: .date, note: Binding(get: { note }, set: { note = $0; touched() }),
+                   // 以前写的长备注照原样留着，不截断
+                   noteLimit: max(2000, session?.text("preparation_note").count ?? 0), problem: conflict ?? error, busy: busy) {
+            FlowJobLine(company: company, job: app.text("job_title_snapshot").nonEmptyValue ?? session?.text("job_title") ?? "",
+                        logo: app.text("company_logo_url").nonEmptyValue ?? session?.text("company_logo_url") ?? "", api: api)
+        } title: {
+            FlowTitle(lead: session == nil ? "安排" : readOnlySchedule ? "编辑" : "修改", mark: label, tail: readOnlySchedule || correctingHistory ? "信息" : "时间")
+        } fields: { fields.disabled(busy) } foot: { foot }
         .onAppear(perform: prepare)
     }
 
-    private var title: String {
-        if session == nil { return "安排\(label)时间" }
-        if readOnlySchedule { return "编辑\(label)信息" }
-        return correctingHistory ? "修改\(label)信息" : "修改\(label)时间"
-    }
-    private var notePlaceholder: String {
-        if session == nil { return written ? "添加准备提醒，比如复习两道算法题…" : "添加准备提醒，比如整理两个项目案例…" }
-        return readOnlySchedule ? "记录面试官、问到的重点或后续跟进事项" : "添加备注，比如需要准备的材料或注意事项…"
-    }
-    private var submitLabel: String { session == nil ? "保存安排" : readOnlySchedule ? "保存" : "保存修改" }
+    private var company: String { app.text("company_name_snapshot").nonEmptyValue ?? session?.text("company_name") ?? "" }
 
-    // MARK: 面包屑
-
-    private var crumbs: some View {
-        let company = app.text("company_name_snapshot").nonEmptyValue ?? session?.text("company_name") ?? ""
-        let job = [company, app.text("job_title_snapshot").nonEmptyValue ?? session?.text("job_title") ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-        let state = session == nil ? "待安排" : readOnlySchedule ? "已结束" : correctingHistory ? "已完成" : "已安排"
-        let step = session == nil ? "安排时间" : readOnlySchedule || correctingHistory ? "编辑信息" : "修改时间"
-        return HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Text(String(company.prefix(1)).nonEmptyValue ?? "企").font(V3.sans(9, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 16, height: 16).background(V3.txt, in: RoundedRectangle(cornerRadius: 4))
-                Text(job.nonEmptyValue ?? label).font(V3.sans(12.5)).foregroundStyle(V3.sub).lineLimit(1).truncationMode(.tail)
-                Text("\(label) · \(state)").font(V3.sans(11, weight: .medium)).foregroundStyle(V3.fnt).lineLimit(1).fixedSize()
+    @ViewBuilder private var foot: some View {
+        if let detail {
+            V3TextLink(title: "查看求职记录", action: detail.openRecord)
+            if changed {
+                FlowFootButtons(label: "保存修改", busy: busy, disabled: conflict != nil, close: { fill(); touched() }) { Task { await save() } }
+            } else {
+                let meeting = ["onsite", "other"].contains(session?.text("mode") ?? "") ? nil : URL(string: session?.text("meeting_url") ?? "").flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
+                Spacer(minLength: 0)
+                Button("关闭", action: close).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36, width: 72)).keyboardShortcut(.cancelAction)
+                if let practice = detail.practice { Button("模拟这场面试", action: practice).buttonStyle(V3ButtonStyle(kind: meeting == nil ? .dark : .ghost, height: 36)) }
+                if let meeting { Button(detail.enterLabel) { NSWorkspace.shared.open(meeting) }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36, width: 108)) }
             }
-            .padding(.horizontal, 8).frame(height: 28).frame(maxWidth: 320, alignment: .leading)
-            .background(V3.field, in: RoundedRectangle(cornerRadius: 6)).help(job)
-            Text("›").font(V3.sans(13)).foregroundStyle(V3.fnt2)
-            HStack(spacing: 5) {
-                Image(systemName: step == "编辑信息" ? "pencil" : "calendar").font(.system(size: 11))
-                Text(step).font(V3.sans(12.5, weight: .medium))
-            }.foregroundStyle(V3.blue).padding(.horizontal, 8).frame(height: 28).background(V3.blueSoft, in: RoundedRectangle(cornerRadius: 6))
-            Spacer(minLength: 0)
+        } else {
+            FlowFootButtons(label: session == nil ? "保存安排" : readOnlySchedule ? "保存" : "保存修改", busy: busy,
+                            disabled: conflict != nil || (session != nil && !changed), close: close) { Task { await save() } }
         }
     }
 
-    // MARK: 属性胶囊
+    // MARK: 字段
 
-    @ViewBuilder private var props: some View {
-        HStack(spacing: 8) {
-            if !readOnlySchedule {
-                CareerAdvanceProp(icon: "calendar", width: isWindow ? 248 : 212, value: timeValue, placeholder: isWindow ? "选择日期" : "选择时间",
-                                  aside: isWindow ? CareerAdvanceSheet.left(isWindow && session != nil ? endAt : deadline) : (minutesText(minutes), false)) {
-                    timePop
+    @ViewBuilder private var fields: some View {
+        if !readOnlySchedule {
+            FlowPopField(label: "时间", value: timeValue, placeholder: isWindow ? "选择日期" : "选择时间") { _ in timePop }
+            if !isWindow { FlowDurationField(minutes: binding($minutes)) }
+            else if session == nil {
+                FlowPopField(label: "作答计划", value: planAt.map(FlowText.time)) { _ in
+                    CareerTimePop(slots: [CareerTimeSlot(key: "plan", label: "开始", value: binding($planAt), clearable: true)], duration: ("用时", binding($planMinutes)))
                 }
             }
-            if session == nil && isWindow {
-                CareerAdvanceProp(icon: "clock", width: 156, value: planAt.map { CareerAdvanceFormat.dateText($0, time: true) + " · " + minutesText(planMinutes) }, placeholder: "作答计划") {
-                    CareerTimePop(slots: [CareerTimeSlot(key: "plan", label: "开始", value: binding($planAt), clearable: true)],
-                                  duration: ("用时", binding($planMinutes)), hint: "只是给自己排的时间，不改官方截止")
-                }
+            if session != nil || !written {
+                FlowSelectField(label: "方式", value: Self.modes.first { $0.id == mode }?.name, options: session?.text("mode") == "other" ? Self.modes : Array(Self.modes.prefix(3)), selected: mode) { mode = $0; touched() }
             }
-            if !readOnlySchedule && !(session == nil && written) {
-                Menu {
-                    ForEach(modeOptions, id: \.0) { item in Button(item.1 + (mode == item.0 ? " ✓" : "")) { mode = item.0; touched() } }
-                } label: {
-                    CareerAdvancePropLabel(icon: mode == "phone" ? "phone" : usesLocation ? "mappin" : "video",
-                                           text: Self.modes.first { $0.0 == mode }?.1 ?? "视频", empty: false, width: 88, chevron: true)
-                }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("方式")
-            }
-            if !readOnlySchedule || !usesLocation {
-                CareerAdvanceTextProp(icon: usesLocation ? "mappin" : "link", label: linkLabel, text: Binding(get: { link }, set: { link = $0; touched() }),
-                                      width: session != nil ? (isWindow || readOnlySchedule ? 200 : 160) : written ? 156 : 130,
-                                      placeholder: usesLocation ? "例如：北京市海淀区示例大厦" : "粘贴链接", limit: usesLocation ? 500 : 2048)
-            }
-            if session == nil && !written {
-                CareerAdvanceTextProp(icon: "person", label: "面试官", text: $interviewer, width: 130, placeholder: "例如：李老师 · 技术负责人", limit: 100)
-            }
+        }
+        if !readOnlySchedule || !usesLocation {
+            FlowTextField(label: linkLabel, text: binding($link), placeholder: usesLocation ? "例如：北京市海淀区示例大厦" : "粘贴链接", limit: usesLocation ? 500 : 2048)
+        }
+        if detail?.askInterviewer == true {
+            FlowTextField(label: "面试官", text: binding($interviewer), placeholder: "例如：李老师 · 技术负责人", limit: 100)
         }
     }
 
-    private var modeOptions: [(String, String)] { session?.text("mode") == "other" ? Self.modes : Array(Self.modes.prefix(3)) }
     private var linkLabel: String {
         if session == nil { return written ? "\(kindLabel)链接" : usesLocation ? "面试地点" : "会议链接" }
-        let kind = written ? "笔试" : "面试"
+        let kind = written ? kindLabel : "面试"
         return usesLocation ? "\(kind)地点" : written ? "\(kind)链接" : "会议链接"
     }
-    private func minutesText(_ value: String) -> String { "\(value.isEmpty ? "0" : value) 分钟" }
 
     private var timeValue: String? {
-        if session != nil {
-            guard let startAt else { return nil }
-            if isWindow { return endAt.map { "\(CareerAdvanceFormat.dateText(startAt, time: false)) 至 \(CareerAdvanceFormat.dateText($0, time: false))" } }
-            return CareerAdvanceFormat.dateText(startAt, time: true)
-        }
-        if isWindow { return deadline.map { "\(CareerAdvanceFormat.dateText(openAt ?? Date(), time: false)) 至 \(CareerAdvanceFormat.dateText($0, time: false))" } }
-        return startAt.map { CareerAdvanceFormat.dateText($0, time: true) }
+        if isWindow { return (session != nil ? endAt : deadline).map { FlowText.span((session != nil ? startAt : openAt) ?? Date(), $0) } }
+        return startAt.map(FlowText.time)
     }
 
-    /// 12.01 / 12.02：笔试类在浮层顶部切「按时参加 / 截止前完成」；修改时只能沿用原来的方式。
+    /// 笔试类在浮层顶部切「按时参加 / 截止前完成」；修改时只能沿用原来的方式。
     @ViewBuilder private var timePop: some View {
-        if session != nil {
-            if isWindow {
-                CareerTimePop(join: .constant(true), joinLocked: true,
-                              slots: [CareerTimeSlot(key: "open", label: "开始", value: binding($startAt), placeholder: "今天"),
-                                      CareerTimeSlot(key: "deadline", label: "截止", value: binding($endAt), placeholder: "选择日期", clearable: true)])
-            } else {
-                CareerTimePop(slots: [CareerTimeSlot(key: "start", label: "开始", value: binding($startAt))], duration: ("时长", binding($minutes)))
-            }
-        } else if written {
-            CareerTimePop(join: Binding(get: { windowed }, set: { windowed = $0; touched() }), windowDisabled: stageType == "ai_interview",
-                          slots: windowed
-                            ? [CareerTimeSlot(key: "open", label: "开始", value: binding($openAt), placeholder: "今天"),
-                               CareerTimeSlot(key: "deadline", label: "截止", value: binding($deadline), placeholder: "选择日期", clearable: true)]
-                            : [CareerTimeSlot(key: "start", label: "开始", value: binding($startAt))],
-                          duration: windowed ? nil : ("时长", binding($minutes)))
+        let editing = session != nil
+        if isWindow {
+            CareerTimePop(join: editing ? .constant(true) : binding($windowed), joinLocked: editing,
+                          slots: [CareerTimeSlot(key: "open", label: "开始", value: binding(editing ? $startAt : $openAt), placeholder: "今天"),
+                                  CareerTimeSlot(key: "deadline", label: "截止", value: binding(editing ? $endAt : $deadline), clearable: true)])
         } else {
-            CareerTimePop(slots: [CareerTimeSlot(key: "start", label: "开始", value: binding($startAt))], duration: ("时长", binding($minutes)))
+            CareerTimePop(join: !editing && written ? binding($windowed) : nil,
+                          slots: [CareerTimeSlot(key: "start", label: "开始", value: binding($startAt))], duration: ("时长", binding($minutes)))
         }
     }
 
@@ -231,15 +170,20 @@ struct CareerScheduleSheet: View {
     private func prepare() {
         guard !prepared else { return }
         prepared = true
+        fill()
+    }
+
+    private func fill() {
         if let session {
             startAt = CareerApplication.date(session.text("start_at"))
             endAt = CareerApplication.date(session.text("end_at"))
             minutes = String(initialMinutes)
             mode = session.text("mode").nonEmptyValue ?? "video"
             link = sessionUsesLocation ? session.text("location") : session.text("meeting_url")
+            interviewer = session.text("interviewer_name")
             note = session.text("preparation_note")
         } else {
-            windowed = written && stageType != "ai_interview"
+            windowed = written
         }
     }
 
@@ -268,7 +212,8 @@ struct CareerScheduleSheet: View {
     }
     private var detailsChanged: Bool { modeChanged || placeChanged }
     private var noteChanged: Bool { note != (session?.text("preparation_note") ?? "") }
-    private var changed: Bool { scheduleChanged || detailsChanged || noteChanged }
+    private var interviewerChanged: Bool { detail?.askInterviewer == true && interviewer.trimmingCharacters(in: .whitespaces) != (session?.text("interviewer_name") ?? "") }
+    private var changed: Bool { scheduleChanged || detailsChanged || noteChanged || interviewerChanged || (session != nil && !readOnlySchedule && startAt == nil) }
 
     // MARK: 保存
 
@@ -294,7 +239,7 @@ struct CareerScheduleSheet: View {
         let start = isWindow ? openAt ?? Date() : startAt!
         let end = isWindow ? deadline! : start.addingTimeInterval(Double(duration) * 60)
         let onsite = !written && usesLocation
-        var body: [String: JSONValue] = [
+        let body: [String: JSONValue] = [
             "client_request_id": .string(requestID), "application_stage_id": app["current_stage"]?["id"] ?? .null,
             "stage_type": .string(written ? "other" : stageType == "hr" ? "hr" : "interview"),
             "round_no": written || stageType == "hr" ? .null : roundNo,
@@ -303,7 +248,6 @@ struct CareerScheduleSheet: View {
             "mode": .string(written ? "video" : mode), "meeting_url": onsite ? .null : trimmed(link), "location": onsite ? trimmed(link) : .null,
             "preparation_note": trimmed(note),
         ]
-        if !written, let name = interviewer.trimmingCharacters(in: .whitespaces).nonEmptyValue { body["interviewer_name"] = .string(name) }
         let created: JSONValue
         do {
             created = try await api.careerRequest(path: "/api/job-applications/\(app.text("id"))/interview-sessions", method: "POST", query: [:], body: .object(body))
@@ -350,7 +294,7 @@ struct CareerScheduleSheet: View {
                 lock = result["session"]?["lock_version"] ?? lock
                 rescheduled = true
             }
-            if detailsChanged || noteChanged || (correctingHistory && scheduleChanged) {
+            if detailsChanged || noteChanged || interviewerChanged || (correctingHistory && scheduleChanged) {
                 var body: [String: JSONValue] = ["base_lock_version": lock]
                 if correctingHistory && scheduleChanged { body["start_at"] = .string(iso(startAt!)); body["end_at"] = .string(iso(editedEnd!)); body["timezone"] = timezone }
                 if !readOnlySchedule { body["mode"] = .string(mode) }
@@ -359,6 +303,7 @@ struct CareerScheduleSheet: View {
                     else { body["meeting_url"] = usesLocation || placeValue.isEmpty ? .null : .string(placeValue); body["location"] = usesLocation && !placeValue.isEmpty ? .string(placeValue) : .null }
                 }
                 if noteChanged { body["preparation_note"] = trimmed(note) }
+                if interviewerChanged { body["interviewer_name"] = trimmed(interviewer) }
                 do {
                     _ = try await api.careerRequest(path: "/api/interview-sessions/\(id)", method: "PUT", query: [:], body: .object(body))
                 } catch {
@@ -391,8 +336,6 @@ struct CareerTimePop: View {
     var join: Binding<Bool>? = nil
     /// 修改时间时不能换方式。
     var joinLocked = false
-    /// AI 面试只能按时参加。
-    var windowDisabled = false
     let slots: [CareerTimeSlot]
     var duration: (String, Binding<String>)? = nil
     var hint: String? = nil
@@ -406,7 +349,7 @@ struct CareerTimePop: View {
         VStack(alignment: .leading, spacing: 0) {
             if let join {
                 CareerSegment(options: [(false, "按时参加"), (true, "截止前完成")], selection: join,
-                              disabled: joinLocked ? [!join.wrappedValue] : windowDisabled ? [true] : [])
+                              disabled: joinLocked ? [!join.wrappedValue] : [])
                     .padding(.bottom, 14)
             }
             CareerMiniCalendar(month: $month, selected: byDay ? nil : slots.first?.value.wrappedValue,
@@ -425,8 +368,7 @@ struct CareerTimePop: View {
                                 .onChange(of: duration.1.wrappedValue) { _, new in let digits = new.filter(\.isNumber); if digits != new { duration.1.wrappedValue = digits } }
                                 .accessibilityLabel(duration.0)
                             Text("分钟").font(V3.sans(13)).foregroundStyle(V3.txt)
-                        }.padding(.horizontal, 10).frame(height: 30).background(.white, in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(V3.cl))
+                        }.padding(.horizontal, 10).frame(height: 30).background(V3.field, in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
                 }
@@ -456,7 +398,7 @@ struct CareerTimePop: View {
                 Text(slot.value.wrappedValue.map { CareerTimeFormat.day($0) } ?? slot.placeholder)
                     .font(V3.sans(13)).foregroundStyle(slot.value.wrappedValue == nil && slot.placeholder != "今天" ? V3.fnt : V3.txt)
                     .padding(.horizontal, 10).frame(minWidth: 72, alignment: .leading).frame(height: 30)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).stroke(V3.cl))
+                    .background(V3.field, in: RoundedRectangle(cornerRadius: 6))
             } else {
                 CareerClockField(value: slot.value, compact: true, valid: $clockValid)
             }
@@ -631,8 +573,7 @@ struct CareerEndClockMenu: View {
         } label: {
             Text(picked?.clock ?? "--:--").font(V3.number(13, weight: .regular)).foregroundStyle(picked == nil ? V3.fnt : V3.txt)
                 .frame(width: 71, height: 29)
-                .background(.white, in: RoundedRectangle(cornerRadius: 5.5))
-                .overlay(RoundedRectangle(cornerRadius: 5.5).stroke(V3.cl))
+                .background(V3.field, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("结束时刻")
@@ -665,8 +606,8 @@ struct CareerClockField: View {
                 part($minute, .minute)
             }
             .padding(.horizontal, compact ? 8 : 14).frame(width: compact ? 71 : 147, height: compact ? 29 : 39)
-            .background(.white, in: RoundedRectangle(cornerRadius: compact ? 5.5 : 7.5))
-            .overlay(RoundedRectangle(cornerRadius: compact ? 5.5 : 7.5).stroke(invalid ? V3.red : focus != nil || listOpen ? V3.blue : V3.cl, lineWidth: invalid || focus != nil ? 1.2 : 1))
+            .background(compact ? V3.field : .white, in: RoundedRectangle(cornerRadius: compact ? 6 : 8))
+            .overlay(RoundedRectangle(cornerRadius: compact ? 6 : 8).stroke(invalid ? V3.red : focus != nil || listOpen ? V3.blue : compact ? .clear : V3.cl, lineWidth: invalid || focus != nil ? 1.2 : 1))
             .contentShape(Rectangle())
             .onTapGesture { listOpen.toggle(); if focus == nil { focus = .hour } }
             .overlay(alignment: .bottomLeading) { if listOpen { lists.offset(y: -(compact ? 34 : 44)).zIndex(10) } }

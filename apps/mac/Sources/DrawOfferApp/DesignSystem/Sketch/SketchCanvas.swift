@@ -204,7 +204,10 @@ struct SketchInk: View, Equatable {
         Canvas { context, _ in
             context.scaleBy(x: k, y: k)
             context.translateBy(x: -art.box.minX, y: -art.box.minY)
-            for mark in art.marks { context.fill(mark.path, with: .color(mark.tone.color.opacity(mark.opacity))) }
+            for mark in art.marks {
+                let color = GraphicsContext.Shading.color(mark.tone.color.opacity(mark.opacity))
+                if mark.dashed { context.stroke(mark.path, with: color, style: StrokeStyle(lineWidth: 1.3, lineCap: .round, dash: [3, 3.2])) } else { context.fill(mark.path, with: color) }
+            }
         }
     }
 }
@@ -262,11 +265,7 @@ struct SketchButton: ButtonStyle {
         configuration.label.font(V3.sans(max(SketchType.size(14, k), least), weight: .medium)).lineLimit(1).fixedSize()
             .foregroundStyle(dark ? .white : V3.txt)
             .padding(.horizontal, pad * k).frame(minWidth: minWidth * k).frame(height: max(h * k, 24))
-            .background {
-                if dark { Capsule().fill(on ? Color(hex: 0x3A3A36) : V3.txt) }
-                else { Capsule().fill(on ? Color(hex: 0xF4F4F2) : .white).overlay(Capsule().strokeBorder(Color(hex: 0xDEDEDA))) }
-            }
-            .opacity(enabled ? 1 : 0.5).contentShape(Capsule()).onHover { hover = $0 }
+            .glass(dark ? .dark : .light, pressed: configuration.isPressed, hover: on && enabled).opacity(enabled ? 1 : 0.5).onHover { hover = $0 }
     }
 }
 

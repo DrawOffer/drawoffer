@@ -26,6 +26,8 @@ enum V3 {
     static let green = Color(hex: 0x3B9A5B)
     static let greenSoft = Color(hex: 0xEEF6F0)
     static let red = Color(hex: 0xD64545)
+    /// 提醒文字（Web `--ds-color-warning-text`）
+    static let warn = Color(hex: 0xA35F16)
     static let redSoft = Color(hex: 0xFBF2F2)
     static let purple = Color(hex: 0x8A5CC7)
 
@@ -85,12 +87,16 @@ struct V3HeadStats: View {
     }
 }
 
-/// macOS 稿（Figma 00 页 Button/Prominent · Bordered）：圆角 6 的原生按钮尺寸，常规高 28、大号高 32；
-/// 配色保留品牌——主按钮墨黑、次按钮白底 10% 黑描边。一页只有一个墨黑主按钮。
+/// 通用按钮（Figma 00 页「玻璃按钮」）：毛玻璃胶囊，工具栏里高 32、弹窗底部高 36；
+/// 主按钮墨黑玻璃、次按钮白玻璃、危险操作红玻璃。一页只有一个墨黑主按钮。
 struct V3ButtonStyle: ButtonStyle {
-    enum Kind { case dark, ghost, text, danger }
+    enum Kind {
+        case dark, ghost, text, danger
+        var tone: GlassTone? { switch self { case .dark: .dark; case .ghost: .light; case .danger: .danger; case .text: nil } }
+    }
     var kind: Kind = .ghost
     var height: CGFloat = 32
+    /// 最小宽度；文字更长时跟着撑开。
     var width: CGFloat? = nil
     /// `.v3-btn.is-sm`：12px 字。
     var small = false
@@ -99,43 +105,34 @@ struct V3ButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
-        let large = height >= 36
-        let shape = RoundedRectangle(cornerRadius: 6)
-        return HStack(spacing: 6) { configuration.label }
-            .font(V3.sans(kind == .text ? 13 : small ? 12 : 13, weight: .medium)).lineLimit(1).fixedSize(horizontal: !fill, vertical: false)
+        let size: CGFloat = small ? min(height, 28) : height
+        let label = HStack(spacing: 6) { configuration.label }
+            .font(V3.sans(small ? 12 : 13, weight: .medium)).lineLimit(1).fixedSize(horizontal: !fill, vertical: false)
             .frame(maxWidth: fill ? .infinity : nil)
-            .foregroundStyle(kind == .dark || kind == .danger ? Color.white : kind == .text ? (pressed ? V3.txt : V3.sub) : V3.txt)
-            .padding(.horizontal, kind == .text ? 0 : large ? 14 : 12)
-            .frame(width: width, height: kind == .text ? nil : large ? 32 : 28)
-            .background {
-                switch kind {
-                case .dark: shape.fill(pressed ? Color(hex: 0x0E0E0D) : V3.txt)
-                case .danger: shape.fill(pressed ? Color(hex: 0xC33B3B) : V3.red)
-                case .ghost: shape.fill(pressed ? V3.field : .white).overlay(shape.stroke(.black.opacity(0.1)))
-                        .shadow(color: .black.opacity(0.05), radius: 0.5, y: 0.5)
-                case .text: Color.clear
-                }
+        return Group {
+            if let tone = kind.tone {
+                label.foregroundStyle(tone.text).padding(.horizontal, size >= 36 ? 18 : size >= 32 ? 14 : 12)
+                    .frame(minWidth: width).frame(height: size).glass(tone, pressed: pressed)
+            } else {
+                label.foregroundStyle(pressed ? V3.txt : V3.sub).frame(width: width).contentShape(Rectangle())
             }
-            .opacity(enabled ? 1 : 0.38)
-            .contentShape(shape)
+        }.opacity(enabled ? 1 : 0.38)
     }
 }
 
-/// 工具栏里的方角按钮（Web `.v3-btn.is-tool`）：32 高、圆角 8，和搜索框、筛选同形。
+/// 工具栏按钮：32 高的毛玻璃胶囊，和搜索框、筛选同形。
 struct V3ToolButtonStyle: ButtonStyle {
     var dark = false
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8)
         HStack(spacing: 6) { configuration.label }
             .font(V3.sans(13, weight: .medium)).foregroundStyle(dark ? Color.white : V3.txt).lineLimit(1).fixedSize()
-            .padding(.horizontal, 12).frame(height: 32)
-            .background(dark ? (configuration.isPressed ? Color(hex: 0x0E0E0D) : V3.txt) : (configuration.isPressed ? V3.field : .white), in: shape)
-            .overlay(shape.strokeBorder(dark ? .clear : V3.cl)).opacity(enabled ? 1 : 0.38).contentShape(shape)
+            .padding(.horizontal, 14).frame(height: 32)
+            .glass(dark ? .dark : .light, pressed: configuration.isPressed).opacity(enabled ? 1 : 0.38)
     }
 }
 
-/// macOS 稿 SearchField（NSSearchField 观感）：5% 黑底、圆角 7、28 高，聚焦时 accent 聚焦环。
+/// 搜索框：白玻璃胶囊，聚焦时细描边变深。
 struct V3SearchField: View {
     @Binding var text: String
     var placeholder: String
@@ -146,15 +143,16 @@ struct V3SearchField: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.fnt)
             TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(V3.fnt)).textFieldStyle(.plain)
-                .font(V3.sans(13)).foregroundStyle(V3.txt).focused($focused)
+                .font(V3.sans(13)).foregroundStyle(V3.txt).focused($focused).accessibilityLabel(placeholder)
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(V3.fnt2) }
                     .buttonStyle(.plain).accessibilityLabel("清除搜索")
             }
         }
-        .padding(.horizontal, 8).frame(width: width, height: min(height, 28))
-        .background(focused ? Color.white : Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(focused ? Color.accentColor.opacity(0.5) : .clear, lineWidth: 3).padding(-1.5))
+        .padding(.horizontal, 12).frame(width: width, height: height).glass()
+        .overlay(Capsule().strokeBorder(focused ? V3.fnt : .clear))
+        // 窗口打开时 AppKit 会把首个输入框设为第一响应者；稿里搜索框默认不聚焦，出现后撤掉这次自动聚焦
+        .task { try? await Task.sleep(for: .milliseconds(80)); if text.isEmpty { focused = false } }
     }
 }
 
@@ -178,7 +176,7 @@ struct V3Segmented<Value: Hashable>: View {
                         .frame(width: segmentWidth).frame(height: height - 6)
                         .background {
                             if selected {
-                                RoundedRectangle(cornerRadius: 6).fill(.white).shadow(color: .black.opacity(0.08), radius: 1, y: 1)
+                                Capsule().fill(.white).shadow(color: .black.opacity(0.08), radius: 1, y: 1)
                             }
                         }
                         .contentShape(Rectangle())
@@ -187,7 +185,7 @@ struct V3Segmented<Value: Hashable>: View {
             }
         }
         .padding(3).frame(height: height)
-        .background(Color(hex: 0xF0F0EE), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color(hex: 0xF0F0EE), in: Capsule())
         .fixedSize()
     }
 }
@@ -206,7 +204,7 @@ struct V3Chip: View {
     }
 }
 
-/// `.v3-stage.has-dots`: the dotted art stage used by empty states and dialogs.
+/// `.v3-stage.has-dots`: the dotted art stage used by dialogs.
 struct V3DotStage<Content: View>: View {
     /// `nil` fills the proposed height.
     var height: CGFloat? = 200
@@ -224,34 +222,6 @@ struct V3DotStage<Content: View>: View {
         }
         .frame(maxWidth: .infinity).frame(height: height)
         .background(V3.stage).clipShape(RoundedRectangle(cornerRadius: 11))
-    }
-}
-
-/// `.v3-empty`: a 520pt card with art, a serif heading, body copy and actions.
-struct V3EmptyCard<Art: View, Actions: View>: View {
-    let title: String
-    let message: String
-    var stageHeight: CGFloat = 200
-    /// 各页覆盖：卡宽、内边距（含 1px 边框）、说明与按钮行的上距。
-    var width: CGFloat = 520
-    var inset: CGFloat = 8
-    var messageTop: CGFloat = 10
-    var actionsTop: CGFloat = 26
-    @ViewBuilder var art: () -> Art
-    @ViewBuilder var actions: () -> Actions
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            V3DotStage(height: stageHeight, content: art)
-            Text(title).font(V3.serif(18)).foregroundStyle(V3.txt).frame(height: 26).padding(.horizontal, 24).padding(.top, 22)
-            Text(message).font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 22).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 24).padding(.top, messageTop)
-            HStack(spacing: 20) { actions() }.padding(.horizontal, 24).padding(.top, actionsTop)
-        }
-        .padding(.horizontal, inset).padding(.top, inset).padding(.bottom, 30)
-        .frame(maxWidth: width)
-        .background(.white, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(V3.cl))
-        .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
     }
 }
 
@@ -294,6 +264,7 @@ struct V3Page<Content: View>: View {
             ScrollView {
                 content().frame(width: max(0, card - gutter * 2), alignment: .leading)
                     .padding(.horizontal, gutter).pageTop(top).padding(.bottom, bottom)
+                    .contentCanvas(height: geometry.size.height)
             }
         }
     }
@@ -354,97 +325,9 @@ struct V3Pagination: View {
 }
 
 
-/// Sheet 内容（macOS 稿：去掉右上角 ×，Esc 关闭；底部 20 内边距、顶线分隔的按钮行，左侧可放说明）。
-struct V3Dialog<Body: View, Foot: View, Left: View>: View {
-    var width: CGFloat = 440
-    var closable = true
-    let close: () -> Void
-    @ViewBuilder var content: () -> Body
-    @ViewBuilder var left: () -> Left
-    @ViewBuilder var foot: () -> Foot
-    /// `@container dialog (max-width: 500px)`：窄弹窗用 24/20 内边距、关闭按钮 20/16、页脚 72 高，左侧为空时按钮靠左。
-    private var narrow: Bool { width <= 500 }
-    private var hasLeft: Bool { Left.self != EmptyView.self }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) { content() }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(.horizontal, narrow ? 20 : 32).padding(.top, narrow ? 24 : 28).padding(.bottom, 24)
-            Group {
-                if narrow {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if hasLeft { HStack(spacing: 20) { left() }.frame(maxWidth: .infinity, alignment: .leading) }
-                        HStack(spacing: 10) { foot() }
-                    }.frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).padding(.vertical, 16).padding(.horizontal, 20)
-                } else {
-                    HStack(spacing: 10) {
-                        HStack(spacing: 20) { left() }.frame(maxWidth: .infinity, alignment: .leading)
-                        foot()
-                    }.padding(.horizontal, 24).padding(.vertical, 16).frame(minHeight: 60)
-                }
-            }
-            .overlay(alignment: .top) { Rectangle().fill(V3.line).frame(height: 1) }
-        }
-        .frame(width: width)
-        .background {
-            // 不画 ×：Esc（取消操作）关闭，底部按钮行里的「取消」负责可见的关闭入口。
-            if closable { Button("", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
-        }
-    }
-}
-
-extension V3Dialog where Left == EmptyView {
-    init(width: CGFloat = 440, closable: Bool = true, close: @escaping () -> Void,
-         @ViewBuilder content: @escaping () -> Body, @ViewBuilder foot: @escaping () -> Foot) {
-        self.init(width: width, closable: closable, close: close, content: content, left: { EmptyView() }, foot: foot)
-    }
-}
-
-/// `.v3-dialog-title` / `.v3-dialog-sub`：20px 半粗标题（行高 28），14px 说明（行高 22，距标题 8）。
-struct V3DialogHead: View {
-    let title: String
-    var sub: String? = nil
-    /// 账号弹窗（`.acc-dialog`）的说明距标题 7、行高 20。
-    var subTop: CGFloat = 8
-    var subLine: CGFloat = 22
-    var body: some View {
-        Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(V3.txt).frame(height: 24)
-        if let sub { Text(sub).font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, subLine - 2).fixedSize(horizontal: false, vertical: true).padding(.top, subTop) }
-    }
-}
-
-/// `.v3-field` + `.v3-input`：14px 中粗标签（行高 20），间距 8，40 高、圆角 8、内边距 14 的输入框，出错时红框与提示。
-struct V3TextInput: View {
-    let label: String
-    let placeholder: String
-    @Binding var text: String
-    var error: String? = nil
-    var disabled = false
-    var maxLength = 255
-    var submit: () -> Void = {}
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(label).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.sub).frame(height: 18)
-            // macOS 稿 TextField：28 高、圆角 6、10% 黑描边，聚焦时 accent 聚焦环。
-            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(V3.fnt2))
-                .textFieldStyle(.plain).font(V3.sans(13)).foregroundStyle(V3.txt).focused($focused)
-                .padding(.horizontal, 8).frame(height: 28)
-                .background(.white, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(error != nil ? V3.red : .black.opacity(0.12)))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(focused && error == nil ? Color.accentColor.opacity(0.5) : .clear, lineWidth: 3).padding(-1.5))
-                .disabled(disabled).onSubmit(submit).accessibilityLabel(label)
-                .onAppear { focused = true }
-                .onChange(of: text) { if text.count > maxLength { text = String(text.prefix(maxLength)) } }
-            if let error { Text(error).font(V3.sans(12)).foregroundStyle(V3.red).lineHeight(12, 18).fixedSize(horizontal: false, vertical: true) }
-        }
-    }
-}
-
-/// 统一加载（macOS 稿第 15 页 · 04「二级页面统一加载」93:3090）：内容区正中一朵山茶花逐瓣绽放（与 Web `ThinkingMark`
-/// 同一动画）+ 一行 12.5 灰字；180ms 内返回不出现；超过 8 秒补一行慢加载提示（15 页 01 · B），有重试动作时附蓝色「重新加载」。
+/// 二级页面与整窗的统一加载（稿「15 · 加载状态」02 分区 466:3284）：正中一朵山茶花逐瓣绽放 + 一行说明；
+/// 180ms 内返回不出现；超过 8 秒补一行慢加载提示，能重试时附「重新加载」。
+/// 弹窗、面板里不用它（03 分区：画占位块或用 `V3Spinner`）。
 struct V3Loading: View {
     let label: String
     var retry: (() -> Void)? = nil
@@ -452,9 +335,11 @@ struct V3Loading: View {
     init(_ label: String, retry: (() -> Void)? = nil) { self.label = label; self.retry = retry }
     var body: some View {
         VStack(spacing: 8) {
-            V3ThinkingMark(size: 40).frame(width: 56, height: 48)
-            Text(label).font(V3.sans(12.5)).foregroundStyle(V3Skeleton.faint).multilineTextAlignment(.center)
-            V3SlowLoadHint(retry: retry).padding(.top, 1)
+            VStack(spacing: 12) {
+                V3ThinkingMark(size: 64)
+                Text(label).font(V3.sans(13)).foregroundStyle(V3.fnt).multilineTextAlignment(.center)
+            }
+            V3SlowLoadHint(retry: retry)
         }
         .opacity(shown ? 1 : 0)
         .accessibilityElement(children: .contain).accessibilityLabel(label)
@@ -501,7 +386,7 @@ struct V3ThinkingMark: View {
     }
 }
 
-/// 慢加载提示（15 页 01 · B）：加载超过 8 秒才出现，「比平时慢一些，还在加载。」+ 蓝色「重新加载」。
+/// 慢加载提示：加载超过 8 秒才出现，「加载时间较长，请稍候。」+ 可点的「重新加载」；不能重试的地方只显示前半句。
 struct V3SlowLoadHint: View {
     var retry: (() -> Void)? = nil
     @State private var slow = false
@@ -509,29 +394,17 @@ struct V3SlowLoadHint: View {
         Group {
             if slow {
                 HStack(spacing: 6) {
-                    Text("比平时慢一些，还在加载。").foregroundStyle(V3Skeleton.faint)
+                    Text("加载时间较长，请稍候。").foregroundStyle(V3.fnt)
                     if let retry {
                         Button("重新加载", action: retry).buttonStyle(.plain).foregroundStyle(V3.link).pointingHandCursor()
                     }
-                }.font(V3.sans(12.5)).accessibilityElement(children: .combine).transition(.opacity)
+                }.font(V3.sans(13)).accessibilityElement(children: .contain).transition(.opacity)
             }
         }
         .task {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { slow = true } }
         }
-    }
-}
-
-/// 加载失败（15 页 01 · D）：骨架换成一行灰字 + 蓝色「重新加载」，不弹窗、不放插图。
-struct V3LoadFailed: View {
-    var message = "没有加载出来。"
-    let retry: () -> Void
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(message).foregroundStyle(V3.sub)
-            Button("重新加载", action: retry).buttonStyle(.plain).fontWeight(.medium).foregroundStyle(V3.blue).pointingHandCursor()
-        }.font(V3.sans(13))
     }
 }
 
@@ -580,35 +453,38 @@ extension View {
 }
 
 /// 统一弹窗（Web `StandardDialog`，Figma 00 · 06N「DrawOffer / Dialog」）：衬线标题 + 一句灰色副标题 → 正文 → 底部。
-/// 上 24、左右和下 32，区块间距 24，底部无分隔线；宽度按弹窗固定。有「取消」就不放右上 ×，没有取消的只读 / 提示类才放。
+/// 四边 24；标题说明距 4，说明与内容距 20，内容与按钮距 24，底部无分隔线。宽 400（确认）/ 520 / 640 / 840。有「取消」就不放右上 ×，没有取消的只读 / 提示类才放。
 /// 底部：左侧一句说明或文字链，右侧次按钮（描边）+ 唯一的墨黑主按钮。
 struct V3StandardDialog<Content: View, Note: View, Actions: View>: View {
     let title: String
     var subtitle: String? = nil
-    var width: CGFloat = 462
+    var width: CGFloat = 520
     var showClose = false
+    /// 没有内容区的确认弹窗把失败原因写在说明下面
+    var error: String? = nil
     let close: () -> Void
     @ViewBuilder var content: () -> Content
     @ViewBuilder var note: () -> Note
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(V3.serif(20)).foregroundStyle(V3.txt).lineHeight(20, 28, .serif).fixedSize(horizontal: false, vertical: true)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.sub).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true)
+                    Text(subtitle).font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 20).fixedSize(horizontal: false, vertical: true)
                 }
+                if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).fixedSize(horizontal: false, vertical: true) }
             }.padding(.trailing, showClose ? 36 : 0)
             if Content.self != EmptyView.self {
-                VStack(alignment: .leading, spacing: 24) { content() }.font(V3.sans(13)).foregroundStyle(V3.txt)
+                VStack(alignment: .leading, spacing: 20) { content() }.font(V3.sans(13)).foregroundStyle(V3.txt).padding(.top, 20)
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 HStack(spacing: 0) { note() }.font(V3.sans(13)).foregroundStyle(V3.sub).frame(maxWidth: .infinity, alignment: .leading)
                 actions()
-            }
+            }.padding(.top, 24)
         }
-        .padding(.top, 24).padding(.horizontal, 32).padding(.bottom, 32)
+        .padding(24)
         .frame(width: width, alignment: .leading)
         .overlay(alignment: .topTrailing) {
             if showClose {
@@ -622,9 +498,9 @@ struct V3StandardDialog<Content: View, Note: View, Actions: View>: View {
 }
 
 extension V3StandardDialog where Content == EmptyView {
-    init(title: String, subtitle: String? = nil, width: CGFloat = 462, showClose: Bool = false, close: @escaping () -> Void,
+    init(title: String, subtitle: String? = nil, width: CGFloat = 520, showClose: Bool = false, error: String? = nil, close: @escaping () -> Void,
          @ViewBuilder note: @escaping () -> Note, @ViewBuilder actions: @escaping () -> Actions) {
-        self.init(title: title, subtitle: subtitle, width: width, showClose: showClose, close: close, content: { EmptyView() }, note: note, actions: actions)
+        self.init(title: title, subtitle: subtitle, width: width, showClose: showClose, error: error, close: close, content: { EmptyView() }, note: note, actions: actions)
     }
 }
 

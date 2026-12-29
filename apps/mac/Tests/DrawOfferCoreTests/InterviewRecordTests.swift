@@ -33,11 +33,5 @@ import Testing
     #expect(deck.stations.map(\.short) == ["投递", "筛选"])
     #expect(deck.current?.title == "简历筛选")
     #expect(deck.days == 3 && deck.daysLabel == "已投递")
-    let timeline = CareerJourney.timeline(application: app, deck: deck, now: now)
-    #expect(timeline.head == "从投递到现在 · 3 天")
-    #expect(timeline.nodes.map(\.label) == ["投递", "筛选", "笔试 / 测评", "面试", "Offer"])
-    #expect(timeline.nodes[1].line == "已等 3 天")
-    // 筛选没有场次，不画「今天」
-    #expect(timeline.today == nil && timeline.todayNode == nil)
-    #expect(timeline.segments.map(\.style) == [.current, .future, .future, .future])
+    #expect(CareerScene.stops(deck).map(\.label) == ["投递", "筛选"])
 }

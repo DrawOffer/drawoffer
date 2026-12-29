@@ -58,14 +58,40 @@ public struct AnnouncementList: Sendable {
     }
 }
 
-/// 额度摘要（`GET /api/billing/summary`）：侧栏个人菜单只展示档位和可用积分。
+/// 额度摘要（`GET /api/billing/summary`）：会员状态、各类积分和存储空间。
 public struct BillingSummary: Equatable, Sendable {
     public let tier: String
     public let available: String
     /// 方案名用服务端给的（初级 / 中级 / 高级会员，早期会员是「旧版…」），没有会员时是免费版。
     public let tierLabel: String
+    public let membership: MembershipView?
+    public let balances: Balances?
+    /// 已经透支的积分，下次获得时先抵扣
+    public let overdraft: String
+    public let storage: Storage?
+
+    public struct Balances: Decodable, Equatable, Sendable {
+        public struct Monthly: Decodable, Equatable, Sendable { public let remaining: String; public let total: String; public let resetTime: String }
+        public struct Period: Decodable, Equatable, Sendable { public let remaining: String; public let total: String?; public let expireTime: String? }
+        public struct Gift: Decodable, Equatable, Sendable { public let remaining: String; public let nearestExpireTime: String? }
+        public struct Pack: Decodable, Equatable, Sendable { public let remaining: String }
+        public let freeMonthly: Monthly
+        public let membership: Period
+        public let gift: Gift
+        public let pack: Pack?
+    }
+
+    public struct Storage: Decodable, Equatable, Sendable {
+        public let datasetBytesLimit: Double, datasetBytesUsed: Double, mediaBytesLimit: Double, mediaBytesUsed: Double
+        public var used: Double { datasetBytesUsed + mediaBytesUsed }
+        public var limit: Double { datasetBytesLimit + mediaBytesLimit }
+    }
 
     public init(json: JSONValue) {
+        membership = try? json["membership"]?.decoded(MembershipView.self)
+        balances = try? json["balances"]?.decoded(Balances.self)
+        storage = try? json["storage"]?.decoded(Storage.self)
+        overdraft = json.display("overdraft")
         let tier = json.text("tier"); self.tier = tier.isEmpty ? "none" : tier
         available = json.display("available")
         let title = json["membership"]?.text("title") ?? ""

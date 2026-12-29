@@ -3,8 +3,7 @@ import SwiftUI
 
 /// Figma 07 页 09.09「补充投递信息」（Web `DeliveryDialog`）：投递详情 ⋯ 菜单「编辑投递信息」打开。
 /// 只改这条投递本身：投递日期、渠道、投递简历、投递备注；不加阶段、不动进度。
-/// 稿：600 宽，左右 33；头部 44 图标块 + 衬线标题 22 + 一行「公司 · 岗位」和蓝色阶段胶囊；
-/// 两列字段各 260、间距 16，输入框 39 高；投递简历一行 59 高（PDF 角标 + 名称 + 「更换」）；「补充 + 投递备注」；底部细线 + 取消 / 保存。
+/// 520 宽、四边 24；衬线标题 20 + 一行「公司 · 岗位」和蓝色阶段胶囊；两列字段间距 16，输入框 39 高；投递简历一行 59 高（PDF 角标 + 名称 + 「更换」）；「补充 + 投递备注」；右下取消 / 保存。
 struct CareerDeliverySheet: View {
     let application: JSONValue
     let stageLabel: String
@@ -35,7 +34,7 @@ struct CareerDeliverySheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header.padding(.horizontal, 33).padding(.top, 29)
+            header.padding(.horizontal, 24).padding(.top, 24)
             VStack(alignment: .leading, spacing: 22) {
                 HStack(alignment: .top, spacing: 16) {
                     field("投递日期") { dateField }
@@ -45,25 +44,22 @@ struct CareerDeliverySheet: View {
                 notesField
                 if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red) }
             }
-            .padding(.horizontal, 33).padding(.top, 51).padding(.bottom, 28)
-            Rectangle().fill(V3.cl).frame(height: 1)
-            HStack(spacing: 12) {
+            .padding(.horizontal, 24).padding(.top, 20)
+            HStack(spacing: 8) {
                 Spacer()
-                Button("取消", action: close).buttonStyle(DeliveryButtonStyle(primary: false)).disabled(busy).keyboardShortcut(.cancelAction)
-                Button(busy ? "正在保存…" : "保存") { Task { await save() } }.buttonStyle(DeliveryButtonStyle(primary: true)).disabled(busy).keyboardShortcut(.defaultAction)
+                Button("取消", action: close).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36)).disabled(busy).keyboardShortcut(.cancelAction)
+                Button(busy ? "正在保存…" : "保存") { Task { await save() } }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).disabled(busy).keyboardShortcut(.defaultAction)
             }
-            .padding(.horizontal, 32).frame(height: 79)
+            .padding(24)
         }
-        .frame(width: 600).foregroundStyle(V3.txt)
+        .frame(width: 520).foregroundStyle(V3.txt)
         .task { await load() }
     }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(systemName: "briefcase").font(.system(size: 17)).foregroundStyle(PD.blue)
-                .frame(width: 44, height: 44).background(Color(hex: 0xEEF3FD), in: RoundedRectangle(cornerRadius: 12))
-            VStack(alignment: .leading, spacing: 5) {
-                Text("补充投递信息").font(V3.serif(22)).frame(height: 32)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("补充投递信息").font(V3.serif(20)).frame(height: 28)
                 HStack(spacing: 8) {
                     Text([company, jobTitle].filter { !$0.isEmpty }.joined(separator: " · ")).font(V3.sans(12.5)).foregroundStyle(V3.sub).lineLimit(1)
                     if !stageLabel.isEmpty {
@@ -73,8 +69,6 @@ struct CareerDeliverySheet: View {
                 }
             }
             Spacer(minLength: 0)
-            Button(action: close) { Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).frame(width: 23, height: 23).contentShape(Rectangle()) }
-                .buttonStyle(.plain).foregroundStyle(V3.fnt).accessibilityLabel("关闭").disabled(busy)
         }
     }
 
@@ -105,7 +99,7 @@ struct CareerDeliverySheet: View {
         }
         .buttonStyle(.plain).disabled(busy).accessibilityLabel("投递日期：\(appliedAt.map(Self.dateText) ?? "未填写")")
         .popover(isPresented: $dateOpen, arrowEdge: .bottom) {
-            CareerAdvanceDateRow(label: "投递", value: $appliedAt, time: true, placeholder: "选择投递时间").padding(16)
+            CareerTimePop(slots: [CareerTimeSlot(key: "applied", label: "时间", value: $appliedAt)])
         }
     }
 
@@ -217,20 +211,5 @@ struct CareerDeliverySheet: View {
 
     static func monthDay(_ date: Date) -> String {
         Beijing.text(date, "MM.dd")
-    }
-}
-
-/// 稿 09.09 底部按钮：40 高胶囊，取消白底细边、保存墨黑。
-private struct DeliveryButtonStyle: ButtonStyle {
-    let primary: Bool
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(V3.sans(13.5, weight: .medium)).lineLimit(1).fixedSize()
-            .padding(.horizontal, 22).frame(height: 40)
-            .foregroundStyle(primary ? .white : PD.ink)
-            .background(primary ? (configuration.isPressed ? Color(hex: 0x2F2F2C) : PD.ink) : (configuration.isPressed ? Color(hex: 0xF4F4F2) : .white), in: Capsule())
-            .overlay(Capsule().strokeBorder(primary ? PD.ink : V3.cl))
-            .opacity(enabled ? 1 : 0.55)
-            .contentShape(Rectangle())
     }
 }

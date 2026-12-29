@@ -1,47 +1,26 @@
 import DrawOfferCore
 import SwiftUI
 
-/// 07.04 粘贴面试记录 / 07.05 面试记录阅读页（Figma 07 页 84:761、84:762；Web `progress/RecordPage.tsx` + `RecordReader.tsx`）。
-/// 页头同投递详情：左上统一返回、右上 ⋯，一行衬线标题 + 这一页唯一的黑按钮。
-/// 看：只呈现原话，题与题细线分开，衬线问题 + 完整回答，追问缩进带竖线；右边目录只有题号和题目，读到的那题变蓝。
-/// 粘贴：贴文字，点「拆成问题」回到上一页，后台拆好直接存成面试记录。
+/// 07.05 面试记录阅读页（Figma 07 页 84:762；Web `progress/RecordPage.tsx` + `RecordReader.tsx`）。
+/// 只呈现原话，题与题细线分开，衬线问题 + 完整回答，追问缩进带竖线；右边目录只有题号和题目，读到的那题变蓝。
 struct CareerRecordPage: View {
-    enum Mode { case record, paste }
-    let application: JSONValue
     let station: CareerStation
     let session: JSONValue
-    let mode: Mode
-    let splitting: Bool
-    let splitError: String?
     let backLabel: String
     /// 「生成复盘 · 30 积分」；价格读不到时只写「生成复盘」。
     var reviewLabel = "生成复盘"
     let back: () -> Void
-    let split: (String) -> Void
     let generateReview: () -> Void
-    /// ⋯ 里的「重新粘贴记录」「查看这一轮的资料」；不传时不出现。
-    var repaste: (() -> Void)? = nil
-    var openMaterials: (() -> Void)? = nil
-    @State private var paste = ""
     @State private var active = 0
 
-    private var questions: [RecordQuestion] { InterviewRecord.parse(session.text("questions_markdown")) }
-
     var body: some View {
+        let questions = InterviewRecord.parse(session.text("questions_markdown"))
         CareerSubpageFrame { card in
             VStack(alignment: .leading, spacing: 0) {
-                CareerSubpageHead(backLabel: backLabel, back: back, title: title, menu: menuItems) {
-                    if mode == .record && (!questions.isEmpty || splitting) {
-                        Button(reviewLabel, action: generateReview).buttonStyle(PDButtonStyle(kind: .primary)).disabled(splitting)
-                    }
-                    if mode == .paste {
-                        Button("拆成问题") { split(paste.trimmingCharacters(in: .whitespacesAndNewlines)) }.buttonStyle(PDButtonStyle(kind: .primary))
-                            .disabled(paste.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || splitting)
-                    }
+                CareerSubpageHead(backLabel: backLabel, back: back, title: "\(station.short)问了 \(questions.count) 道题。") {
+                    if !questions.isEmpty { Button(reviewLabel, action: generateReview).buttonStyle(PDButtonStyle(kind: .primary)) }
                 }
-                if mode == .paste { pasteBody.padding(.top, 40) }
-                else if splitting { splittingBody }
-                else if questions.isEmpty {
+                if questions.isEmpty {
                     Text("还没有问题。").font(V3.sans(13)).foregroundStyle(PD.mute).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     RecordReaderView(questions: questions, active: $active, split: V3Page<EmptyView>.split(card: card)).padding(.top, 36)
@@ -49,62 +28,6 @@ struct CareerRecordPage: View {
             }
         }
         .foregroundStyle(V3.txt)
-    }
-
-    private var title: String {
-        if mode == .paste { return "把\(station.short)的记录贴进来。" }
-        if splitting { return "正在整理\(station.short)的记录。" }
-        return "\(station.short)问了 \(questions.count) 道题。"
-    }
-
-    private var menuItems: [CareerSubpageMenuItem] {
-        var items: [CareerSubpageMenuItem] = []
-        if mode == .record, !splitting, let repaste { items.append(.init(title: questions.isEmpty ? "粘贴面试记录" : "重新粘贴记录", action: repaste)) }
-        if let openMaterials { items.append(.init(title: "查看这一轮的资料", action: openMaterials)) }
-        return items
-    }
-
-    private var pasteBody: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let splitError {
-                notice(splitError + " 原文已经保留在下面。")
-            } else if !questions.isEmpty {
-                notice("拆好后会替换现在的 \(questions.count) 道题。")
-            }
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: Binding(get: { paste }, set: { paste = String($0.prefix(30_000)) }))
-                    .font(V3.sans(14)).lineSpacing(12).scrollContentBackground(.hidden)
-                    .padding(.horizontal, 19).padding(.vertical, 22)
-                    .accessibilityLabel("粘贴面试文字")
-                if paste.isEmpty {
-                    Text("比如：问了订单服务，我讲了拆单和预占；追问对账任务挂了怎么办……").font(V3.sans(14)).foregroundStyle(V3.fnt2)
-                        .padding(.horizontal, 24).padding(.vertical, 22).allowsHitTesting(false)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
-            .background(.white, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(V3.cl))
-            HStack(alignment: .top, spacing: 24) {
-                Text("笔记、聊天记录都行，不用整理格式。拆题在后台进行，可以先离开。").frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(paste.count.formatted()) 字").monospacedDigit()
-            }
-            .font(V3.sans(12)).foregroundStyle(Color(hex: 0x9E9B91)).padding(.top, 16)
-        }
-        .padding(.bottom, 32)
-    }
-
-    private func notice(_ text: String) -> some View {
-        Text(text).font(V3.sans(13, weight: .medium)).foregroundStyle(Color(hex: 0xB26114))
-            .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
-            .background(V3.orangeSoft, in: RoundedRectangle(cornerRadius: 12)).padding(.bottom, 16)
-    }
-
-    private var splittingBody: some View {
-        VStack(spacing: 10) {
-            ProgressView().controlSize(.small)
-            Text("正在把你贴的文字拆成问题").font(V3.sans(15, weight: .medium))
-            Text("一般 20–40 秒。可以先回去做别的，拆好后会直接存成面试记录，这里也会自动刷新。").font(V3.sans(13)).foregroundStyle(PD.body).multilineTextAlignment(.center)
-        }.frame(maxWidth: 420).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -215,14 +138,14 @@ private struct CareerRecordIndexRow: View {
                 Text(title).font(V3.sans(13, weight: on ? .medium : .regular)).foregroundStyle(on ? PD.blue : hover ? V3.txt : PD.body).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
             }
-            .frame(height: 20).padding(.vertical, 4).contentShape(Rectangle())
+            .frame(height: 20).padding(.vertical, 6).contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hover = $0 }
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// 投递详情下级页（05.03 笔试题、07.04 粘贴、07.05 记录）共用的外框：左右留白与投递详情一致，高度撑满窗口。
+/// 投递详情下级页（07.05 记录）共用的外框：左右留白与投递详情一致，高度撑满窗口。
 struct CareerSubpageFrame<Content: View>: View {
     /// 传入内容区宽，分栏的宽度按它取
     @ViewBuilder let content: (CGFloat) -> Content
@@ -240,7 +163,7 @@ struct CareerSubpageFrame<Content: View>: View {
     }
 }
 
-/// 下级页页头（07.04 / 07.05 / 05.03）：左上统一返回「← 公司 · 岗位」，右上 ⋯；下面一行衬线标题 + 按钮。
+/// 下级页页头：左上统一返回「← 公司 · 岗位」，右上 ⋯；下面一行衬线标题 + 按钮。
 struct CareerSubpageHead<Actions: View>: View {
     let backLabel: String
     let back: () -> Void
@@ -251,7 +174,7 @@ struct CareerSubpageHead<Actions: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 16) {
-                CareerJourneyTextButton(title: "← " + backLabel, color: Color(hex: 0x6C6C65), action: back).accessibilityLabel("返回" + backLabel)
+                MockBackCrumb(label: backLabel, action: back)
                 Spacer()
                 if !menu.isEmpty {
                     Menu {
@@ -261,7 +184,7 @@ struct CareerSubpageHead<Actions: View>: View {
                 }
             }.frame(height: 19)
             HStack(alignment: .center, spacing: 24) {
-                Text(title).font(V3.serif(36)).foregroundStyle(V3.txt).lineHeight(36, 48, .serif).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Text(title).font(V3.serif(30)).foregroundStyle(V3.txt).lineHeight(30, 42, .serif).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 14) { actions() }
             }.padding(.top, 28)
         }

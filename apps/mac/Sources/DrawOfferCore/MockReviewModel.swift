@@ -48,10 +48,46 @@ public struct MockReviewItem: Equatable, Identifiable, Sendable {
     public var probes: String
     public var turns: [Turn]
     public var signalsHit: Int, signalsAsked: Int, errorCount: Int
+    /// 参考回答，md
+    public var reference: String?
+    /// 真实面试：主问题和它的追问在报告里的序号，题号引用落在追问上时也算这一题
+    public var refs: [Int] = []
+    public var skipped: Bool { !turns.isEmpty && turns.allSatisfy(\.skipped) }
     public var durationMs: Double { turns.reduce(0) { $0 + $1.durationMs } }
 }
 
 public enum MockReviewTone: Sendable { case good, warn, bad, info, mute }
+
+/// 整页要画的报告级内容（Web `ReviewFacts`）：模拟面试和真实面试各自整理成这一份，复盘页只认它。
+public struct MockReviewFacts: Sendable {
+    /// 语音表达卡：真实面试没有这张卡；模拟面试文字作答时留占位
+    public enum Voice: Sendable { case hidden, missing, metrics(JSONValue) }
+    public struct Check: Equatable, Sendable {
+        public struct Item: Equatable, Sendable { public var claim: String, verdict: String; public var note: String? }
+        /// not_requested / not_applicable / completed / failed
+        public var status: String
+        public var items: [Item]
+    }
+    public struct Source: Equatable, Sendable {
+        /// 长期记忆接口认场次用的参数名
+        public var key: String, id: String, revision: String
+        /// 第一场模拟面试：第一次打开时压暗整页只亮长期记忆那一块
+        public var first: Bool
+    }
+    public var layout: MockReviewModel.Layout
+    public var meta: String, title: String
+    public var headline: String, summary: String?
+    public var score: Int
+    public var verdict: MockReviewModel.Tag?
+    public var metrics: [MockReviewModel.Metric]
+    public var plan: [MockReviewModel.Plan]
+    /// 改进计划能不能打勾
+    public var planToggle: Bool
+    public var abilities: [MockReviewModel.Ability], missing: [String]
+    public var voice: Voice
+    public var check: Check
+    public var memory: Source
+}
 
 private extension JSONValue {
     /// 字段的值；没有或是 null 都当没有
@@ -71,11 +107,11 @@ public enum MockReviewModel {
         guard let value = text?.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
         return value
     }
-    private static func quoted(_ text: String?) -> String? {
+    static func quoted(_ text: String?) -> String? {
         clean(text.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "“”\"").union(.whitespacesAndNewlines)) }).map { "“\($0)”" }
     }
-    private static func round(_ value: Double) -> Int { Int((value + 0.5).rounded(.down)) }
-    private static func followTag(_ no: Int?) -> String? { no.flatMap { $0 > 0 ? "第 \($0) 次追问" : nil } }
+    static func round(_ value: Double) -> Int { Int((value + 0.5).rounded(.down)) }
+    static func followTag(_ no: Int?) -> String? { no.flatMap { $0 > 0 ? "第 \($0) 次追问" : nil } }
 
     public static func items(_ detail: JSONValue, context: JSONValue?) -> [MockReviewItem] {
         guard let report = detail.some("report") else { return [] }
@@ -122,7 +158,8 @@ public enum MockReviewModel {
                                     time: CareerApplication.date(turn.text("answered_at")).map { Beijing.text($0, "HH:mm", locale: Beijing.posix) },
                                     skipped: turn.text("answer_status") == "skipped")
             },
-            signalsHit: signals.filter { $0.text("verdict") != "miss" }.count, signalsAsked: signals.count, errorCount: errors)
+            signalsHit: signals.filter { $0.text("verdict") != "miss" }.count, signalsAsked: signals.count, errorCount: errors,
+            reference: clean(evaluation?.text("reference_answer")))
     }
 
     private static func outcome(_ evaluation: JSONValue?, _ target: Int) -> MockReviewItem.Outcome {
@@ -207,7 +244,7 @@ public enum MockReviewModel {
     }
     private static func minutes(_ detail: JSONValue) -> String? { MockMap.stats(detail).minutes.map { "\($0) 分钟" } }
     private static func answered(_ detail: JSONValue) -> String { detail.text("answer_mode") == "voice" ? "语音作答" : "文字作答" }
-    private static func join(_ parts: [String?]) -> String { parts.compactMap { $0?.nonEmptyValue }.joined(separator: " · ") }
+    static func join(_ parts: [String?]) -> String { parts.compactMap { $0?.nonEmptyValue }.joined(separator: " · ") }
     private static func role(_ detail: JSONValue) -> String? { detail.text("job_title").nonEmptyValue ?? detail.text("target_role").nonEmptyValue }
     private static func stage(_ detail: JSONValue) -> String { detail.text("stage_label").nonEmptyValue ?? MockMap.typeName(detail) }
 
@@ -229,7 +266,7 @@ public enum MockReviewModel {
 
     public struct Metric: Equatable, Sendable { public let label: String; public let value: String }
 
-    private static func signed(_ value: Int) -> String { value >= 0 ? "+\(value) 分" : "\(value) 分" }
+    static func signed(_ value: Int) -> String { value >= 0 ? "+\(value) 分" : "\(value) 分" }
 
     public static func judged(_ items: [MockReviewItem]) -> [MockReviewItem] { items.filter { !$0.intro && $0.outcome != .unrecorded } }
 
@@ -263,9 +300,11 @@ public enum MockReviewModel {
         }
     }
 
+    public struct Tag: Equatable, Sendable { public let text: String; public let tone: MockReviewTone }
+
     /// 分数下面的小标签。复盘页把「接近目标」写作「有望通过」。
-    public static func verdict(_ level: String?) -> (text: String, tone: MockReviewTone)? {
-        switch level {
+    public static func verdict(_ level: String?) -> Tag? {
+        let found: (String, MockReviewTone)? = switch level {
         case "likely_pass": ("达到目标", .good)
         case "meets": ("达标", .good)
         case "promising": ("有望通过", .info)
@@ -275,17 +314,21 @@ public enum MockReviewModel {
         case "below": ("未达标", .bad)
         default: nil
         }
+        return found.map { Tag(text: $0.0, tone: $0.1) }
     }
 
-    static func no(_ items: [MockReviewItem], _ sequence: Int) -> Int? { items.first { $0.sequence == sequence }?.no }
+    static func no(_ items: [MockReviewItem], _ sequence: Int) -> Int? { items.first { $0.sequence == sequence || $0.refs.contains(sequence) }?.no }
 
     public struct Plan: Equatable, Identifiable, Sendable { public let id: Int; public let title: String; public let ref: String?; public let done: Bool }
 
     /// 改进计划：最多四项；`ref` 是右侧的「第 N 题」或「简历」
     public static func plan(_ detail: JSONValue, _ items: [MockReviewItem]) -> [Plan] {
-        let done = Set((detail["done_actions"]?.items ?? []).compactMap(\.numberValue).map { Int($0) })
-        return (detail.some("report")?["actions"]?.items ?? []).prefix(4).enumerated().map { index, action in
-            let number = (action["question_refs"]?.items ?? []).lazy.compactMap { no(items, $0.integer) }.first
+        plan(detail.some("report")?["actions"]?.items ?? [], refs: "question_refs", items, done: Set((detail["done_actions"]?.items ?? []).compactMap(\.numberValue).map { Int($0) }))
+    }
+
+    static func plan(_ actions: [JSONValue], refs: String, _ items: [MockReviewItem], done: Set<Int> = []) -> [Plan] {
+        actions.prefix(4).enumerated().map { index, action in
+            let number = (action[refs]?.items ?? []).lazy.compactMap { no(items, $0.integer) }.first
             let ref = action.text("kind") == "resume" ? "简历" : action.text("kind") == "material" ? "资料" : number.map { items.count == 1 ? "本题" : "第 \($0) 题" }
             return Plan(id: index, title: action.text("title"), ref: ref, done: done.contains(index))
         }
@@ -295,25 +338,27 @@ public enum MockReviewModel {
         public enum Level: String, Sendable {
             case strong, solid, weak
             public var name: String { switch self { case .strong: "扎实"; case .solid: "良好"; case .weak: "待加强" } }
-            public var bars: Int { switch self { case .strong: 3; case .solid: 2; case .weak: 1 } }
+            public var tone: MockReviewTone { self == .weak ? .warn : .good }
         }
         public let id: String, label: String
         public let level: Level
         public let comment: String
+        /// 「第 N 题」，每道题都用到了写「全部 N 题」
         public let refs: [String]
-        /// 每道题都用到了，写「全部 N 题」，不画框
-        public let all: Bool
     }
 
     public static func abilities(_ detail: JSONValue, _ items: [MockReviewItem]) -> (rows: [Ability], missing: [String]) {
-        let list = detail.some("report")?["competencies"]?.items ?? []
+        abilities(detail.some("report")?["competencies"]?.items ?? [], items)
+    }
+
+    static func abilities(_ list: [JSONValue], _ items: [MockReviewItem]) -> (rows: [Ability], missing: [String]) {
         let judged = items.filter { $0.outcome != .unrecorded }.count
         let label = { (item: JSONValue) in MockReview.dimensionLabels[item.text("key")] ?? item.text("key") }
         let rows = list.compactMap { item -> Ability? in
             guard item["assessed"]?.bool == true, let level = Ability.Level(rawValue: item.text("level")) else { return nil }
             let nos = Set((item["question_refs"]?.items ?? []).compactMap { no(items, $0.integer) }).sorted()
             let all = nos.count == judged && judged > 2
-            return Ability(id: item.text("key"), label: label(item), level: level, comment: item.text("comment"), refs: all ? ["全部 \(judged) 题"] : nos.prefix(3).map { "第 \($0) 题" }, all: all)
+            return Ability(id: item.text("key"), label: label(item), level: level, comment: item.text("comment"), refs: all ? ["全部 \(judged) 题"] : nos.prefix(3).map { "第 \($0) 题" })
         }
         return (rows, list.filter { $0["assessed"]?.bool != true }.map(label))
     }
@@ -342,6 +387,41 @@ public enum MockReviewModel {
         case "unsupported": ("无依据", true)
         default: (verdict, false)
         }
+    }
+
+    // MARK: 模拟面试 → 整页
+
+    public static func facts(_ detail: JSONValue, _ items: [MockReviewItem], context: JSONValue?) -> MockReviewFacts {
+        let report = detail.some("report"), layout = layout(detail, items), able = abilities(detail, items), check = report?.some("fact_check")
+        return MockReviewFacts(
+            layout: layout, meta: meta(detail, items, layout), title: title(detail, items, layout),
+            headline: report?.text("headline") ?? "", summary: report?.text("summary").nonEmptyValue, score: round(report?.number("total_score") ?? 0),
+            verdict: verdict(report?["verdict"]?.text("level")), metrics: metrics(detail, items, layout, context: context),
+            plan: plan(detail, items), planToggle: true, abilities: able.rows, missing: able.missing,
+            voice: report?.some("voice_metrics").map { .metrics($0) } ?? .missing,
+            check: .init(status: check?.text("status").nonEmptyValue ?? "not_applicable", items: check?.text("status") == "completed" ? (check?["items"]?.items ?? []).map {
+                .init(claim: $0.text("claim"), verdict: $0.text("verdict"), note: $0.text("note").nonEmptyValue ?? $0.text("quote").nonEmptyValue)
+            } : []),
+            memory: .init(key: "mock_interview_id", id: detail.display("id"), revision: detail.display("lock_version"), first: context?.number("past_count") == 0))
+    }
+
+    /// 单题详情的眉题：第 3 题 · 原理 · 复测，上次 38 分
+    public static func eyebrow(_ item: MockReviewItem) -> String {
+        let last = item.previousScore.map { "上次 \($0) 分" }
+        return join(["第 \(item.no) 题", item.style, item.retest ? ["复测", last].compactMap { $0 }.joined(separator: "，") : last])
+    }
+
+    /// 题目下面的一句结论
+    public static func take(_ item: MockReviewItem) -> String? {
+        if item.skipped { return "本题未作答。" }
+        guard let text = clean(item.conclusion ?? item.conclusionDetail), let last = text.last else { return nil }
+        return "。！？!?".contains(last) ? text : text + "。"
+    }
+
+    /// 一处问题合成一段话：你说了什么（灰）接正确的说法；没有原话时只写后半句
+    public static func fixText(_ fix: MockReviewItem.Fix) -> (said: String?, fix: String?)? {
+        let said = clean(fix.quote.map { String($0.dropFirst().dropLast()).replacingOccurrences(of: "[。．.，,；;]+$", with: "", options: .regularExpression) }).map { "你说“\($0)”。" }
+        return said == nil && fix.fix == nil ? nil : (said, fix.fix)
     }
 
     // MARK: 长期记忆

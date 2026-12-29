@@ -76,7 +76,7 @@ extension DesktopRoutes {
     GET /api/billing/invite-code/miniprogram-code
     POST /api/billing/invite-codes/check
     GET /api/billing/invite-rewards ? cursor limit
-    GET /api/billing/ledger ? cursor direction limit
+    GET /api/billing/ledger ? cursor direction limit merge
     GET /api/billing/orders/{token}
     GET /api/billing/plans
     GET /api/billing/promoter
@@ -111,12 +111,17 @@ extension DesktopRoutes {
     GET /api/interview-notes/companies ? direction employment has_follow_up q round since source
     GET /api/interview-notes/draft ? source_id source_type
     GET /api/interview-notes/favorites ? cursor
+    POST /api/interview-notes/import
     GET /api/interview-notes/mine ? cursor status
+    GET /api/interview-notes/sources
     GET /api/interview-notes/{id}
     DELETE /api/interview-notes/{id}/favorite
     PUT /api/interview-notes/{id}/favorite
     DELETE /api/interview-notes/{id}/like
     PUT /api/interview-notes/{id}/like
+    GET /api/interview-notes/{id}/questions/{token}/my-answer
+    POST /api/interview-notes/{id}/questions/{token}/my-answer
+    GET /api/interview-notes/{id}/questions/{token}/related
     POST /api/interview-notes/{id}/withdraw
     GET /api/interview-overview ? timezone week_start
     GET /api/interview-sessions ? application_id cursor end_at limit reviewing start_at status

@@ -42,12 +42,7 @@ struct MockPillStyle: ButtonStyle {
             .foregroundStyle(dark ? Color.white : MockPalette.ink)
             .padding(.horizontal, padding ?? (dark ? 28 : 21))
             .frame(height: height)
-            .background {
-                if dark { Capsule().fill(pressed ? Color(hex: 0x33332F) : MockPalette.ink) }
-                else { Capsule().fill(pressed ? MockPalette.chip : .white).overlay(Capsule().strokeBorder(.black.opacity(0.12))) }
-            }
-            .opacity(enabled ? 1 : 0.4)
-            .contentShape(Capsule())
+            .glass(dark ? .dark : .light, pressed: pressed).opacity(enabled ? 1 : 0.4)
     }
 }
 
@@ -104,12 +99,14 @@ struct MockSeg<Value: Hashable>: View {
 
 // MARK: 弹窗
 
-/// `ConfirmDialog`（mi3Ui）：460 宽，标题 17、说明 14，右下取消 + 墨黑确认。放进 `.centeredSheet` 用。
+/// `ConfirmDialog`：400 宽，衬线标题 20、说明 13，右下取消 + 确认（找不回来的用红色）。放进 `.centeredSheet` 用。
 struct MockConfirmCard<Extra: View>: View {
     let title: String
     let desc: String
     let confirm: String
     var cancel = "取消"
+    var danger = false
+    var width: CGFloat = 400
     var busy = false
     var busyLabel: String? = nil
     let onConfirm: () -> Void
@@ -117,25 +114,25 @@ struct MockConfirmCard<Extra: View>: View {
     @ViewBuilder var extra: () -> Extra
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: title).font(V3.sans(17, weight: .medium)).foregroundStyle(MockPalette.ink).frame(height: 24, alignment: .leading)
-            Text(verbatim: desc).font(V3.sans(14)).foregroundStyle(MockPalette.sub).lineHeight(14, 22)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+            Text(verbatim: title).font(V3.serif(20)).foregroundStyle(MockPalette.ink).lineHeight(20, 28, .serif).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: desc).font(V3.sans(13)).foregroundStyle(MockPalette.sub).lineHeight(13, 20)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
             extra()
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                Button(cancel, action: onCancel).buttonStyle(.mock(false)).disabled(busy).keyboardShortcut(.cancelAction)
-                Button(busy ? busyLabel ?? confirm : confirm, action: onConfirm).buttonStyle(.mock()).disabled(busy)
+                Button(cancel, action: onCancel).buttonStyle(V3ButtonStyle(kind: .ghost, height: 36)).disabled(busy).keyboardShortcut(.cancelAction)
+                Button(busy ? busyLabel ?? confirm : confirm, action: onConfirm).buttonStyle(V3ButtonStyle(kind: danger ? .danger : .dark, height: 36)).disabled(busy)
             }.padding(.top, 24)
         }
         .environment(\.sketchScale, 1)
-        .padding(.horizontal, 33).padding(.top, 29).padding(.bottom, 28)
-        .frame(width: 460, alignment: .leading)
+        .padding(24)
+        .frame(width: width, alignment: .leading)
     }
 }
 
 extension MockConfirmCard where Extra == EmptyView {
-    init(title: String, desc: String, confirm: String, cancel: String = "取消", busy: Bool = false, busyLabel: String? = nil, onConfirm: @escaping () -> Void, onCancel: @escaping () -> Void) {
-        self.init(title: title, desc: desc, confirm: confirm, cancel: cancel, busy: busy, busyLabel: busyLabel, onConfirm: onConfirm, onCancel: onCancel, extra: { EmptyView() })
+    init(title: String, desc: String, confirm: String, cancel: String = "取消", danger: Bool = false, busy: Bool = false, busyLabel: String? = nil, onConfirm: @escaping () -> Void, onCancel: @escaping () -> Void) {
+        self.init(title: title, desc: desc, confirm: confirm, cancel: cancel, danger: danger, busy: busy, busyLabel: busyLabel, onConfirm: onConfirm, onCancel: onCancel, extra: { EmptyView() })
     }
 }
 

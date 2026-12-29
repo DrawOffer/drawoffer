@@ -13,6 +13,8 @@ struct ResumesView: View {
     @Binding var editResumeID: String?
     /// 首页“选择文件”：每次变化打开一次导入。
     var importRequest: UUID? = nil
+    /// 投递详情「新建简历」：进来就开始新建。
+    var createRequest: Binding<Bool> = .constant(false)
 
     @State private var resumes: [ResumeSummary] = []
     @State private var defaultID: String?
@@ -37,6 +39,8 @@ struct ResumesView: View {
     private var account: String { if case .signedIn(let user) = session.phase { return user.id }; return "" }
     private var loaded: Bool { !account.isEmpty && loadedAccount == account }
 
+    private var nothing: Bool { resumes.isEmpty && imports.isEmpty }
+
     var body: some View {
         if let editResumeID, !account.isEmpty {
             ResumeEditorView(resumeID: editResumeID, close: { self.editResumeID = nil; reload = UUID() }).id(editResumeID)
@@ -48,7 +52,8 @@ struct ResumesView: View {
         V3Page {
             VStack(alignment: .leading, spacing: 0) {
                 V3PageHead(title: "我的简历") {
-                    if !account.isEmpty {
+                    // 整页为空时操作放在空状态里，页头不重复
+                    if !account.isEmpty && !(loaded && nothing) {
                         HStack(spacing: 8) {
                             Button { importSheet = true } label: { Label("导入简历", systemImage: "square.and.arrow.up") }
                                 .buttonStyle(ResumesPillStyle(dark: false))
@@ -59,7 +64,7 @@ struct ResumesView: View {
                 }
                 if loadError && !loaded { loadFailure }
                 else if !loaded { skeleton }
-                else if resumes.isEmpty && imports.isEmpty { emptyList }
+                else if nothing { emptyList }
                 else { list }
             }
         }
@@ -70,6 +75,7 @@ struct ResumesView: View {
         .task(id: "\(account)|\(reload)") { await load() }
         .task(id: importPoll) { if importPoll != nil { await pollImports() } }
         .task(id: importRequest) { if importRequest != nil, !account.isEmpty { importSheet = true } }
+        .onChange(of: createRequest.wrappedValue, initial: true) { _, wanted in if wanted { createRequest.wrappedValue = false; checkCapacityThenBrowse() } }
         .centeredSheet(isPresented: $importSheet) {
             ResumeImportSheet(close: { importSheet = false }, accepted: { title in
                 importSheet = false
@@ -114,15 +120,11 @@ struct ResumesView: View {
 
     private var list: some View {
         PaperGrid {
+            // 默认简历置顶，导入占位紧随其后，其余按更新时间倒序
+            let first = ResumeRequest.defaultResume(resumes, defaultID)?.id
+            ForEach(resumes.filter { $0.id == first }) { card($0, isDefault: true) }
             ForEach(imports, id: \.self) { task in importCard(task) }
-            ForEach(resumes) { resume in
-                ResumeCard(resume: resume, exporting: exportingID == resume.id,
-                           isDefault: ResumeRequest.defaultResume(resumes, defaultID)?.id == resume.id,
-                           setDefault: { Task { await setDefault(resume) } },
-                           open: { editResumeID = resume.id }, preview: { preview = resume }, export: { Task { await exportPDF(resume) } },
-                           rename: { renaming = resume }, copy: { checkCapacity { copying = resume } },
-                           share: { sharing = resume }, delete: { deleting = resume })
-            }
+            ForEach(resumes.filter { $0.id != first }) { card($0, isDefault: false) }
             // 02.1 ② 点了先查容量，到上限时提示（`checkCapacity`）
             Button(action: checkCapacityThenBrowse) {
                 // 以虚线纸为底定尺寸（形状会占满列宽），和简历纸面一样大；只靠文字时按钮会缩成一条
@@ -139,42 +141,35 @@ struct ResumesView: View {
         }.padding(.top, V3PageMetrics.grid)
     }
 
-    /// 首次加载：4 张卡——#F4F4F2 纸面（同一道扫光）+ 名称 128×14、时间 72×11 两条占位，与真实卡片（ResumeCard）同尺寸。
+    private func card(_ resume: ResumeSummary, isDefault: Bool) -> some View {
+        ResumeCard(resume: resume, exporting: exportingID == resume.id, isDefault: isDefault,
+                   setDefault: { Task { await setDefault(resume) } },
+                   open: { editResumeID = resume.id }, preview: { preview = resume }, export: { Task { await exportPDF(resume) } },
+                   rename: { renaming = resume }, copy: { checkCapacity { copying = resume } },
+                   share: { sharing = resume }, delete: { deleting = resume })
+    }
+
+    /// 首次加载（稿 466:1507）：5 张纸面占位（版式轮换、越靠后越淡）+ 名称 128×14、时间 72×11，与真实卡片（ResumeCard）同尺寸。
     private var skeleton: some View {
         PaperGrid {
-            ForEach(0..<4, id: \.self) { _ in
+            ForEach(Array([V3SkeletonPaper.Layout.sidebar, .plain, .photo, .plain, .sidebar].enumerated()), id: \.offset) { index, layout in
                 VStack(alignment: .leading, spacing: 0) {
-                    GeometryReader { box in V3Skeleton(width: box.size.width, height: box.size.height, radius: PaperCard.radius, color: V3.field) }
-                        .aspectRatio(210.0 / 297, contentMode: .fit)
+                    V3SkeletonPaper(layout: layout)
                     V3Skeleton(width: 128, height: 14, radius: 3).paperCardName()
                     V3Skeleton(width: 72, height: 11, radius: 3).paperCardMeta()
-                }
+                }.opacity([1, 1, 1, 0.7, 0.4][index])
             }
-        }.padding(.top, V3PageMetrics.grid).accessibilityElement(children: .contain).accessibilityLabel("正在加载我的简历…")
+        }.padding(.top, V3PageMetrics.grid).accessibilityElement(children: .ignore).accessibilityLabel("正在加载我的简历…")
     }
 
-    /// 没能加载：居中 480 宽的卡片，150 高点阵舞台，112×36 的「重新加载」。
-    private var loadFailure: some View {
-        V3EmptyCard(title: "简历列表没能加载出来", message: "网络不稳定或服务暂时不可用，你的简历都还在，刷新一下试试。",
-                    stageHeight: 150, width: 480, inset: 8, messageTop: 8, actionsTop: 13) {
-            Image(systemName: "exclamationmark.arrow.triangle.2.circlepath").font(.system(size: 18)).foregroundStyle(V3.sub)
-                .frame(width: 56, height: 48).background(.white, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(V3.cl)).shadow(color: .black.opacity(0.08), radius: 6, y: 4)
-        } actions: {
-            Button { reload = UUID() } label: { Label("重新加载", systemImage: "arrow.clockwise") }
-                .buttonStyle(V3ButtonStyle(kind: .ghost, height: 36, width: 112)).disabled(loading)
-        }.pageCentered().accessibilityElement(children: .contain)
-    }
+    private var loadFailure: some View { V3LoadFailed { reload = UUID() }.disabled(loading) }
 
-    /// 02.1 空列表：居中一张小纸（两侧「教育经历」「项目经历」小模块），标题 17/500「还没有简历」，两行 13 号说明；
-    /// 入口就是右上角两个按钮，不在空态里重复。
+    /// 04 页 01.03 空列表：小人画着一张大简历，两个入口都在这里。
     private var emptyList: some View {
-        VStack(spacing: 0) {
-            ResumesBlankArt()
-            Text("还没有简历").font(V3.sans(17, weight: .medium)).foregroundStyle(V3.txt).padding(.top, 36)
-            Text("用右上角「新建简历」选一套模板开始，每份简历都能复制一份按岗位修改。\n已有简历文件，可以用「导入简历」直接读进来。")
-                .font(V3.sans(13)).foregroundStyle(V3.sub).multilineTextAlignment(.center).lineSpacing(5).padding(.top, 13)
-        }.pageCentered().accessibilityElement(children: .contain)
+        SceneEmpty(scene: "resume", title: "从第一份简历开始", detail: "已有简历可以直接导入，也可以选一套模板新建。") {
+            Button("新建简历", action: checkCapacityThenBrowse).buttonStyle(.scene(.dark))
+            Button("导入简历") { importSheet = true }.buttonStyle(.scene(.ghost))
+        }
     }
 
     private func load() async {
@@ -234,32 +229,33 @@ struct ResumesView: View {
         await loadImports(owner: owner)
     }
 
-    /// 02.1c 导入任务卡：#f4f4f2 圆角底里一张白纸，中间一个白色状态签（解析中带转圈）；失败时淡红底、红边、红字，右下「移除记录」。
+    /// 04 页 01.05 / 01.06 导入任务卡：和简历一样大的纸面，里面是灰条占位；解析中正中白卡加细进度条，失败时整张淡红、右下「删除记录」。
     private func importCard(_ task: JSONValue) -> some View {
-        let failed = task.text("upload_status") == "failed" || task.text("parse_status") == "failed"
-        let stage = task.text("upload_status") == "uploading" ? "正在上传" : "正在解析"
-        let label = failed ? (task.text("upload_status") == "failed" ? "上传失败" : "解析失败") : (task.text("upload_status") == "uploading" ? "上传中" : "解析中")
-        let failLine = Color(hex: 0xF3D6D6)
+        let uploadFailed = task.text("upload_status") == "failed"
+        let failed = uploadFailed || task.text("parse_status") == "failed"
+        let uploading = task.text("upload_status") == "uploading"
+        let label = failed ? (uploadFailed ? "上传失败" : "解析失败") : (uploading ? "上传中" : "解析中")
+        let line = failed ? Color(hex: 0xF3D6D6) : V3.cl
         return VStack(alignment: .leading, spacing: 0) {
             ZStack {
-                RoundedRectangle(cornerRadius: 3.5).fill(.white).overlay(RoundedRectangle(cornerRadius: 3.5).stroke(V3.cl))
-                    .padding(.horizontal, 23).padding(.vertical, 19)
-                HStack(spacing: 6) {
-                    if !failed { ProgressView().controlSize(.mini) }
-                    Text(label).font(V3.sans(11.5, weight: .medium)).foregroundStyle(failed ? V3.red : V3.txt)
+                ImportPaperBars().opacity(failed ? 0.7 : 1)
+                VStack(spacing: 10) {
+                    Text(label).font(V3.sans(12, weight: .medium)).foregroundStyle(failed ? V3.red : V3.txt)
+                    if !failed { ImportProgressBar().frame(width: 72, height: 3) }
                 }
-                .padding(.horizontal, 14).frame(height: failed ? 28 : 32)
-                .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(failed ? failLine : V3.cl))
+                .frame(width: 96, height: failed ? 28 : 44)
+                .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(line))
+                .shadow(color: .black.opacity(0.05), radius: 6, y: 3)
             }
             .frame(maxWidth: .infinity).aspectRatio(210.0 / 297, contentMode: .fit)
-            .background(failed ? Color(hex: 0xFDF5F5) : V3.field, in: RoundedRectangle(cornerRadius: PaperCard.radius))
-            .overlay(RoundedRectangle(cornerRadius: PaperCard.radius).stroke(failed ? failLine : .clear))
+            .background(failed ? Color(hex: 0xFDF3F3) : .white, in: RoundedRectangle(cornerRadius: PaperCard.radius))
+            .overlay(RoundedRectangle(cornerRadius: PaperCard.radius).stroke(line))
             Text(task.text("source_filename")).paperCardName()
             HStack {
-                Text(failed ? "\(label) · 可以移除后重新导入" : "\(stage) · 请稍候").font(V3.sans(11)).foregroundStyle(failed ? V3.red : resumesHint).lineLimit(1)
+                Text(failed ? "\(label) · 可以删除后重新导入" : "\(uploading ? "正在上传" : "正在解析") · 请稍候").font(V3.sans(11)).foregroundStyle(failed ? V3.red : resumesHint).lineLimit(1)
                 Spacer(minLength: 4)
                 if failed {
-                    Button("移除记录") { Task { await deleteImport(task) } }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 25, small: true))
+                    Button("删除记录") { Task { await deleteImport(task) } }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 26, small: true))
                 }
             }.paperCardMeta()
         }
@@ -450,7 +446,7 @@ private struct ResumePreviewSheet: View {
                 if let paper {
                     ResumePaperView(request: paper, onRendered: { height = max(1123, $0) }, onError: { error = $0 })
                         .frame(width: 794, height: height).padding(24)
-                } else if error == nil { V3Loading("加载预览…").padding(40) }
+                } else if error == nil { V3SpinnerLine(label: "正在加载预览…").padding(40) }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Tokens.Color.stage)
         }.task(id: "\(resume.id)|\(resume.lockVersion)") {
             paper = nil; error = nil; missingImages = 0; height = 1123
@@ -479,28 +475,38 @@ enum WebBridge {
 /// 稿中的浅灰字 #96968F。
 private let resumesHint = Color(hex: 0x96968F)
 
-/// 02.1 空列表插图：64×88 白纸（标题条 + 三个虚线模块位），左「教育经历」、右「项目经历」两个小模块签。
-private struct ResumesBlankArt: View {
+/// 导入占位纸面里的灰条：标题一条，正文几条，位置按纸面比例。
+private struct ImportPaperBars: View {
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
-                RoundedRectangle(cornerRadius: 1).fill(V3.txt).frame(width: 26, height: 4).padding(.top, 10)
-                RoundedRectangle(cornerRadius: 1).fill(Color(hex: 0xD9D9D4)).frame(width: 38, height: 2).padding(.top, 4)
-                ForEach(0..<3, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 2.5).stroke(Color(hex: 0xD6D6D1), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                        .frame(width: 47, height: 12).padding(.top, 6)
-                }
+        GeometryReader { box in
+            let w = box.size.width, h = box.size.height
+            let bars: [(y: CGFloat, width: CGFloat, height: CGFloat, strong: Bool)] = [
+                (0.142, 0.26, 8, true), (0.242, 0.5, 4, false), (0.34, 0.5, 4, false), (0.44, 0.5, 4, false),
+                (0.54, 0.175, 4, true), (0.637, 0.5, 4, false), (0.736, 0.31, 4, false),
+            ]
+            ForEach(bars.indices, id: \.self) { index in
+                let bar = bars[index]
+                RoundedRectangle(cornerRadius: 1.5).fill(bar.strong ? Color.black.opacity(0.09) : .black.opacity(0.045))
+                    .frame(width: w * bar.width, height: bar.height).offset(x: w * 0.19, y: h * bar.y)
             }
-            .padding(.leading, 8).frame(width: 64, height: 88, alignment: .topLeading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 4)).overlay(RoundedRectangle(cornerRadius: 4).stroke(V3.cl))
-            .offset(x: 70)
-            tag("教育经历").offset(x: 0, y: 18)
-            tag("项目经历").offset(x: 140, y: 48)
-        }.frame(width: 200, height: 88, alignment: .topLeading).accessibilityHidden(true)
+        }.accessibilityHidden(true)
     }
-    private func tag(_ text: String) -> some View {
-        Text(text).font(V3.sans(10.5, weight: .medium)).foregroundStyle(V3.sub).frame(width: 60, height: 24)
-            .background(.white, in: RoundedRectangle(cornerRadius: 6)).overlay(RoundedRectangle(cornerRadius: 6).stroke(V3.cl))
+}
+
+/// 解析没有百分比，细条来回走表示还在进行；减弱动态效果时停在中间。
+private struct ImportProgressBar: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var moved = false
+    var body: some View {
+        GeometryReader { box in
+            let run = box.size.width * 0.42
+            ZStack(alignment: .leading) {
+                Capsule().fill(V3.hl)
+                Capsule().fill(V3.txt).frame(width: run).offset(x: still ? (box.size.width - run) / 2 : moved ? box.size.width - run : 0)
+            }
+        }
+        .onAppear { if !still { withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { moved = true } } }
+        .accessibilityHidden(true)
     }
 }
 
@@ -513,9 +519,7 @@ private struct ResumesPillStyle: ButtonStyle {
             .labelStyle(ResumesPillLabel())
             .font(V3.sans(13, weight: .medium)).foregroundStyle(dark ? Color.white : V3.txt)
             .padding(.horizontal, 14).frame(height: 32)
-            .background(dark ? (configuration.isPressed ? Color(hex: 0x0E0E0D) : V3.txt) : (configuration.isPressed ? V3.field : .white), in: Capsule())
-            .overlay(Capsule().strokeBorder(dark ? .clear : V3.cl))
-            .opacity(enabled ? 1 : 0.4).contentShape(Capsule())
+            .glass(dark ? .dark : .light, pressed: configuration.isPressed).opacity(enabled ? 1 : 0.4)
     }
 }
 

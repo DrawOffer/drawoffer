@@ -37,6 +37,16 @@ struct TemplateSwitchSheet: View {
 
     /// Figma 03 页 07.1：贴编辑器右边一整列（跟 Web 一样放右侧；343 宽、与画布同底色、左侧一条细线，内边距按稿左右镜像）。标题「换模板」14/500 + 一句说明，
     /// 下面一行「岗位 全部 / 风格 全部」两个浅灰胶囊和总数；两列缩略图（134 宽、间距 16，名称 12，当前那套黑框 +「当前」），底部一行已显示几套。
+    /// 窄栏里的一行小字（Web `.wbs-template-state`），不放图
+    private func state(_ text: String, link: String? = nil, action: @escaping () -> Void = {}) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).foregroundStyle(V3.fnt).lineHeight(12, 18)
+            if let link { Button(link, action: action).buttonStyle(.plain).foregroundStyle(V3.link).pointingHandCursor() }
+        }
+        .font(V3.sans(12)).padding(.leading, 23).padding(.trailing, 36).padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
@@ -58,29 +68,29 @@ struct TemplateSwitchSheet: View {
                 }.padding(.leading, 23).padding(.trailing, 36).frame(height: 24).padding(.top, 20)
             }
             if let error { Text(error).font(V3.sans(12)).foregroundStyle(V3.red).padding(.leading, 23).padding(.trailing, 36).padding(.top, 8) }
-            if loading { V3Loading("正在加载简历模板…").font(V3.sans(12)).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if loading { V3SpinnerLine(label: "正在加载简历模板…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             else if failed {
-                state("模板暂时无法加载", "请检查网络后重试，当前简历不会受到影响。") {
-                    Button { Task { await load() } } label: { Label("重新加载", systemImage: "arrow.clockwise") }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 30))
-                }
+                state("模板暂时无法加载，当前简历不受影响。", link: "重新加载") { Task { await load() } }
             } else if templates.isEmpty {
-                state("当前没有可用模板", "模板启用后会显示在这里。") { EmptyView() }
+                state("当前没有可用模板")
             } else if filtered.isEmpty {
-                state("没有符合条件的模板", "试试减少一个筛选条件。") {
-                    Button("清除筛选") { styles = []; uses = [] }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 30))
-                }
+                state("没有符合条件的模板", link: "清除筛选") { styles = []; uses = [] }
             } else {
                 let visible = Array(filtered.prefix(shown))
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.fixed(134), spacing: 16), GridItem(.fixed(134), spacing: 16)], alignment: .leading, spacing: 16) {
-                            ForEach(visible) { template in
-                                card(template).id(template.id)
-                                    .onAppear { if template.id == visible.last?.id, shown < filtered.count { shown += 20 } }
+                            // 份数写成网格的页脚：放在网格外面时位置按懒加载的估算高度算，会压在卡片上
+                            Section {
+                                ForEach(visible) { template in
+                                    card(template).id(template.id)
+                                        .onAppear { if template.id == visible.last?.id, shown < filtered.count { shown += 20 } }
+                                }
+                            } footer: {
+                                Text(visible.count < filtered.count ? "已显示 \(visible.count) / \(filtered.count) 套 · 滚到底自动加载下 20 套" : "共 \(filtered.count) 套")
+                                    .font(V3.sans(12)).foregroundStyle(Color(hex: 0x8F8F8A)).frame(maxWidth: .infinity)
                             }
-                        }.padding(.leading, 23).padding(.top, 16).padding(.bottom, 16)
-                        Text(visible.count < filtered.count ? "已显示 \(visible.count) / \(filtered.count) 套 · 滚到底自动加载下 20 套" : "共 \(filtered.count) 套")
-                            .font(V3.sans(12)).foregroundStyle(Color(hex: 0x8F8F8A)).frame(maxWidth: .infinity).padding(.bottom, 24)
+                        }.padding(.leading, 23).padding(.top, 16).padding(.bottom, 24)
                     }.scrollIndicators(.never)
                     // 打开时把当前模板滚到可视区中间
                     .onAppear {
@@ -132,14 +142,6 @@ struct TemplateSwitchSheet: View {
     }
 
     /// `.workbench-template-state`：最少 190 高、居中；标题 13/500 txt，说明 12px fnt，间距 8。
-    private func state<Action: View>(_ title: String, _ detail: String, @ViewBuilder action: () -> Action) -> some View {
-        VStack(spacing: 8) {
-            Text(title).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt)
-            Text(detail).font(V3.sans(12)).foregroundStyle(V3.fnt).padding(.bottom, 6)
-            action()
-        }.frame(maxWidth: .infinity, minHeight: 190).padding(.horizontal, 24).padding(.top, 16)
-    }
-
     /// 07.1 模板卡：132 宽 A4 缩略图（当前那套 1.5 墨黑框），下方名称 12（当前 500）与灰字「当前」；应用中盖 70% 白与转圈。
     private func card(_ template: ResumeTemplate) -> some View {
         let current = Self.key(template) == currentKey
@@ -180,7 +182,7 @@ struct TemplateSwitchSheet: View {
 // MARK: - 排版卡片
 
 /// Figma 06.2「排版卡片 · NSPopover」：从纸面上沿左边的规格行点开，320 宽、圆角 10 的白色弹出层，箭头指向规格行。
-/// 从上到下：页面（共 N 页 + 智能一页）→ 模块顺序（拖动 ⠿ 调整，悬停 ⋯ 重命名 / 删除）→ 文字（字体分组下拉、字号、行距滑块）→ 页边距（上下、左右滑块）。
+/// 从上到下：页面（共 N 页 + 压到一页）→ 模块顺序（拖动 ⠿ 调整，悬停 ⋯ 重命名 / 删除）→ 文字（字体分组下拉、字号、行距滑块）→ 页边距（上下、左右滑块）。
 /// 与 Web `WorkbenchTypeCard` 相同：没有页面排列，模块顺序收在这里。
 struct TypeCard: View {
     @Binding var settings: ResumeTypeSettings
@@ -240,12 +242,12 @@ struct TypeCard: View {
             head("页面") { Text("共 \(pageCount) 页").font(V3.sans(11.5)).foregroundStyle(Self.gray) }
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("智能一页").font(V3.sans(12.5)).foregroundStyle(V3.sub)
+                    Text("压到一页").font(V3.sans(12.5)).foregroundStyle(V3.sub)
                     Text(settings.smartOnePage ? "内容超出一页时自动收紧字号和间距" : "内容超出一页时收进一页")
                         .font(V3.sans(11.5)).foregroundStyle(Self.gray).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Toggle("智能一页", isOn: $settings.smartOnePage).toggleStyle(.switch).labelsHidden().tint(V3.txt)
+                Toggle("压到一页", isOn: $settings.smartOnePage).toggleStyle(.switch).labelsHidden().tint(V3.txt)
             }
         }
     }

@@ -24,6 +24,8 @@
 //   rect / paper 是页面视口坐标（CSS px，与原生视图的点一致），已含纸面缩放。
 import "../../web/src/styles.css";
 import "../../web/src/design-system/tokens.css";
+// tokens.css 里的 --ui-* 指向这里定义的 --ds-*；少了它颜色全部失效（与 Web main.tsx 的顺序一致）
+import "../../web/src/design-system/tokens/index.css";
 import "../../web/src/design-system/utilities.css";
 import "../../web/src/app.css";
 // 模板样式已从 app.css 拆出（Web 由 features/preview/resumeThemes.ts 按需引入），编辑器纸面同样需要

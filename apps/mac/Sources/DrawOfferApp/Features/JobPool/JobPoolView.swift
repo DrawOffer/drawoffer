@@ -127,8 +127,7 @@ struct PoolCrumbs: View {
 struct PoolGhostStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 6) { configuration.label }.font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).fixedSize()
-            .padding(.horizontal, 18).frame(height: 36).background(configuration.isPressed ? V3.field : .white, in: Capsule())
-            .overlay(Capsule().strokeBorder(V3.cl)).contentShape(Capsule())
+            .padding(.horizontal, 18).frame(height: 36).glass(pressed: configuration.isPressed)
     }
 }
 
@@ -248,35 +247,6 @@ extension PoolNote where Trailing == EmptyView {
     init(text: String, warn: Bool = true, icon: Bool = false) { self.init(text: text, warn: warn, icon: icon, trailing: { EmptyView() }) }
 }
 
-/// `.pool-state` 里的空状态、失败与不存在卡片。
-struct PoolState<Art: View, Actions: View>: View {
-    let title: String
-    let message: String
-    var width: CGFloat = 400
-    var stage: CGFloat = 156
-    @ViewBuilder var art: () -> Art
-    @ViewBuilder var actions: () -> Actions
-    var body: some View {
-        V3EmptyCard(title: title, message: message, stageHeight: stage, width: width, actionsTop: 22, art: art, actions: actions)
-            .frame(width: width).frame(maxWidth: .infinity).padding(.top, 52).padding(.bottom, 40)
-    }
-}
-
-struct PoolError: View {
-    let title: String
-    let message: String
-    let retry: () -> Void
-    var body: some View {
-        V3EmptyCard(title: title, message: message, stageHeight: 128, width: 440, art: {
-            Image(systemName: "icloud.slash").font(.system(size: 30, weight: .light)).foregroundStyle(Color(hex: 0x96968F))
-        }, actions: {
-            Button(action: retry) { Image(systemName: "arrow.clockwise").font(.system(size: 12)); Text("重新加载") }
-                .buttonStyle(V3ButtonStyle(kind: .ghost, height: 36))
-        })
-        .frame(width: 440).frame(maxWidth: .infinity).padding(.top, 52).padding(.bottom, 40)
-    }
-}
-
 /// 列表底：滚到这里自动取下一页（`onAppear`，Web 用 IntersectionObserver 提前 240px）；失败时给重试。
 struct PoolListFoot: View {
     let hasMore: Bool
@@ -291,7 +261,7 @@ struct PoolListFoot: View {
                     Text("加载失败，")
                     Button("重试", action: more).buttonStyle(.plain).font(V3.sans(12.5, weight: .medium)).foregroundStyle(V3.link)
                 }
-            } else if loading { Text("正在加载更多\(noun)…") }
+            } else if loading { V3SpinnerLine(label: "正在加载更多\(noun)…") }
             else if hasMore { Text("下滑加载更多").onAppear(perform: more) }
             else { Text("没有更多了") }
         }
@@ -301,35 +271,7 @@ struct PoolListFoot: View {
 
 // MARK: - 插图（坐标照 Web `PoolArt.tsx`）
 
-/// `SearchBlankArt`：带当前条件的搜索框 + 清除角标，下面三行虚线空位。
-struct PoolEmptyArt: View {
-    let summary: String
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 9))
-                Text(summary).font(V3.sans(9.5)).lineLimit(1)
-            }
-            .foregroundStyle(V3.sub).padding(.horizontal, 12).frame(width: 180, height: 28, alignment: .leading)
-            .background(.white, in: Capsule()).overlay(Capsule().stroke(V3.cl)).shadow(color: .black.opacity(0.06), radius: 3, y: 2)
-            .offset(x: 30, y: 24)
-            ArtBadge(x: 196, y: 14)
-            ForEach([64, 92, 120] as [CGFloat], id: \.self) { top in
-                ZStack(alignment: .topLeading) {
-                    ArtBar(x: 8, y: 9, w: 10, h: 4, r: 2)
-                    ArtBar(x: 24, y: 9, w: top == 92 ? 64 : 84, h: 4, r: 2)
-                }
-                .frame(width: 180, height: 22, alignment: .topLeading)
-                .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(V3.sk2, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                .offset(x: 30, y: top)
-            }
-        }
-        .frame(width: 240, height: 150, alignment: .topLeading).frame(maxHeight: .infinity, alignment: .top)
-    }
-}
-
-/// `PoolUnavailableArt`：卡片 + 状态标签 + 禁止角标（岗位不存在、已下线共用）。
+/// `PoolUnavailableArt`：卡片 + 状态标签 + 禁止角标。
 struct PoolUnavailableArt: View {
     let tag: String
     var body: some View {
@@ -447,7 +389,7 @@ struct PoolJoinFeedback: ViewModifier {
                         V3DotStage(height: 128) {
                             if failure.closed { PoolUnavailableArt(tag: "官网已下线") } else { PoolJoinFailedArt() }
                         }.padding(.bottom, 20)
-                        Text(failure.closed ? "岗位已下线" : "加入失败").font(.system(size: 18, weight: .semibold)).foregroundStyle(V3.txt)
+                        Text(failure.closed ? "岗位已下线" : "加入失败").font(V3.serif(20)).foregroundStyle(V3.txt)
                         Text(failure.message).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22)
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                     }.padding(.horizontal, 24).padding(.top, 24)
@@ -462,7 +404,7 @@ struct PoolJoinFeedback: ViewModifier {
                                 .buttonStyle(V3ButtonStyle(kind: .dark, height: 36)).disabled(join.joiningID != nil)
                         }
                     }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 24)
-                }.frame(width: 420)
+                }.frame(width: 400)
             }
     }
 }
@@ -508,14 +450,13 @@ private struct JobPoolPlaza: View {
 
     @ViewBuilder private var empty: some View {
         if feed.plaza.filtered { PoolNoMatch(feed: feed) } else {
-            PoolState(title: "暂时还没有收录岗位", message: "企业官网的岗位同步后会出现在这里，稍后再来看看。",
-                      art: { PoolEmptyArt(summary: "企业官网直招") }) { EmptyView() }
+            SpotEmpty(spot: "search", title: "暂时还没有收录岗位", detail: "企业官网的岗位同步后会显示在这里。")
         }
     }
 
     @ViewBuilder private var companies: some View {
         if feed.failed {
-            PoolError(title: "公司暂时无法加载", message: "网络不稳定或服务暂时不可用，筛选条件已保留。", retry: feed.retry)
+            V3LoadFailed(retry: feed.retry)
         } else if let data = feed.data {
             if data.items.isEmpty { empty } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 12) {
@@ -530,14 +471,12 @@ private struct JobPoolPlaza: View {
     }
 }
 
-/// 筛不出东西：插图里写着当前条件，下面是「清除筛选」。
+/// 筛不出东西。
 struct PoolNoMatch: View {
     let feed: PoolFeed
     var body: some View {
-        PoolState(title: "没有符合条件的\(feed.plaza.mode == .job ? "岗位" : "公司")", message: "换个关键词，或减少城市、方向、发布时间的筛选试试。",
-                  art: { PoolEmptyArt(summary: feed.plaza.emptySummary) }) {
-            Button(action: feed.clear) { Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10)); Text("清除筛选") }
-                .buttonStyle(V3ButtonStyle(kind: .ghost))
+        SpotEmpty(spot: "search", title: "没有符合条件的\(feed.plaza.mode == .job ? "岗位" : "公司")", detail: "更换关键词，或减少城市、方向等筛选条件。") {
+            Button("清除筛选", action: feed.clear).buttonStyle(.spot)
         }
     }
 }
@@ -556,7 +495,7 @@ struct PoolJobList<Empty: View>: View {
     var body: some View {
         Group {
             if feed.failed {
-                PoolError(title: "岗位暂时无法加载", message: "网络不稳定或服务暂时不可用，筛选条件已保留。", retry: feed.retry)
+                V3LoadFailed(retry: feed.retry)
             } else if let data = feed.data {
                 if data.items.isEmpty { empty() } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -597,6 +536,7 @@ private struct PoolSkeleton: View {
                             V3Skeleton(height: 11).frame(maxWidth: 848).padding(.top, 15)
                             V3Skeleton(height: 11).frame(maxWidth: [552, 632, 710, 552, 632, 710][index]).padding(.top, 15)
                         }.frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 26) { V3Skeleton(width: 52, height: 12); V3Skeleton(width: 114, height: 32, radius: 16) }
                     }
                     .padding(.horizontal, 16).frame(height: 136, alignment: .top)
                     .opacity([1, 1, 1, 1, 0.55, 0.25][index])
@@ -616,30 +556,26 @@ private struct PoolSkeleton: View {
                     }
                 }.padding(.top, 26)
             }
-            V3SlowLoadHint(retry: retry).padding(.top, 24)
+            V3SlowLoadHint(retry: retry).frame(maxWidth: .infinity).padding(.top, 24)
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(companies ? "正在加载公司…" : "正在加载岗位…")
+        .accessibilityElement(children: .contain).accessibilityLabel(companies ? "正在加载公司…" : "正在加载岗位…")
     }
 }
 
-/// 工具栏搜索框（`.pool-bar-search`）：白底细边框、圆角 8、32 高。
+/// 工具栏搜索框：32 高的白玻璃胶囊。
 struct PoolSearchBox: View {
     @Binding var text: String
     let placeholder: String
     var width: CGFloat = 180
     /// 位置不够：没在搜索时只留一个放大镜按钮，点开变回输入框，清空并移开焦点后再收起
     var folds = false
-    /// 浅灰底、不描边（投递看板工具栏）
-    var sunken = false
     @State private var opened = false
     @FocusState private var focused: Bool
 
     var body: some View {
         if folds && !opened && text.isEmpty {
             Button { opened = true } label: {
-                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.txt).frame(width: 32, height: 32)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(V3.cl))
-                    .contentShape(Rectangle())
+                Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(V3.txt).frame(width: 32, height: 32).glass()
             }.buttonStyle(.plain).help(placeholder)
         } else {
             field.onAppear { if opened { focused = true } }
@@ -657,9 +593,8 @@ struct PoolSearchBox: View {
                     .buttonStyle(.plain).accessibilityLabel("清除搜索")
             }
         }
-        .padding(.horizontal, 10).frame(width: width, height: 32)
-        .background(sunken ? V3.field : .white, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focused ? V3.fnt2 : sunken ? .clear : V3.cl))
+        .padding(.horizontal, 13).frame(width: width, height: 32).glass()
+        .overlay(Capsule().strokeBorder(focused ? V3.fnt : .clear))
     }
 }
 
@@ -732,7 +667,7 @@ struct PoolJobRow: View {
                     if !closed {
                         Button(action: join) {
                             Text(joining == job.text("id") ? "正在加入…" : "加入求职进程").font(V3.sans(14, weight: .medium)).foregroundStyle(.white)
-                                .padding(.horizontal, 16).frame(height: 32).background(V3.txt, in: Capsule())
+                                .padding(.horizontal, 16).frame(height: 32).glass(.dark)
                         }.buttonStyle(.plain).disabled(joining != nil).opacity(joining != nil && joining != job.text("id") ? 0.5 : 1)
                     }
                 }

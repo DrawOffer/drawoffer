@@ -12,6 +12,8 @@ struct InterviewNotesView: View {
 
     /// 别处带来的面经编号；"" 为题库首页。
     @Binding var incoming: String?
+    /// 打开题库首页时先选好的方向
+    @Binding var direction: String?
     @State private var path: [Route] = []
     @State private var library = NoteLibrary()
 
@@ -33,6 +35,7 @@ struct InterviewNotesView: View {
             guard let id else { return }
             incoming = nil
             path = id.isEmpty ? [] : [.detail(id)]
+            if let picked = direction { direction = nil; library.show(direction: picked) }
         }
     }
 }
@@ -127,24 +130,13 @@ struct NoteMore: View {
     let more: () async -> Void
     var body: some View {
         if let cursor {
-            Button(loading ? "加载中…" : "加载更多") { Task { await more() } }.buttonStyle(MockLinkStyle(color: V3.sub)).disabled(loading)
-                .frame(maxWidth: .infinity).padding(.top, 24).padding(.bottom, 8)
+            // 用 ZStack 而不是 Group：Group 上的 onAppear 会挂到分支里，取失败换回按钮时又自动请求一次
+            ZStack {
+                if loading { V3SpinnerLine(label: "正在加载更多…") }
+                else { Button("加载更多") { Task { await more() } }.buttonStyle(MockLinkStyle(color: V3.sub)) }
+            }
+            .frame(maxWidth: .infinity).padding(.top, 24).padding(.bottom, 8)
                 .onAppear { Task { await more() } }.id(cursor)
         }
-    }
-}
-
-/// 空状态（稿 01.14、01.16、01.19）：居中的衬线标题、一句说明和一个按钮。
-struct NoteEmpty<Actions: View>: View {
-    let title: String
-    let message: String
-    @ViewBuilder let actions: () -> Actions
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(title).font(V3.serif(24)).foregroundStyle(V3.txt).lineHeight(24, 34, .serif)
-            Text(message).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).padding(.top, 6)
-            HStack(spacing: 12) { actions() }.padding(.top, 24)
-        }
-        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 180).padding(.bottom, 60)
     }
 }

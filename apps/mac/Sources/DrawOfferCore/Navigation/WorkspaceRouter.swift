@@ -11,14 +11,14 @@ public final class WorkspaceRouter {
     /// `draft`：只把文字放进对话输入框，由用户确认后再发送，不替用户自动发起对话；
     /// `mock`：进模拟面试，带着练习重点（nil 为普通新建）；`mockSession`：直接打开某一场；`dataset`：打开资料预览页；
     /// `talk`：点首页的小绘进新对话，带着她先说的那句话（没话时为 nil）；`importJob`：到投递看板并打开导入岗位；
-    /// `careerProfile`：账号下的求职画像页；`feedback`：整窗反馈页；`credits`：额度弹窗的积分页。
+    /// `careerProfile`：账号下的求职画像页；`feedback`：整窗反馈页；`plans` / `packs` / `credits` / `invite`：会员中心的四个标签。
     public enum Jump: Equatable, Sendable {
-        case section(WorkspaceSection), chat(String?), draft(String), talk(HomeNudge?), editResume(String), plans, credits, feedback, careerProfile
+        case section(WorkspaceSection), chat(String?), draft(String), talk(HomeNudge?), editResume(String), newResume, plans, packs, credits, invite, feedback, careerProfile
         case importJob, application(String), materials(application: String, session: String?), job(JobTarget), dataset(String)
         case mock(PracticeFocus?), mockSession(String), mockPractice(MockPracticePlan), mockFor(application: String)
         /// `note`：打开一份面经（nil 为题库首页）；`mockNote`：照这份面经练一场；`mockRecords`：全部面试记录；
         /// `askNote`：新建对话，带上这份面经的第几题直接问；`poolJob`：岗位广场里的一个岗位
-        case note(String?), mockNote(MockNoteTarget), mockRecords, askNote(NoteQuestionTarget), poolJob(String)
+        case note(String?), notes(direction: String?), graph, mockNote(MockNoteTarget), mockRecords, askNote(NoteQuestionTarget), poolJob(String)
     }
 
     /// 按 id 打开一个岗位详情（Web `jobDetailPath(id, applicationId?)`）；带投递 id 时详情里显示该投递的阶段与简历。
@@ -57,10 +57,14 @@ public final class WorkspaceRouter {
     public private(set) var section: WorkspaceSection = .home
     public private(set) var chat: ChatTarget?
 
-    /// 整窗反馈页、额度弹窗（`plansTab` 为 "credits" 时停在积分页）。
+    /// 整窗反馈页。
     public var feedbackShown = false
+    /// 会员中心铺在内容区，盖住当前栏目，侧栏还在；切到别的栏目就关。
     public var plansPresented = false
+    /// 打开时停在哪个标签：nil 会员方案，pack 积分充值，credits 积分明细，invite 邀请好友。
     public private(set) var plansTab: String?
+    /// 每次打开都加一：会员中心已经开着时，靠它换到新要求的标签。
+    public private(set) var plansOpened = 0
 
     /// 账号栏目里是否停在求职画像页；离开账号栏目就复位。
     public var careerProfile = false
@@ -68,6 +72,8 @@ public final class WorkspaceRouter {
     // 带去目标页的一次性意图
     public var focusResumeID: String?
     public var editResumeID: String?
+    /// 打开「我的简历」并直接开始新建
+    public var createResume = false
     public var openJob: JobTarget?
     public var openApplication: String?
     /// 和 `openApplication` 一起设：打开那条投递后直接进资料页（"" 为全部场次）。
@@ -84,6 +90,10 @@ public final class WorkspaceRouter {
     public var openMockRecords = false
     /// 到面经题库后打开的面经；"" 为题库首页。
     public var openNote: String?
+    /// 打开题库首页时先选好的方向。
+    public var openNotesDirection: String?
+    /// 到首页后直接打开知识图谱。
+    public var openGraph = false
     public var openPoolJob: String?
 
     @ObservationIgnored private var account: String?
@@ -113,6 +123,7 @@ public final class WorkspaceRouter {
     public func select(_ target: WorkspaceSection) -> Bool {
         guard account != nil || target == .home else { return false }
         section = target
+        plansPresented = false
         if target != .account { careerProfile = false }
         return true
     }
@@ -120,20 +131,25 @@ public final class WorkspaceRouter {
     /// 打开一处内容。未登录时不留下意图，免得登录后在别的页面突然冒出来。
     public func jump(_ target: Jump) {
         switch target {
-        case .plans: plansTab = nil; plansPresented = true
-        case .credits: plansTab = "credits"; plansPresented = true
+        case .plans: openPlans(nil)
+        case .packs: openPlans("pack")
+        case .credits: openPlans("credits")
+        case .invite: openPlans("invite")
         case .feedback: feedbackShown = true
         case .section(let value): select(value)
         case .chat(let id): if select(.assistant) { chat = ChatTarget(sessionID: id, draft: nil) }
         case .draft(let text): if select(.assistant) { chat = ChatTarget(sessionID: nil, draft: String(text.prefix(4000))) }
         case .talk(let nudge): if select(.assistant) { chat = ChatTarget(sessionID: nil, draft: nil, nudge: nudge) }
         case .editResume(let id): if select(.resumes) { editResumeID = id }
+        case .newResume: if select(.resumes) { editResumeID = nil; createResume = true }
         case .careerProfile: if select(.account) { careerProfile = true }
         case .importJob: if select(.jobs) { openImport = true }
         case .application(let id): if select(.jobs) { openApplication = id; openMaterials = nil }
         case .materials(let id, let session): if select(.jobs) { openApplication = id; openMaterials = session ?? "" }
         case .job(let value): if select(.jobs) { openJob = value }
         case .note(let id): if select(.notes) { openNote = id ?? "" }
+        case .notes(let direction): if select(.notes) { openNotesDirection = direction; openNote = "" }
+        case .graph: if select(.home) { openGraph = true }
         case .mockNote(let note): if select(.mock) { mockNote = note }
         case .mockRecords: if select(.mock) { openMockRecords = true }
         case .askNote(let question): if select(.assistant) { chat = ChatTarget(sessionID: nil, draft: nil, note: question) }
@@ -144,6 +160,10 @@ public final class WorkspaceRouter {
         case .mockPractice(let plan): if select(.mock) { mockPlan = plan }
         case .mockFor(let id): if select(.mock) { mockApplication = id }
         }
+    }
+
+    private func openPlans(_ tab: String?) {
+        plansTab = tab; plansOpened += 1; plansPresented = true
     }
 
     /// 对话被删掉：正开着的就是它时回首页（`id` 为 nil 表示当前这条）。
@@ -157,10 +177,10 @@ public final class WorkspaceRouter {
         section = .home
         chat = nil
         plansPresented = false; plansTab = nil; careerProfile = false
-        focusResumeID = nil; editResumeID = nil
+        focusResumeID = nil; editResumeID = nil; createResume = false
         openJob = nil; openApplication = nil; openMaterials = nil; openDataset = nil; openImport = false
         mockFocus = nil; mockSession = nil; mockPlan = nil; mockApplication = nil; mockNote = nil; openMockRecords = false
-        openNote = nil; openPoolJob = nil
+        openNote = nil; openNotesDirection = nil; openGraph = false; openPoolJob = nil
     }
 }
 

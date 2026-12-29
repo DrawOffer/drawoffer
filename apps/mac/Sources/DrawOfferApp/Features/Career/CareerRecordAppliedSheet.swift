@@ -1,8 +1,8 @@
 import DrawOfferCore
 import SwiftUI
 
-/// 记录投递（Web `progress/RecordAppliedDialog.tsx`，Figma 04 · 08.10）：待投递只走这一步，沿用推进弹窗的骨架。
-/// 投递日期、渠道、简历和「现在到哪一步」是一排属性胶囊；已经收到通知的可以直接选到测评 / 笔试或面试，
+/// 记录投递（Web `progress/RecordAppliedDialog.tsx`，Figma 07 页 456:5093）：待投递只走这一步，和更新进度同一套版式。
+/// 已经收到通知的可以直接选到测评 / 笔试或面试，
 /// 投递和进入那一步是同一次保存。有简历时必须选一份，一份都没有时仍可先记下投递。
 struct CareerRecordAppliedSheet: View {
     let application: JSONValue
@@ -28,34 +28,19 @@ struct CareerRecordAppliedSheet: View {
     @State private var prepared = false
 
     private var appID: String { application.text("id") }
-    private var job: String { application.text("company_name_snapshot") + " · " + application.text("job_title_snapshot") }
-    private var target: String? { CareerRecordApplied.target(step, interviewLabel: interviewLabel) }
     private var resumeTitle: String? {
         resumes?.first { $0.text("id") == resumeID }?.text("title").nonEmptyValue
             ?? (!resumeID.isEmpty && resumeID == application.text("resume_id") ? application.text("resume_title_snapshot").nonEmptyValue : nil)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            crumbs.padding(.horizontal, 25).padding(.top, 19)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(target ?? "投递").font(V3.serif(24)).foregroundStyle(V3.txt).frame(height: 34)
-                TextField("", text: $note, prompt: Text("添加备注，比如内推人、投递时的说明…").foregroundStyle(CareerAdvanceStyle.placeholder), axis: .vertical)
-                    .textFieldStyle(.plain).font(V3.sans(14)).foregroundStyle(V3.txt).lineLimit(1...4).accessibilityLabel("备注")
-            }.padding(.horizontal, 25).padding(.top, 20)
-            FlowLayout(spacing: 9) { props }.padding(.horizontal, 25).padding(.top, 20)
-            if let error { Text(error).font(V3.sans(12.5)).foregroundStyle(V3.red).padding(.horizontal, 25).padding(.top, 12) }
-            Rectangle().fill(CareerAdvanceStyle.divider).frame(height: 1).padding(.top, 20)
-            HStack(spacing: 10) {
-                Text(CareerRecordApplied.footHint(target)).font(V3.sans(12)).foregroundStyle(CareerAdvanceStyle.hint).lineLimit(1)
-                Spacer(minLength: 0)
-                Button("取消", action: close).buttonStyle(CareerAdvanceButtonStyle()).disabled(busy).keyboardShortcut(.cancelAction)
-                Button(busy ? "正在保存…" : CareerRecordApplied.submitLabel(target)) { Task { await save() } }
-                    .buttonStyle(CareerAdvanceButtonStyle(kind: .dark)).disabled(busy).keyboardShortcut(.defaultAction)
-            }.padding(.horizontal, 25).padding(.vertical, 15)
+        FlowDialog(art: .plane, note: $note, problem: error, busy: busy) {
+            FlowJobLine(application: application, api: api)
+        } title: {
+            FlowTitle(lead: "记录", mark: "投递")
+        } fields: { fields.disabled(busy) } foot: {
+            FlowFootButtons(label: "记录投递", busy: busy, close: close) { Task { await save() } }
         }
-        .frame(width: 640, alignment: .leading)
-        .interactiveDismissDisabled(busy)
         .onAppear(perform: prepare)
         .task {
             // 投递时用的简历会出现在这条记录的关联资料里
@@ -63,56 +48,22 @@ struct CareerRecordAppliedSheet: View {
         }
     }
 
-    private var crumbs: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Text(String(application.text("company_name_snapshot").prefix(1)).nonEmptyValue ?? "企").font(V3.sans(9.5, weight: .medium)).foregroundStyle(.white)
-                    .frame(width: 16, height: 16).background(V3.txt, in: RoundedRectangle(cornerRadius: 4))
-                Text(job).font(V3.sans(12.5)).foregroundStyle(V3.sub).lineLimit(1).truncationMode(.tail)
-                Text("待投递").font(V3.sans(11.5)).foregroundStyle(V3.fnt).lineLimit(1).fixedSize()
-            }
-            .padding(.horizontal, 8).frame(height: 28).frame(maxWidth: 320, alignment: .leading)
-            .background(CareerAdvanceStyle.crumb, in: RoundedRectangle(cornerRadius: 6)).help(job)
-            Text("›").font(V3.sans(14)).foregroundStyle(CareerAdvanceStyle.placeholder)
-            HStack(spacing: 5) {
-                Image(systemName: "plus").font(.system(size: 11))
-                Text(target.map { "投递 → \($0)" } ?? "记录投递").font(V3.sans(12.5, weight: .medium))
-            }
-            .foregroundStyle(CareerAdvanceStyle.blueText).padding(.horizontal, 10).frame(height: 28)
-            .background(CareerAdvanceStyle.blueSoft, in: RoundedRectangle(cornerRadius: 6))
-            Spacer(minLength: 0)
-        }
+    @ViewBuilder private var fields: some View {
+        FlowDateField(label: "投递日期", value: $appliedOn)
+        FlowSelectField(label: "投递渠道", value: channel.nonEmptyValue,
+                        options: [(id: "", name: "不填写")] + ((CareerRecordApplied.channels.contains(channel) || channel.isEmpty ? [] : [channel]) + CareerRecordApplied.channels).map { (id: $0, name: $0) },
+                        selected: channel) { channel = $0 }
+        FlowSelectField(label: "投递简历", value: resumeTitle, options: (resumes ?? []).map { (id: $0.text("id"), name: $0.text("title")) }, selected: resumeID) { resumeID = $0; error = nil }
+            .disabled(resumes == nil)
+        FlowSelectField(label: "当前进度", value: stepName(step), options: CareerRecordApplied.steps.map { (id: $0.1, name: stepName($0.0)) },
+                        selected: CareerRecordApplied.steps.first { $0.0 == step }?.1 ?? "") { id in step = CareerRecordApplied.steps.first { $0.1 == id }?.0 ?? .screening }
+            .disabled(saved != nil)
     }
 
-    @ViewBuilder private var props: some View {
-        CareerAdvanceProp(icon: "calendar", width: 132, value: appliedOn.map { CareerAdvanceFormat.dateText($0, time: false) }, placeholder: "选择日期") {
-            CareerAdvanceDateRow(label: "投递日期", value: $appliedOn, time: false)
-        }
-        Menu {
-            Button("不填写") { channel = "" }
-            ForEach(Array(NSOrderedSet(array: [channel].filter { !$0.isEmpty } + CareerRecordApplied.channels)).compactMap { $0 as? String }, id: \.self) { item in
-                Button { channel = item } label: { if item == channel { Label(item, systemImage: "checkmark") } else { Text(item) } }
-            }
-        } label: {
-            CareerAdvancePropLabel(icon: "paperplane", text: channel.nonEmptyValue ?? "投递渠道", empty: channel.isEmpty, width: 120, chevron: true)
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(busy).accessibilityLabel("渠道")
-        Menu {
-            ForEach(resumes ?? [], id: \.self) { item in
-                Button { resumeID = item.text("id"); error = nil } label: {
-                    if item.text("id") == resumeID { Label(item.text("title"), systemImage: "checkmark") } else { Text(item.text("title")) }
-                }
-            }
-        } label: {
-            // 有简历可选时不画成虚线「选填」，没选上保存时再提示
-            CareerAdvancePropLabel(icon: "doc", text: resumeTitle ?? "投递简历", empty: resumeID.isEmpty && (resumes ?? []).isEmpty, width: 152, chevron: true)
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(busy || resumes == nil).accessibilityLabel("投递简历")
-        Menu {
-            ForEach(CareerRecordApplied.steps, id: \.1) { item in
-                Button { step = item.0 } label: { if item.0 == step { Label(item.1, systemImage: "checkmark") } else { Text(item.1) } }
-            }
-        } label: {
-            CareerAdvancePropLabel(icon: "", text: CareerRecordApplied.steps.first { $0.0 == step }?.1 ?? "筛选中", empty: false, width: 160, chevron: true, lead: "当前进度")
-        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().disabled(busy || saved != nil).accessibilityLabel("现在到哪一步")
+    /// 从看板拖到某一轮面试时，面试写成那一轮的名字。
+    private func stepName(_ value: CareerRecordApplied.Step) -> String {
+        if value == .interview, CareerRecordApplied.preset(stage: initialStage, label: initialLabel).step == .interview { return interviewLabel }
+        return CareerRecordApplied.steps.first { $0.0 == value }?.1 ?? "筛选中"
     }
 
     private func prepare() {

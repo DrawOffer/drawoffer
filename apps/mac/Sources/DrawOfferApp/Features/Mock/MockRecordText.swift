@@ -6,23 +6,24 @@ import SwiftUI
 /// 量高、量批注高度和画出来用同一套排版（TextKit），批注才能和画线的那行对齐。
 final class MockRecordText: @unchecked Sendable {
     fileprivate static let note = NSAttributedString.Key("drawoffer.note"), code = NSAttributedString.Key("drawoffer.code")
-    static let line: CGFloat = 24
 
     let string: NSAttributedString
     fileprivate let tones: [Int: NSColor]
+    fileprivate let line: CGFloat
     private let noteIDs: [Int]
     private let lock = NSLock()
     private var measured: [CGFloat: (height: CGFloat, tops: [Int: CGFloat])] = [:]
 
-    init(_ answer: String, notes: [MockReviewRecord.Note]) {
+    init(_ answer: String, notes: [MockReviewRecord.Note], size: CGFloat = 14, line: CGFloat = 24) {
         tones = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, NSColor($0.tone.color)) })
         noteIDs = notes.map(\.id)
+        self.line = line
         let result = NSMutableAttributedString()
         let paragraphs = MockReviewRecord.paragraphs(answer, notes: notes)
         let isItem = { (kind: MockReviewRecord.Paragraph.Kind) in kind != .text && kind != .heading }
         for (index, paragraph) in paragraphs.enumerated() {
             let style = NSMutableParagraphStyle()
-            style.minimumLineHeight = Self.line; style.maximumLineHeight = Self.line
+            style.minimumLineHeight = line; style.maximumLineHeight = line
             var marker: String?
             switch paragraph.kind {
             case .bullet: marker = "•"
@@ -31,13 +32,13 @@ final class MockRecordText: @unchecked Sendable {
             }
             let next = paragraphs.indices.contains(index + 1) ? paragraphs[index + 1] : nil
             if let next { style.paragraphSpacing = isItem(paragraph.kind) && isItem(next.kind) ? 4 : 10 }
-            let base = { (bold: Bool) in NSFont.systemFont(ofSize: 14, weight: bold ? .semibold : .regular) }
+            let base = { (bold: Bool) in NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular) }
             if let marker {
                 style.headIndent = 20; style.tabStops = [NSTextTab(textAlignment: .left, location: 20)]; style.defaultTabInterval = 20
                 result.append(NSAttributedString(string: marker + "\t", attributes: [.font: base(false), .foregroundColor: NSColor(V3.fnt), .paragraphStyle: style]))
             }
             for piece in paragraph.pieces {
-                var attributes: [NSAttributedString.Key: Any] = [.font: piece.code ? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular) : base(piece.bold || paragraph.kind == .heading),
+                var attributes: [NSAttributedString.Key: Any] = [.font: piece.code ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular) : base(piece.bold || paragraph.kind == .heading),
                                                                  .foregroundColor: NSColor(V3.txt), .paragraphStyle: style]
                 if piece.code { attributes[Self.code] = true }
                 if let note = piece.note { attributes[Self.note] = note.id }
@@ -79,6 +80,8 @@ final class MockRecordText: @unchecked Sendable {
 private final class MockMarkLayoutManager: NSLayoutManager {
     var tones: [Int: NSColor] = [:]
     var hot: Int?
+    /// 行高；多出来的高度在字的上面，底色跟着往下挪
+    var line: CGFloat = 24
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: NSPoint) {
         if let storage = textStorage, let container = textContainers.first {
             let chars = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
@@ -89,9 +92,9 @@ private final class MockMarkLayoutManager: NSLayoutManager {
                     NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius).fill()
                 }
             }
-            storage.enumerateAttribute(MockRecordText.code, in: chars) { value, range, _ in if value != nil { fill(range, NSColor(Color(hex: 0xFAF9F5)), 2, 20, 4) } }
+            storage.enumerateAttribute(MockRecordText.code, in: chars) { value, range, _ in if value != nil { fill(range, NSColor(Color(hex: 0xFAF9F5)), line - 22, 20, 4) } }
             storage.enumerateAttribute(MockRecordText.note, in: chars) { value, range, _ in
-                if let id = value as? Int, let tone = tones[id] { fill(range, tone.withAlphaComponent(id == hot ? 0.4 : 0.2), 13.5, 8.5, 0) }
+                if let id = value as? Int, let tone = tones[id] { fill(range, tone.withAlphaComponent(id == hot ? 0.4 : 0.2), line - 10.5, 8.5, 0) }
             }
         }
         super.drawBackground(forGlyphRange: glyphs, at: origin)
@@ -141,7 +144,7 @@ struct MockRecordTextView: NSViewRepresentable {
         view.onHot = onHot
         if context.coordinator.shown !== text {
             context.coordinator.shown = text
-            manager.tones = text.tones
+            manager.tones = text.tones; manager.line = text.line
             view.textStorage?.setAttributedString(text.string)
             view.setAccessibilityLabel(text.string.string)
         }

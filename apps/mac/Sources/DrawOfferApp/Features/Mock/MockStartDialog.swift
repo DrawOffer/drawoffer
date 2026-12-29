@@ -111,8 +111,8 @@ struct MockStartDialog: View {
     private var targetLabel: String { target.session.map { "\(MockHome.sessionTitle($0)) · \(MockHome.mmdd($0.text("start_at")))" } ?? "通用练习 · 不针对岗位" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: title).font(V3.serif(20)).foregroundStyle(MockPalette.ink).lineHeight(20, 29, .serif).lineLimit(2)
                 Text(verbatim: subtitle).font(V3.sans(14, weight: .medium)).foregroundStyle(MockPalette.mute).lineHeight(14, 21)
             }
@@ -184,19 +184,19 @@ struct MockStartDialog: View {
             }
             .padding(.top, -4)
             .zIndex(1)
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 footNote.frame(maxWidth: .infinity, alignment: .leading)
                 Button("取消", action: close).buttonStyle(MockDialogButton(dark: false))
                 Button(short ? "去充值" : submitting ? "正在准备…" : blocking != nil ? "继续上一场" : experience != nil || note != nil ? "开始练习" : "开始面试") { start() }
                     .buttonStyle(MockDialogButton(dark: true)).disabled(submitting || (counting && blocking == nil)).keyboardShortcut(.defaultAction)
             }
-            .padding(.top, 6)
+            .padding(.top, 4)
         }
-        .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 24)
-        .frame(width: 462, alignment: .leading)
+        .padding(24)
+        .frame(width: 520, alignment: .leading)
         .background {
             ZStack {
-                RoundedRectangle(cornerRadius: 18).fill(.white).shadow(color: .black.opacity(0.08), radius: 14, y: 8)
+                RoundedRectangle(cornerRadius: 16).fill(.white).shadow(color: .black.opacity(0.08), radius: 14, y: 8)
                 // 点弹层外面收起
                 if menu != nil { Color.white.opacity(0.001).onTapGesture { menu = nil } }
             }
@@ -290,7 +290,7 @@ struct MockStartDialog: View {
 
     private func start() {
         guard !submitting, !counting || blocking != nil else { return }
-        if short { close(); router?.jump(.plans); return }
+        if short { close(); router?.jump(.packs); return }
         if let blocking { open(blocking.display("id")); return }
         guard !resume.isEmpty else { notice = MockNotice(title: "这场没有开始", message: "先导入或新建一份简历，面试官按简历出题。"); return }
         submitting = true
@@ -328,11 +328,7 @@ struct MockDialogButton: ButtonStyle {
         configuration.label.font(V3.sans(14, weight: .medium)).lineLimit(1).fixedSize()
             .foregroundStyle(dark ? .white : MockPalette.ink)
             .padding(.horizontal, 20).frame(height: 36)
-            .background {
-                if dark { Capsule().fill(configuration.isPressed ? Color(hex: 0x33332F) : MockPalette.ink) }
-                else { Capsule().fill(configuration.isPressed ? MockPalette.chip : .white).overlay(Capsule().strokeBorder(Color(hex: 0xD4D4CF))) }
-            }
-            .opacity(enabled ? 1 : 0.5).contentShape(Capsule()).fixedSize()
+            .glass(dark ? .dark : .light, pressed: configuration.isPressed).opacity(enabled ? 1 : 0.5).fixedSize()
     }
 }
 

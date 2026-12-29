@@ -37,6 +37,8 @@ struct JobsBoardView: View {
     @State private var stages = CareerStageVisibility()
     @State private var drag = CareerBoardDrag()
     @State private var selected: CareerApplication?
+    /// 别处要打开的投递已经不在了
+    @State private var missing = false
     @State private var action: JobAction?
     @State private var notice: NoticeToastItem?
     @State private var added: CareerAddedToast.Item?
@@ -54,16 +56,20 @@ struct JobsBoardView: View {
                               back: { self.standaloneJob = nil; refreshing = UUID() }, deleted: { self.standaloneJob = nil; refreshing = UUID() })
                     .id(standaloneJob.id + (standaloneJob.applicationID ?? ""))
             } else if let selected {
-                CareerApplicationDetailView(application: selected, api: session.api, back: { self.selected = nil; materialsTarget = nil; refreshing = UUID() }, perform: { kind, app in
+                CareerApplicationDetailView(application: selected, api: session.api, others: applications, reload: refreshing, back: { self.selected = nil; materialsTarget = nil; refreshing = UUID() }, perform: { kind, app in
                     action = JobAction(kind: kind, application: app,
                         stage: kind == "apply" ? "screening" : kind == "schedule-current" ? app.stage : CareerStage.nextStages(app).first(where: { $0 == "interview" }) ?? CareerStage.nextStages(app).first ?? "screening",
                         label: kind == "stage" ? Self.roundLabel((app.raw["current_round_no"]?.integer ?? 0) + 1) : app.stageLabel,
                         round: kind == "schedule-current" ? app.raw["current_round_no"]?.integer : nil)
-                }, initialMaterials: materialsTarget).id(refreshing.uuidString + (materialsTarget ?? ""))
+                }, initialMaterials: materialsTarget).id(selected.id + (materialsTarget ?? ""))
+            } else if missing {
+                SpotEmpty(spot: "gone", title: "没有找到这条投递", detail: "记录不存在、已被删除，或当前账号没有访问权限。") {
+                    Button("返回投递看板") { missing = false }.buttonStyle(.spot)
+                }
             } else { page }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlay(alignment: .top) { if selected == nil { NoticeToast(item: $notice).padding(.top, 20) } }
+        .overlay(alignment: .top) { NoticeToast(item: $notice).padding(.top, 20) }
         .overlay(alignment: .bottom) {
             if selected == nil && standaloneJob == nil {
                 CareerAddedToast(item: $added, open: { id in selected = applications.first { $0.id == id } }).padding(.bottom, 28).padding(.horizontal, 24)
@@ -97,7 +103,6 @@ struct JobsBoardView: View {
         return VStack(alignment: .leading, spacing: 0) {
             V3PageHead(title: "投递看板") {
                 if !empty { CareerFunnelStats(applications: applications, loading: firstLoad) }
-                else if !account.isEmpty { CareerImportButton { open("import") } }
             }
             if !empty {
                 CareerBoardToolbar(options: $options, applications: applications, columns: columns, hidden: stages.hidden, hiddenReady: stages.ready,
@@ -116,12 +121,16 @@ struct JobsBoardView: View {
         let logo = CareerLogoSource(api: session.api, refresh: refreshing.uuidString)
         if firstLoad { V3SkeletonBoard() }
         else if let failure {
-            VStack(spacing: 16) {
-                Text(failure).font(V3.sans(13)).foregroundStyle(V3.red)
-                Button("重试") { refreshing = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost))
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            V3LoadFailed(detail: failure) { refreshing = UUID() }
+        } else if applications.isEmpty {
+            SceneEmpty(scene: "board", title: "还没有投递记录", detail: "导入第一个岗位，之后的笔试、面试和 Offer 都在这里推进。") {
+                Button("导入岗位") { open("import") }.buttonStyle(.scene(.dark))
+                Button("安装浏览器插件") { open("plugin") }.buttonStyle(.scene(.ghost))
+            }
         } else if shown.isEmpty {
-            CareerBoardBlank(query: options.needle, toolbar: !applications.isEmpty, installPlugin: { open("plugin") }, createFirst: { open("arranged") })
+            SpotEmpty(spot: "search", title: "没有匹配的投递", detail: "更换公司、职位或阶段关键词后再试。") {
+                Button(options.needle.isEmpty ? "清除筛选" : "清除搜索") { options.query = ""; options.status = .all }.buttonStyle(.spot)
+            }
         } else if options.mode == .list {
             CareerBoardList(shown: shown, options: $options, logo: logo, act: act)
         } else {
@@ -190,6 +199,8 @@ struct JobsBoardView: View {
         } else if let app = item.application, item.kind == "apply" {
             // 08.10 · 记录投递：从看板拖到测评 / 笔试 / 面试列时预选那一步
             CareerRecordAppliedSheet(application: app.raw, api: session.api, initialStage: item.stage, initialLabel: item.label, close: close, completed: reported)
+        } else if let app = item.application, item.kind == "offer" {
+            CareerOfferSheet(application: app.raw, api: session.api, close: close, done: finished)
         } else if let app = item.application, item.kind == "category" {
             CareerCategorySheet(application: app, api: session.api, close: close, saved: finished)
         } else if let app = item.application, item.kind == "terminate" {
@@ -205,7 +216,7 @@ struct JobsBoardView: View {
         } else if item.kind == "plugin" {
             CareerPluginSheet(api: session.api, close: close)
         } else {
-            CareerForm(action: item, applications: applications, api: session.api, completed: finished, close: close).modalFrame(width: 880, height: 780)
+            CareerForm(action: item, api: session.api, completed: finished, close: close).modalFrame(width: 840, height: 780)
         }
     }
 
@@ -229,13 +240,13 @@ struct JobsBoardView: View {
             applications = result.map { $0.includingSessions(grouped[$0.id] ?? []) }
             loadedAccount = account
             if let target = openApplication.wrappedValue {
-                selected = applications.first { $0.id == target }; openApplication.wrappedValue = nil
+                selected = applications.first { $0.id == target }; missing = selected == nil; openApplication.wrappedValue = nil
                 materialsTarget = selected == nil ? nil : openMaterials.wrappedValue; openMaterials.wrappedValue = nil
             }
-            if let target = openJob.wrappedValue { selected = nil; standaloneJob = target; openJob.wrappedValue = nil }
+            if let target = openJob.wrappedValue { selected = nil; missing = false; standaloneJob = target; openJob.wrappedValue = nil }
         } catch is CancellationError { return }
         catch APIError.unauthorized { failure = "登录已失效，请重新登录。" }
-        catch { failure = "岗位加载失败，请检查服务连接后重试。" }
+        catch { failure = V3LoadFailed.detail }
         loading = false
     }
 
@@ -298,13 +309,11 @@ struct CareerStageVisibility {
 
 struct CareerForm: View {
     let action: JobAction
-    let applications: [CareerApplication]
     let api: any APIClient
     let completed: () -> Void
     let close: () -> Void
     @State private var kind = ""
     @State private var current: CareerApplication?
-    @State private var selectedExisting = ""
     @State private var appliedAt = Date()
     @State private var resumes: [JSONValue] = []
     @State private var selectedResume = ""
@@ -373,16 +382,16 @@ struct CareerForm: View {
     @State private var sessionCommand = ""
     @State private var commandPayload: JSONValue?
 
-    private var heading: String { ["import": "导入岗位", "arranged": "已有面试安排", "stage": "添加求职阶段", "category": "修改求职分类", "terminate": "终止求职", "delete": "删除岗位", "detail": "求职详情", "plugin": "安装浏览器插件", "offer": "记录正式 Offer", "apply": "记录投递", "schedule-current": "安排时间", "accept": "接受 Offer", "decline": "婉拒 Offer", "notes": "编辑备注"][kind] ?? "岗位" }
-    private var needsStage: Bool { ["stage", "apply", "schedule-current", "arranged"].contains(kind) }
-    private var creation: Bool { kind == "import" || (kind == "arranged" && selectedExisting.isEmpty) }
+    private var heading: String { ["import": "导入岗位", "stage": "添加求职阶段", "category": "修改求职分类", "terminate": "终止求职", "delete": "删除岗位", "detail": "求职详情", "plugin": "安装浏览器插件", "offer": "记录正式 Offer", "apply": "记录投递", "schedule-current": "安排时间", "accept": "接受 Offer", "decline": "婉拒 Offer", "notes": "编辑备注"][kind] ?? "岗位" }
+    private var needsStage: Bool { ["stage", "apply", "schedule-current"].contains(kind) }
+    private var creation: Bool { kind == "import" }
     private var showSchedule: Bool { ["assessment", "written_test", "ai_interview", "interview"].contains(stage) }
     private var startsPending: Bool { current?.stage == "pending" || creation }
     private var isHR: Bool { stage == "interview" && label == "HR 面" }
     private var isWindow: Bool { stage == "assessment" || (stage == "written_test" && window) }
     /// Web saves a session only when the user gave any schedule detail; schedule-only entries require one.
     private var hasScheduleDetails: Bool { slotSet || deadlineSet || ![meeting, prepNote, interviewer].allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
-    private var scheduleRequired: Bool { ["schedule-current", "arranged"].contains(kind) }
+    private var scheduleRequired: Bool { kind == "schedule-current" }
     private var planFinish: Date { planStart.addingTimeInterval(Double(planDuration) * 60) }
 
     var body: some View {
@@ -409,12 +418,6 @@ struct CareerForm: View {
                     if kind == "plugin" {
                         Text("浏览器插件在 Chrome / Edge 中采集岗位，保存后刷新客户端即可查看。")
                         Text("在网页版的投递看板选择安装浏览器插件，下载并解压 ZIP；打开浏览器扩展管理，启用开发者模式后加载已解压的扩展。")
-                    }
-                    if kind == "arranged" {
-                        Picker("岗位", selection: $selectedExisting) {
-                            Text("创建新岗位").tag("")
-                            ForEach(applications.filter { $0.movable }) { item in Text(item.company + " · " + item.title).tag(item.id) }
-                        }.disabled(current != nil || frozenStage != nil)
                     }
                     if creation {
                         Text("填写岗位信息，保存到你的云端账号。").font(.system(size: 13)).foregroundStyle(Color(hex: 0x96968F))
@@ -932,10 +935,6 @@ struct CareerForm: View {
         busy = true
         var creating = false
         do {
-            if kind == "arranged" && !selectedExisting.isEmpty && current == nil {
-                let detail = try await request("/api/job-applications/\(selectedExisting)")
-                current = CareerApplication(detail["application"] ?? .null)
-            }
             if creation && current == nil {
                 if createdApplicationID == nil {
                 creating = true

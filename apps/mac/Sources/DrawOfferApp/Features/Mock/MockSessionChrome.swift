@@ -215,7 +215,7 @@ struct MockFinishStats: View {
         let rounds = MockMap.rounds(detail).filter { !$0.intro }
         let answered = rounds.filter { $0.main.text("answer_status") != "pending" }.count
         let follows = (detail["questions"]?.items ?? []).filter { $0.text("kind") == "follow_up" }.count
-        HStack(alignment: .top, spacing: 72) {
+        HStack(alignment: .top, spacing: 48) {
             stat("\(answered) / \(detail["question_count"]?.integer ?? 0)", "题"); stat("\(follows)", "次追问"); stat(elapsed, "用时")
         }
     }
@@ -249,20 +249,6 @@ struct MockThinkDots: View {
 extension View {
     func mockDialog<C: View>(_ dialog: Binding<String?>, _ name: String, @ViewBuilder content: @escaping () -> C) -> some View {
         centeredSheet(isPresented: Binding(get: { dialog.wrappedValue == name }, set: { if !$0 { dialog.wrappedValue = nil } }), content: content)
-    }
-}
-
-/// Alert 里竖排整宽的按钮：主操作墨黑（危险操作红色），次操作 6% 黑底。（`CenteredModal` 共用）
-struct AlertButtonStyle: ButtonStyle {
-    enum Kind { case primary, danger, secondary }
-    var kind: Kind
-    @Environment(\.isEnabled) private var enabled
-    func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = kind == .primary ? MI.ink : kind == .danger ? V3.red : .black.opacity(0.06)
-        return configuration.label.font(V3.sans(13, weight: .medium)).foregroundStyle(kind == .secondary ? MI.ink : .white)
-            .frame(maxWidth: .infinity).frame(height: 28)
-            .background(fill.opacity(configuration.isPressed ? 0.85 : 1), in: RoundedRectangle(cornerRadius: 6))
-            .opacity(enabled ? 1 : 0.5).contentShape(RoundedRectangle(cornerRadius: 6))
     }
 }
 

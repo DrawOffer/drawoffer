@@ -96,25 +96,8 @@ public enum CareerTimeSpan {
     }
 }
 
-/// 往投递详情拖文件（Web `ProgressDeckPage` onDrop）：资料放进正在看的那一轮，没有就放当前这一轮；
-/// 录音那几步只收录音和视频，其余文件交给资料页按格式和大小逐个校验。
-public enum CareerDropRule {
-    /// Web `DEFAULT_DATASET_LIMITS`：录音视频 500MB，文档 10MB。
+/// 资料能收的格式（Web `DEFAULT_DATASET_LIMITS`：录音视频 500MB，文档 10MB）；拖进投递详情的文件交给资料页按格式和大小逐个校验。
+public enum CareerFileKinds {
     public static let media = ["webm", "m4a", "mp3", "wav", "ogg", "mp4", "mov"]
     public static let documents = ["pdf", "docx", "md", "txt"]
-    public static let recordingOnlyNotice = "这里只放录音或视频。文字稿可以粘贴文字，PDF、Word 从右上角 ⋯ 的「资料」上传。"
-
-    public static func isMedia(_ name: String) -> Bool {
-        guard let dot = name.lastIndex(of: ".") else { return false }
-        return media.contains(name[name.index(after: dot)...].lowercased())
-    }
-
-    public static func recordingOnly(_ figure: CareerJourneyFigure) -> Bool { [.recordEmpty, .recordRunning, .recordFailed].contains(figure) }
-
-    /// 留下能交给资料页的文件；录音那几步挡掉非录音时带上提示。
-    public static func accept(_ names: [String], figure: CareerJourneyFigure) -> (kept: [Int], notice: String?) {
-        guard recordingOnly(figure) else { return (Array(names.indices), nil) }
-        let kept = names.indices.filter { isMedia(names[$0]) }
-        return (kept, kept.count < names.count ? recordingOnlyNotice : nil)
-    }
 }
