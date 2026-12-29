@@ -71,6 +71,7 @@ private func check<T>(_ endpoint: Endpoint<T>, _ expected: String, query: [Strin
     let all = ["direction": "后端", "company": "虚构科技", "round": "round_1", "employment": "campus", "since": "3m", "source": "mock", "has_follow_up": "true", "q": "缓存"]
     check(InterviewNotesAPI.feed(filters, sort: .likes, cursor: "c"), "GET /api/interview-notes", query: all.merging(["sort": "likes", "cursor": "c"]) { $1 })
     check(InterviewNotesAPI.feed(), "GET /api/interview-notes")
+    check(InterviewNotesAPI.feed(sort: .latest), "GET /api/interview-notes", query: ["sort": "latest"])
     check(InterviewNotesAPI.companies(filters), "GET /api/interview-notes/companies", query: all.filter { $0.key != "company" })
     check(InterviewNotesAPI.detail("9"), "GET /api/interview-notes/9")
     check(InterviewNotesAPI.like("9", on: true), "PUT /api/interview-notes/9/like")

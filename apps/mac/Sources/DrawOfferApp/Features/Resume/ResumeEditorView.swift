@@ -51,6 +51,8 @@ struct ResumeEditorView: View {
     /// 本地草稿：第一次改动起每分钟写一次，离开时立刻写；保存后删掉。
     @State private var draftKeeper = ResumeDraftKeeper(store: ResumeDraftStore.standard())
     @State private var draftTimer: Task<Void, Never>?
+    /// 这台电脑上没保存的修改写在旧版本上：等用户选留哪一份，选之前不动草稿文件。
+    @State private var draftConflict: ResumeLocalDraft?
     @State private var menuHover = false
     @State private var exporting = false
     @State private var importWarnings: [String] = []
@@ -103,12 +105,19 @@ struct ResumeEditorView: View {
         }
         .onChange(of: title) { _, _ in noteDraft() }
         .onDisappear { draftTimer?.cancel(); draftKeeper.flush() }
+        // 直接退出应用时不一定走 onDisappear：没保存的修改也写到这台电脑，下次打开恢复
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in draftKeeper.flush() }
         // Web `ConfirmDialog`「修改还没保存」：暂不保存（修改留在这台电脑，下次打开时恢复）/ 保存并离开
         .centeredConfirmation(ResumeSave.leaveTitle, isPresented: $confirmLeave) {
             Button(ResumeSave.leaveConfirm) { Task { await saveAndLeave() } }.keyboardShortcut(.defaultAction)
             Button(ResumeSave.leaveDiscard) { leaveNow() }
             Button("取消", role: .cancel) {}
         } message: { Text(ResumeSave.leaveMessage) }
+        // 必须选一个：没有「取消」，Esc 不关
+        .centeredConfirmation(ResumeSave.draftConflictTitle, isPresented: Binding(get: { draftConflict != nil }, set: { _ in })) {
+            Button(ResumeSave.draftConflictRestore) { resolveDraft(restore: true) }
+            Button(ResumeSave.draftConflictDiscard, role: .destructive) { resolveDraft(restore: false) }
+        } message: { Text(ResumeSave.draftConflictMessage) }
     }
 
     // MARK: Canvas
@@ -453,12 +462,32 @@ struct ResumeEditorView: View {
         templatePreviewTask?.cancel(); templatePreviewName = nil; templatePreviewCache = [:]
         importWarnings = (resume["import"]?["warnings"]?.items ?? resume["import_warnings"]?.items ?? []).compactMap(\.stringValue)
         saveFailed = false; saveNotice = nil; canUndo = false; canRedo = false
-        if restoreDraft, let draft = draftKeeper.store?.read(user: userID, resume: resumeID, lockVersion: resume["lock_version"]?.integer ?? 0) {
-            doc = draft.data; style = draft.style; title = draft.title
+        draftConflict = nil
+        if restoreDraft, let draft = draftKeeper.store?.read(user: userID, resume: resumeID),
+           draft.data != doc || draft.style != style || draft.title != title {
+            if draft.baseLockVersion == resume["lock_version"]?.integer ?? 0 { doc = draft.data; style = draft.style; title = draft.title }
+            else { draftConflict = draft }
         }
+        showOnPaper()
+    }
+
+    /// 纸面整份换成当前的正文与版式。
+    private func showOnPaper() {
         paperSeed = .object(["data": doc, "style": style])
         paperStyle = style
         paperGeneration += 1
+    }
+
+    /// 恢复：换上草稿，留待保存（保存时以现在这一版为底，会盖掉别处的更新）；用最新版本：删掉草稿。
+    private func resolveDraft(restore: Bool) {
+        guard let draft = draftConflict else { return }
+        draftConflict = nil
+        guard restore else { draftKeeper.clear(user: userID, resume: resumeID); return }
+        doc = draft.data; style = draft.style; title = draft.title
+        showOnPaper()
+        noteDraft()
+        // 立刻按现在这一版重写，不等一分钟的计时
+        draftTimer?.cancel(); draftKeeper.flush()
     }
 
     /// 保存成功：更新已保存的基线与记录；保存期间用户继续编辑的内容保留，等下一次点保存。
@@ -480,7 +509,7 @@ struct ResumeEditorView: View {
 
     /// 本地草稿（Web `scheduleLocalResumeDraft`）：有没保存的修改就记下，第一次改动起一分钟写一次；已保存就删掉。
     private func noteDraft() {
-        guard let record, !userID.isEmpty else { return }
+        guard let record, !userID.isEmpty, draftConflict == nil else { return }
         guard dirty else {
             draftTimer?.cancel(); draftTimer = nil
             draftKeeper.clear(user: userID, resume: resumeID)
@@ -580,11 +609,15 @@ struct ResumeEditorView: View {
     }
 
     private func load() async {
+        // 保存冲突后重新载入：页面上的修改先写到这台电脑，读回最新版本后由用户选留哪一份
+        draftTimer?.cancel(); draftKeeper.flush()
         loading = true; error = nil; conflict = false
         defer { loading = false }
         do {
             let result = try await session.api.careerRequest(path: "/api/resumes/\(resumeID)", method: "GET", query: [:], body: nil)
             guard let resume = result["resume"] else { throw APIError.invalidResponse }
+            // 等结果的这段时间页面还能编辑，新改的也要先写下来再读草稿
+            draftTimer?.cancel(); draftKeeper.flush()
             await apply(resume, restoreDraft: true)
         } catch {
             self.error = ResumeRequest.errorMessage(error, fallback: "简历读取失败，请稍后重试。")

@@ -33,7 +33,6 @@ struct ResumesView: View {
     @State private var imports: [JSONValue] = []
     @State private var importPoll: UUID?
     @State private var importTries = 0
-    private var atLimit: Bool { loaded && resumes.count >= ResumeRequest.maximumPerUser }
 
     private var account: String { if case .signedIn(let user) = session.phase { return user.id }; return "" }
     private var loaded: Bool { !account.isEmpty && loadedAccount == account }
@@ -52,8 +51,7 @@ struct ResumesView: View {
                     if !account.isEmpty {
                         HStack(spacing: 8) {
                             Button { importSheet = true } label: { Label("导入简历", systemImage: "square.and.arrow.up") }
-                                .buttonStyle(ResumesPillStyle(dark: false)).disabled(atLimit)
-                                .help(atLimit ? "已达到 \(ResumeRequest.maximumPerUser) 份上限，删除不用的简历后才能新建、导入或复制" : "")
+                                .buttonStyle(ResumesPillStyle(dark: false))
                             Button(action: checkCapacityThenBrowse) { Label("新建简历", systemImage: "plus") }
                                 .buttonStyle(ResumesPillStyle(dark: true))
                         }
@@ -118,14 +116,14 @@ struct ResumesView: View {
         PaperGrid {
             ForEach(imports, id: \.self) { task in importCard(task) }
             ForEach(resumes) { resume in
-                ResumeCard(resume: resume, exporting: exportingID == resume.id, atLimit: atLimit,
+                ResumeCard(resume: resume, exporting: exportingID == resume.id,
                            isDefault: ResumeRequest.defaultResume(resumes, defaultID)?.id == resume.id,
                            setDefault: { Task { await setDefault(resume) } },
                            open: { editResumeID = resume.id }, preview: { preview = resume }, export: { Task { await exportPDF(resume) } },
                            rename: { renaming = resume }, copy: { checkCapacity { copying = resume } },
                            share: { sharing = resume }, delete: { deleting = resume })
             }
-            // 02.1 ② 达到上限时这一格变成「已达 10 份上限」，不能点
+            // 02.1 ② 点了先查容量，到上限时提示（`checkCapacity`）
             Button(action: checkCapacityThenBrowse) {
                 // 以虚线纸为底定尺寸（形状会占满列宽），和简历纸面一样大；只靠文字时按钮会缩成一条
                 RoundedRectangle(cornerRadius: PaperCard.radius).fill(.white).aspectRatio(210.0 / 297, contentMode: .fit)
@@ -133,11 +131,11 @@ struct ResumesView: View {
                     .overlay {
                         VStack(spacing: 12) {
                             Image(systemName: "plus").font(.system(size: 14, weight: .light))
-                            Text(atLimit ? "已达 \(ResumeRequest.maximumPerUser) 份上限" : "新建空白简历").font(V3.sans(12))
-                        }.foregroundStyle(atLimit ? resumesHint.opacity(0.7) : resumesHint)
+                            Text("新建空白简历").font(V3.sans(12))
+                        }.foregroundStyle(resumesHint)
                     }
                     .contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(atLimit).accessibilityLabel(atLimit ? "已达简历上限" : "新建空白简历")
+            }.buttonStyle(.plain).accessibilityLabel("新建空白简历")
         }.padding(.top, V3PageMetrics.grid)
     }
 
@@ -348,7 +346,7 @@ struct ResumesView: View {
                 _ = try await session.api.careerRequest(path: "/api/resumes/capacity", method: "GET", query: [:], body: nil)
                 proceed()
             } catch APIError.server(_, "RESUME_LIMIT_REACHED") {
-                notice = ("简历数量已达上限（\(ResumeRequest.maximumPerUser) 份），请删除不需要的简历后重试。", true)
+                notice = (ResumeRequest.limitMessage, true)
             } catch {
                 notice = ("暂时无法检查简历数量，请稍后重试。", true)
             }
@@ -368,7 +366,6 @@ private struct ResumeCard: View {
     @Environment(SessionStore.self) private var session
     let resume: ResumeSummary
     let exporting: Bool
-    let atLimit: Bool
     var isDefault = false
     var setDefault: () -> Void = {}
     let open: () -> Void

@@ -57,8 +57,12 @@ struct ResumeTitleSheet: View {
             do {
                 switch mode {
                 case .rename:
-                    _ = try await session.api.careerRequest(path: "/api/resumes/\(resume.id)", method: "PUT", query: [:],
-                        body: .object(["title": .string(name), "base_lock_version": .number(Double(resume.lockVersion))]))
+                    let user = session.coachUser
+                    let renamed = try await session.api.careerRequest(path: "/api/resumes/\(resume.id)", method: "PUT", query: [:],
+                        body: .object(["title": .string(name), "base_lock_version": .number(Double(resume.lockVersion))]))["resume"]
+                    if let version = renamed?["lock_version"]?.integer {
+                        ResumeDraftStore.standard()?.rebase(user: user, resume: resume.id, from: resume.lockVersion, to: version, title: renamed?.text("title") ?? name)
+                    }
                 case .copy:
                     _ = try await session.api.careerRequest(path: "/api/resumes/\(resume.id)/copy", method: "POST", query: [:],
                         body: .object(["title": .string(name), "base_lock_version": .number(Double(resume.lockVersion)), "client_request_id": .string(requestID)]))
@@ -416,7 +420,7 @@ struct ResumeCreateSheet: View {
                     self.error = code == "INVALID_RESUME_TITLE" ? "请输入 1–255 个字符的简历名称。"
                         : code == "RESUME_TITLE_CONFLICT" ? "该名称已经存在，请换一个名称。"
                         : code == "TEMPLATE_INACTIVE" ? "所选模板已不可用，请重新选择。"
-                        : code == "RESUME_LIMIT_REACHED" ? "已达到 \(ResumeRequest.maximumPerUser) 份上限。删除不用的简历后，才能新建或复制。"
+                        : code == "RESUME_LIMIT_REACHED" ? ResumeRequest.limitMessage
                         : "创建简历失败，请稍后重试。"
                 } else { self.error = "网络中断，无法确认是否已创建。请先查看简历列表，避免重复创建。" }
             }

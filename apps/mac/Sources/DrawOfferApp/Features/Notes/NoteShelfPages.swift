@@ -50,14 +50,14 @@ private struct NoteShelfHead: View {
     }
 }
 
-/// 我的投稿（稿 01.10、01.11）：按状态看，已发布的可以下架、待审核的可以撤回。
+/// 我的投稿（稿 01.10、01.11）：按状态看，待审核的可以撤回；发布后不能撤下。
 struct NoteMinePage: View {
     typealias Tab = InterviewNotesAPI.MineTab
     @Environment(SessionStore.self) private var session
     @Environment(WorkspaceRouter.self) private var router: WorkspaceRouter?
     let back: () -> Void
     let open: (String) -> Void
-    /// 下架或撤回后，题库要重新读
+    /// 撤回后，题库要重新读
     let changed: () -> Void
     @State private var tab = Tab.all
     @State private var page: MyNotePage?
@@ -88,10 +88,7 @@ struct NoteMinePage: View {
         }
         .overlay { MockNoticeToast(notice: $notice) }
         .centeredSheet(item: $confirming) { note in
-            let live = note.status == .published
-            MockConfirmCard(title: live ? "下架这份面经？" : "撤回这份投稿？",
-                            desc: live ? "下架后其他人不会再看到它，已收藏的人也打不开了。" : "撤回后投稿会删除，之后还可以重新投稿这场面试。",
-                            confirm: live ? "下架" : "撤回", busy: working, onConfirm: { Task { await withdraw(note) } }, onCancel: { confirming = nil })
+            MockConfirmCard(title: "撤回这份投稿？", desc: "撤回后投稿会删除，之后还可以重新投稿这场面试。", confirm: "撤回", busy: working, onConfirm: { Task { await withdraw(note) } }, onCancel: { confirming = nil })
         }
         .task(id: "\(tab.rawValue):\(tick)") { await load() }
     }
@@ -141,8 +138,8 @@ struct NoteMinePage: View {
                 if note.status == .pending { Text("审核通常 1 个工作日内完成，通过前只有你能看到。").font(V3.sans(13)).foregroundStyle(V3.fnt) }
                 if let result = note.resultText?.nonEmptyValue { Text(result).font(V3.sans(13)).foregroundStyle(V3.warnText).fixedSize(horizontal: false, vertical: true) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if note.status == .published || note.status == .pending {
-                Button(note.status == .published ? "下架" : "撤回") { confirming = note }.buttonStyle(MockLinkStyle(color: V3.txt))
+            if note.status == .pending {
+                Button("撤回") { confirming = note }.buttonStyle(MockLinkStyle(color: V3.txt))
             }
         }.padding(.horizontal, 16).padding(.vertical, 20)
     }
@@ -169,8 +166,8 @@ struct NoteMinePage: View {
         working = true
         defer { working = false }
         do {
-            let result = try await session.api.send(InterviewNotesAPI.withdraw(note.id))
-            notice = MockNotice(kind: .success, title: result.result == .deleted ? "已撤回投稿" : "已下架，其他人不会再看到这份面经")
+            _ = try await session.api.send(InterviewNotesAPI.withdraw(note.id))
+            notice = MockNotice(kind: .success, title: "已撤回投稿")
             tick += 1; changed()
         } catch { notice = MockNotice(title: InterviewNotesAPI.errorMessage(error, fallback: "操作没有完成，请稍后再试。")) }
         confirming = nil

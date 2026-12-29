@@ -62,19 +62,14 @@ public struct AnnouncementList: Sendable {
 public struct BillingSummary: Equatable, Sendable {
     public let tier: String
     public let available: String
+    /// 方案名用服务端给的（初级 / 中级 / 高级会员，早期会员是「旧版…」），没有会员时是免费版。
+    public let tierLabel: String
 
     public init(json: JSONValue) {
         let tier = json.text("tier"); self.tier = tier.isEmpty ? "none" : tier
         available = json.display("available")
-    }
-
-    public var tierLabel: String {
-        switch tier {
-        case "basic": "基础会员"
-        case "advanced": "进阶会员"
-        case "premium": "高级会员"
-        default: "免费版"
-        }
+        let title = json["membership"]?.text("title") ?? ""
+        tierLabel = title.isEmpty ? ["basic": "初级会员", "advanced": "中级会员", "premium": "高级会员"][tier] ?? "免费版" : title
     }
 
     /// 与 Web `formatCredits` 一致：最多两位小数、千分位，负数保留负号。

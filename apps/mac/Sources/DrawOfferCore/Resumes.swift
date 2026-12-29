@@ -12,8 +12,8 @@ public enum ResumeRequest {
     /// Web `RETIRED_RESUME_TEMPLATE_KEYS`：已退出产品目录的模板不出现在可选列表。
     public static let retiredTemplateKeys: Set<String> = ["blank-cn"]
 
-    /// 与 Web `MAX_RESUMES_PER_USER` 一致，仅用于提前禁用按钮；最终以后端 `RESUME_LIMIT_REACHED` 为准。
-    public static let maximumPerUser = 10
+    /// 份数上限由后端按会员算（免费 20、会员 100），客户端不自己数，只在后端拒绝时说明。
+    public static let limitMessage = "简历数量已达上限（免费版 20 份，会员 100 份），请删除不需要的简历后重试。"
 
     public static func errorMessage(_ error: Error, fallback: String) -> String {
         if case APIError.unauthorized = error { return "登录已失效，请重新登录。" }
@@ -21,7 +21,7 @@ public enum ResumeRequest {
         return [
             "INVALID_RESUME_TITLE": "名称无效，请输入 1–255 个字符且不含换行。",
             "RESUME_TITLE_CONFLICT": "已有同名简历，请换一个名称。",
-            "RESUME_LIMIT_REACHED": "已达简历数量上限，删除不用的简历后再试。",
+            "RESUME_LIMIT_REACHED": limitMessage,
             "TEMPLATE_INACTIVE": "这套模板已下线，请刷新模板列表后重选。",
             "TEMPLATE_REQUIRED": "请先选择模板。",
             "RESUME_EDIT_CONFLICT": "简历已在其他设备更新，请刷新列表后重试。",
@@ -186,7 +186,7 @@ public struct ResumeImportUpload: Sendable {
             "INVALID_IMPORT_FILENAME": "文件名无效，请重命名后再导入。",
             "STRUCTURING_INPUT_TOO_LARGE": "文件内容过长，请精简后再导入。",
             "TEMPLATE_INACTIVE": "默认模板暂不可用，请稍后再试。",
-            "RESUME_LIMIT_REACHED": "已达简历数量上限，删除不用的简历后再导入。",
+            "RESUME_LIMIT_REACHED": ResumeRequest.limitMessage,
             "RESUME_LAYOUT_UNSUPPORTED": "文件版式暂不支持自动导入，请换成更简单的版式。",
         ][code] ?? "导入失败（\(code)），请稍后重试。"
     }

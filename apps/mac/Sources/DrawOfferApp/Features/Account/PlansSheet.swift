@@ -217,7 +217,7 @@ struct PlansSheet: View {
     private func checkout(_ card: JSONValue, _ selected: JSONValue, _ action: JSONValue) -> some View {
         let inviteHere = card["invite"].flatMap { inv in inv != .null && buyable.contains { $0.text("group") == inv.text("group") } ? inv : nil }
         let priced = invite?["prices"]?[action.text("id")]
-        let original = phase == "idle" ? (priced?.text("original").nonEmptyValue ?? (action.text("amount") == selected.text("price") ? selected.text("original").nonEmptyValue : nil)) : nil
+        let original = phase == "idle" ? ((priced?.text("original") == priced?.text("price") ? nil : priced?.text("original").nonEmptyValue) ?? (action.text("amount") == selected.text("price") ? selected.text("original").nonEmptyValue : nil)) : nil
         return HStack(spacing: 16) {
             Group {
                 if phase == "idle" {
@@ -249,16 +249,16 @@ struct PlansSheet: View {
         }.padding(.top, 24).overlay(alignment: .top) { Rectangle().fill(V3.cl).frame(height: 1) }.padding(.top, 24)
     }
 
-    /// 邀请码：339×47、圆角 11.5、#E3E3DF 描边的白框，灰色券图标 + 「填好友邀请码，立减 ¥5」+ 浅灰「使用」；核对成功后变成已减提示。
+    /// 邀请码：339×47、圆角 11.5、#E3E3DF 描边的白框，灰色券图标 + 服务端给的提示（最多多送几积分）+ 浅灰「使用」；核对成功后写明选中的方案多送多少。
     @ViewBuilder private func coupon(_ config: JSONValue) -> some View {
         let shape = RoundedRectangle(cornerRadius: 11.5)
         if let invite {
-            // 06.02 已使用：白底同款描边；「邀请码 已减 ¥5」都是 13.5/500 墨黑，右侧 54×36 的「移除」
+            // 06.02 已使用：白底同款描边；「邀请码 多送 300 积分」都是 13.5/500 墨黑，右侧 54×36 的「移除」
             HStack(spacing: 10) {
                 Image(systemName: "ticket").font(.system(size: 15)).foregroundStyle(Color(hex: 0x8D8D87))
                 HStack(spacing: 7) {
                     Text(invite.text("code")).font(.system(size: 13.5, weight: .medium))
-                    Text("已减 \(invite.text("discount"))").font(V3.sans(13.5, weight: .medium))
+                    Text(bonus(invite)).font(V3.sans(13.5, weight: .medium))
                 }.foregroundStyle(V3.txt).frame(maxWidth: .infinity, alignment: .leading)
                 Button("移除") { self.invite = nil; inviteText = ""; inviteError = nil }.buttonStyle(.plain).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt)
                     .padding(.horizontal, 14).frame(height: 36).background(Color(hex: 0xF2F2EF), in: RoundedRectangle(cornerRadius: 8)).disabled(busy != nil)
@@ -283,6 +283,12 @@ struct PlansSheet: View {
                 .background(Color.white, in: shape).overlay(shape.stroke(Color(hex: 0xE3E3DF)))
                 .overlay(alignment: .bottomLeading) { if let inviteError { Text(inviteError).font(V3.sans(12)).foregroundStyle(V3.red).fixedSize().offset(x: 2, y: 20) } }
         }
+    }
+
+    /// 邀请码送积分、不减价：选中的方案多送几积分（Web `bonusFor`）；这个方案没有赠送时只说可用。
+    private func bonus(_ invite: JSONValue) -> String {
+        let points = invite["bonuses"]?.display(selected?["action"]?.text("id") ?? "") ?? ""
+        return points.isEmpty ? "邀请码可用" : "多送 \(points) 积分"
     }
 
     /// 付款进度：等待中可重新打开支付宝页；结束后显示后端给的结果文字。
@@ -317,7 +323,15 @@ struct PlansSheet: View {
             let next = try await request("/api/agent/cards/plans")["card"]
             card = next == .null ? nil : next
             status = card == nil ? "empty" : "ready"
-        } catch { status = "error" }
+        } catch { status = "error"; return }
+        // 注册时用的邀请码自动填好（Web `useInviteCode`）；已经不能用的就留空，不提示
+        guard invite == nil, let bound = card?["invite"]?.text("prefill").nonEmptyValue,
+              let checked = try? await checkedInvite(bound), invite == nil else { return }
+        invite = checked
+    }
+
+    private func checkedInvite(_ code: String) async throws -> JSONValue {
+        try await request("/api/billing/invite-codes/check", method: "POST", body: .object(["code": .string(code)]))
     }
 
     private func reason(_ error: Error) -> String { "暂时无法处理，请稍后再试。" }
@@ -327,7 +341,7 @@ struct PlansSheet: View {
         guard !code.isEmpty else { return }
         inviteError = nil; checking = true
         defer { checking = false }
-        do { invite = try await request("/api/billing/invite-codes/check", method: "POST", body: .object(["code": .string(code)])) }
+        do { invite = try await checkedInvite(code) }
         catch { invite = nil; inviteError = "邀请码不可用，请检查后重试。" }
     }
 
@@ -588,16 +602,18 @@ private struct InvitePanel: View {
         }
     }
 
-    /// 邀请券：400×184、#F6F3EC 暖纸底、圆角 16；左栏红包插画 + 「立减 ¥5」，虚线隔开，右栏邀请码与两个复制按钮；虚线两端各一个缺口。
+    /// 邀请券：400×184、#F6F3EC 暖纸底、圆角 16；左栏红包插画 + 「好友开通最多多得 / 600 积分」，虚线隔开，右栏邀请码与两个复制按钮；虚线两端各一个缺口。
     private func coupon(_ mine: JSONValue) -> some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 AccountBillingArt(name: "red-envelope", size: 56)
-                Text("好友开通会员").font(V3.sans(12)).foregroundStyle(Color(hex: 0x8F8F89)).frame(height: 14).padding(.top, 8)
+                Text(points(mine) > 0 ? "好友开通最多多得" : "好友开通会员").font(V3.sans(12)).foregroundStyle(Color(hex: 0x8F8F89)).frame(height: 14).padding(.top, 8)
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text("立减").font(V3.sans(14, weight: .medium))
-                    Text("¥\(amount(mine.text("discountAmount")))").font(.system(size: 44, weight: .semibold))
-                }.foregroundStyle(V3.txt).frame(height: 53).padding(.top, 7)
+                    if points(mine) > 0 {
+                        Text(amount(mine.display("bonusMaxPoints"))).font(.system(size: 28, weight: .semibold))
+                        Text("积分").font(V3.sans(12, weight: .medium))
+                    } else { Text("记在你名下").font(V3.sans(16, weight: .medium)) }
+                }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 8).foregroundStyle(V3.txt).frame(height: 53).padding(.top, 7)
             }.frame(width: 136).frame(maxHeight: .infinity)
                 .overlay(alignment: .trailing) { Rectangle().stroke(Color(hex: 0xCFC8B8), style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(width: 1).padding(.vertical, 18) }
             VStack(alignment: .leading, spacing: 0) {
@@ -703,10 +719,16 @@ private struct InvitePanel: View {
         }.font(V3.sans(13.5)).padding(.vertical, 11.5).overlay(alignment: .top) { if !first { Rectangle().fill(V3.cl).frame(height: 1) } }
     }
 
+    /// 好友用码最多多得的积分；0 表示这个码不送积分。
+    private func points(_ mine: JSONValue) -> Double { Double(mine.display("bonusMaxPoints")) ?? 0 }
+
+    /// Web `shareText`：链接带 `?ref=码`，好友从这里注册就记在名下，开通时自动填好。
     private func copy(_ kind: String, _ mine: JSONValue) {
-        let origin = session.api.origin?.absoluteString ?? ""
+        let origin = (session.api.origin?.absoluteString ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let code = mine.text("code"), link = "\(origin)/?ref=\(code.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? code)"
         let text = kind == "code" ? mine.text("code")
-            : "我在用 DrawOffer 准备求职。开通会员时填写我的邀请码 \(mine.text("code"))，立减 ¥\(amount(mine.text("discountAmount")))：\(origin)"
+            : points(mine) > 0 ? "我在用职绘准备求职。用这个链接注册，开通会员时会自动填好我的邀请码 \(code)，最多多送 \(amount(mine.display("bonusMaxPoints"))) 积分：\(link)"
+            : "我在用职绘准备求职，推荐你也试试：\(link)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         copied = kind

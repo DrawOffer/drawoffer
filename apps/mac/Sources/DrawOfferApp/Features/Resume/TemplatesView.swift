@@ -321,7 +321,7 @@ private struct CreateResumeSheet: View {
     static func message(_ error: Error) -> String {
         guard case APIError.server(_, let code) = error else { return "创建简历失败，请稍后重试。" }
         switch code {
-        case "RESUME_LIMIT_REACHED": return "简历数量已达上限（\(ResumeRequest.maximumPerUser) 份），请删除不需要的简历后重试。"
+        case "RESUME_LIMIT_REACHED": return ResumeRequest.limitMessage
         case "INVALID_RESUME_TITLE": return "请输入 1–255 个字符的简历名称。"
         case "RESUME_TITLE_CONFLICT": return "该名称已经存在，请换一个名称。"
         case "TEMPLATE_INACTIVE": return "所选模板已不可用，请重新选择。"
