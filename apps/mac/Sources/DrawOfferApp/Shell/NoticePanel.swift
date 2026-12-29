@@ -90,8 +90,7 @@ struct NoticeCenterList: View {
     @ViewBuilder private var empty: some View {
         switch center.status {
         case .ready:
-            Text("暂无通知").font(V3.sans(14)).foregroundStyle(V3.sub)
-                .frame(maxWidth: .infinity).padding(.top, 28).padding(.bottom, 36)
+            LineEmpty(text: "暂无通知")
         case .error:
             VStack(spacing: 6) {
                 Text("通知暂时无法读取").font(V3.sans(14)).foregroundStyle(V3.sub)

@@ -40,7 +40,7 @@ struct HomeMemoryView: View {
     var body: some View {
         Group {
             if failed && graph == nil {
-                V3LoadFailed { Task { await load() } }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                V3LoadFailed { Task { await load() } }
             } else if let graph, loaded, drawn, graph.resumeID == nil || CoachGuide.shared.ready {
                 let stage = HomeStage.pick(graph: graph, mocks: mocks, reportSeen: UserDefaults.standard.bool(forKey: reportSeenKey), guideOn: CoachGuide.shared.enabled)
                 switch stage {
@@ -110,11 +110,8 @@ struct HomeMemoryView: View {
 struct HomePendingView: View {
     let start: () -> Void
     var body: some View {
-        VStack(spacing: 12) {
-            Text("图谱里还没有内容").font(V3.serif(26)).foregroundStyle(V3.txt).frame(height: 36)
-            Text("简历里的经历和技术、练过的面试，都会画在这里。").font(V3.sans(14)).foregroundStyle(V3.sub).frame(height: 22)
-            Button("练一场模拟面试", action: start).buttonStyle(HomePillStyle(height: 42, font: 14, leading: 22, trailing: 22)).padding(.top, 12)
-        }
-        .padding(.bottom, 64).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
+        SceneEmpty(scene: "graph", title: "图谱里还没有内容", detail: "简历中的经历和技术，以及练过的面试，会逐步连成图谱。") {
+            Button("开始模拟面试", action: start).buttonStyle(.scene(.dark))
+        }.background(.white)
     }
 }

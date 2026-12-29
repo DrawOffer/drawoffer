@@ -37,6 +37,16 @@ struct TemplateSwitchSheet: View {
 
     /// Figma 03 页 07.1：贴编辑器右边一整列（跟 Web 一样放右侧；343 宽、与画布同底色、左侧一条细线，内边距按稿左右镜像）。标题「换模板」14/500 + 一句说明，
     /// 下面一行「岗位 全部 / 风格 全部」两个浅灰胶囊和总数；两列缩略图（134 宽、间距 16，名称 12，当前那套黑框 +「当前」），底部一行已显示几套。
+    /// 窄栏里的一行小字（Web `.wbs-template-state`），不放图
+    private func state(_ text: String, link: String? = nil, action: @escaping () -> Void = {}) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).foregroundStyle(V3.fnt).lineHeight(12, 18)
+            if let link { Button(link, action: action).buttonStyle(.plain).foregroundStyle(V3.link).pointingHandCursor() }
+        }
+        .font(V3.sans(12)).padding(.leading, 23).padding(.trailing, 36).padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
@@ -60,15 +70,11 @@ struct TemplateSwitchSheet: View {
             if let error { Text(error).font(V3.sans(12)).foregroundStyle(V3.red).padding(.leading, 23).padding(.trailing, 36).padding(.top, 8) }
             if loading { V3SpinnerLine(label: "正在加载简历模板…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             else if failed {
-                state("模板暂时无法加载", "请检查网络后重试，当前简历不会受到影响。") {
-                    Button { Task { await load() } } label: { Label("重新加载", systemImage: "arrow.clockwise") }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 30))
-                }
+                state("模板暂时无法加载，当前简历不受影响。", link: "重新加载") { Task { await load() } }
             } else if templates.isEmpty {
-                state("当前没有可用模板", "模板启用后会显示在这里。") { EmptyView() }
+                state("当前没有可用模板")
             } else if filtered.isEmpty {
-                state("没有符合条件的模板", "试试减少一个筛选条件。") {
-                    Button("清除筛选") { styles = []; uses = [] }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 30))
-                }
+                state("没有符合条件的模板", link: "清除筛选") { styles = []; uses = [] }
             } else {
                 let visible = Array(filtered.prefix(shown))
                 ScrollViewReader { proxy in
@@ -136,14 +142,6 @@ struct TemplateSwitchSheet: View {
     }
 
     /// `.workbench-template-state`：最少 190 高、居中；标题 13/500 txt，说明 12px fnt，间距 8。
-    private func state<Action: View>(_ title: String, _ detail: String, @ViewBuilder action: () -> Action) -> some View {
-        VStack(spacing: 8) {
-            Text(title).font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt)
-            Text(detail).font(V3.sans(12)).foregroundStyle(V3.fnt).padding(.bottom, 6)
-            action()
-        }.frame(maxWidth: .infinity, minHeight: 190).padding(.horizontal, 24).padding(.top, 16)
-    }
-
     /// 07.1 模板卡：132 宽 A4 缩略图（当前那套 1.5 墨黑框），下方名称 12（当前 500）与灰字「当前」；应用中盖 70% 白与转圈。
     private func card(_ template: ResumeTemplate) -> some View {
         let current = Self.key(template) == currentKey

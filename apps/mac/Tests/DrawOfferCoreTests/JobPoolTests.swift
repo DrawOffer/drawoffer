@@ -62,7 +62,6 @@ import Testing
     #expect(timeOnly.filterLabel == "筛选 · 2")
     #expect(timeOnly.panel.query == ["published_within": "7d", "exclude_joined": "true"])
     plaza.q = "后端"
-    #expect(plaza.emptySummary == "后端 · 北京 · 上海 · 深圳 · 研发 · 校招")
     plaza.mode = .company
     #expect(plaza.cleared().mode == .company && !plaza.cleared().filtered)
     #expect(PoolPlaza.keyword(" 后 ") == "后" && PoolPlaza.keyword(" 后端 ") == "后端")

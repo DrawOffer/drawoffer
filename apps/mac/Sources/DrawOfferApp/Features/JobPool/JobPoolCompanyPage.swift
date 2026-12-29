@@ -29,9 +29,8 @@ struct JobPoolCompany: View {
                 V3Page(top: 38) {
                     VStack(alignment: .leading, spacing: 0) {
                         PoolCrumbs(back: root, current: "公司不存在")
-                        PoolState(title: "没有找到这家公司", message: "公司可能已不再收录，或链接不完整。", width: 314, stage: 96,
-                                  art: { PoolUnavailableArt(tag: "链接已失效") }) {
-                            Button("返回岗位广场", action: root).buttonStyle(PoolGhostStyle())
+                        SpotEmpty(spot: "gone", title: "没有找到这家公司", detail: "公司可能已不再收录，或链接不完整。") {
+                            Button("返回岗位广场", action: root).buttonStyle(.spot)
                         }
                     }
                 }
@@ -55,8 +54,8 @@ struct JobPoolCompany: View {
                 }
                 PoolJobList(feed: feed, shelf: shelf, hideCompany: true, openJob: openJob, openApplication: openApplication) {
                     if feed.plaza.filtered { PoolNoMatch(feed: feed) } else {
-                        PoolState(title: "这家公司暂无在招岗位", message: "官网发布新岗位后会同步到这里。", art: { PoolEmptyArt(summary: name) }) {
-                            Button("浏览其他公司", action: browseCompanies).buttonStyle(V3ButtonStyle(kind: .dark, height: 36))
+                        SceneEmpty(scene: "jobs", title: "这家公司暂无在招岗位", detail: "官网发布新岗位后会同步到这里。") {
+                            Button("浏览其他公司", action: browseCompanies).buttonStyle(.scene(.dark))
                         }
                     }
                 }

@@ -38,13 +38,9 @@ struct AccountView: View {
                     if profile != nil { content(width: geometry.size.width) }
                     else if loading { V3Loading("正在加载个人资料…", retry: { reload = UUID() }).font(V3.sans(13)).frame(maxWidth: .infinity, minHeight: 240).padding(.top, 120) }
                     else if loadFailed {
-                        VStack(spacing: 10) {
-                            Text("暂时无法读取个人资料").font(V3.serif(18)).foregroundStyle(V3.txt)
-                            Text("请检查网络连接后重新加载。").font(V3.sans(13)).foregroundStyle(V3.sub)
-                            Button("重新加载") { loading = true; reload = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost)).padding(.top, 6)
-                        }.frame(maxWidth: .infinity).padding(.top, 160)
+                        V3LoadFailed { loading = true; reload = UUID() }
                     }
-                }.frame(maxWidth: .infinity)
+                }.frame(maxWidth: .infinity).contentCanvas(height: geometry.size.height)
             }.scrollIndicators(.never)
         }
         .background(Color.white)

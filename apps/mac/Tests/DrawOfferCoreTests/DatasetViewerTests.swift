@@ -23,7 +23,7 @@ private func record(_ fields: [String: JSONValue]) -> DatasetRecord { DatasetRec
 @Test func viewerMetaFollowsWebOrder() {
     let pdf = record(["file_format": .string("pdf"), "file_size": .number(2.4 * 1024 * 1024), "created_at": .string("2026-10-12T02:00:00Z"),
                       "interview_label": .string("二面"), "upload_status": .string("succeeded"), "parse_status": .string("succeeded")])
-    #expect(DatasetViewer.meta(pdf, pages: 4) == ["2.4 MB", "4 页", "10-12 上传", "已关联 二面"])
+    #expect(DatasetViewer.meta(pdf, pages: 4) == ["2.4 MB", "4 页", "10-12 上传", "关联 二面"])
     let audio = record(["file_format": .string("m4a"), "asset_kind": .string("audio"), "file_size": .number(38 * 1024 * 1024), "created_at": .string("2026-10-14T20:00:00Z"), "parse_status": .string("processing")])
     // 北京时间已是 10-15；音频转写中不写「正在解析」
     #expect(DatasetViewer.meta(audio, duration: 2530) == ["38 MB", "42:10", "10-15 上传"])

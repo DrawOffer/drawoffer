@@ -20,13 +20,8 @@ struct CareerMaterialsPage: View {
     let openJob: () -> Void
     /// 资料移动或移除后让上层重新读取。
     let changed: () -> Void
-    /// 资料库里的求职进程项目：左上回资料库，⋯ 里多一个「打开求职进度」。
-    var fromLibrary = false
-    var openProgress: (() -> Void)? = nil
     /// 从投递详情带过来的文件（「从电脑选」「上传录音」）：打开时直接进底部浮层。
     var intentFiles: [URL] = []
-    /// 资料库里点开一份资料：进资料预览页（Web `onOpenAsset`）；没有时下载后用系统应用打开。
-    var openAsset: ((String) -> Void)? = nil
     /// 带着文件进来、全部处理完以后（回到投递详情）；有文件没读出内容时带一句说明出去。
     var processed: ((String?) -> Void)? = nil
 
@@ -63,11 +58,12 @@ struct CareerMaterialsPage: View {
                         if let message = failure ?? notice {
                             Text(message).font(V3.sans(12.5)).foregroundStyle(failure == nil ? V3.sub : V3.red).padding(.top, 10)
                         }
-                        if rounds.isEmpty {
-                            Text("这条投递还没有记录，记下投递后资料会按轮次放在这里。").font(V3.sans(13)).foregroundStyle(V3.fnt).padding(.top, 48)
+                        let filled = rounds.filter(filled)
+                        if filled.isEmpty {
+                            LineEmpty(text: reading ? "正在读取资料…" : defaultSessionID == nil ? "这条投递还没有笔试或面试，资料要放进某一轮。" : "还没有资料。把文件拖到这里，或点「上传资料」。").padding(.top, 48)
                         }
                         VStack(alignment: .leading, spacing: 36) {
-                            ForEach(rounds) { station in group(station).id(station.id) }
+                            ForEach(filled) { station in group(station).id(station.id) }
                         }.padding(.top, 48)
                     }
                     .padding(.horizontal, gutter).pageTop(40).padding(.bottom, 96)
@@ -109,12 +105,10 @@ struct CareerMaterialsPage: View {
     private var top: some View {
         HStack(spacing: 8) {
             Button(action: back) {
-                HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text(fromLibrary ? "资料库" : "求职进度") }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(fromLibrary ? "返回资料库" : "返回求职进度").titleRowControl()
-            if fromLibrary { Text("/").accessibilityHidden(true); Text("求职进程") }
+                HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text("求职进度") }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("返回求职进度").titleRowControl()
             Spacer(minLength: 12)
             Menu {
-                if let openProgress { Button("打开求职进度", action: openProgress) }
                 if sessions.count == 1 { Button("从资料库选") { addFromLibrary(sessions[0].1) } }
                 else if !sessions.isEmpty {
                     Menu("从资料库选") { ForEach(sessions, id: \.0.id) { item in Button(item.0.short) { addFromLibrary(item.1) } } }
@@ -123,7 +117,7 @@ struct CareerMaterialsPage: View {
                 Text("⋯").font(V3.sans(15)).foregroundStyle(V3.fnt).frame(width: 24, height: 20).contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("更多操作")
-            .disabled(openProgress == nil && sessions.isEmpty)
+            .disabled(sessions.isEmpty)
         }
         .font(V3.sans(13)).foregroundStyle(V3.fnt).frame(height: 20)
     }
@@ -136,6 +130,15 @@ struct CareerMaterialsPage: View {
     }
 
     // MARK: 一轮
+
+    /// 只列有资料的轮次（Web `groups`）；笔试录过题的也留着，题目从这里展开
+    private func filled(_ station: CareerStation) -> Bool {
+        if station.kind == .apply { return !applyTiles.isEmpty }
+        guard let session = station.session else { return false }
+        let detail = details[session.text("id")]
+        return detail?["assets"]?.items.isEmpty == false || station.kind == .written && (detail?["session"] ?? session)["written_questions"]?.items.isEmpty == false
+    }
+    private var reading: Bool { sessions.contains { details[$0.1.text("id")] == nil } }
 
     @ViewBuilder private func group(_ station: CareerStation) -> some View {
         let session = station.session
@@ -158,18 +161,14 @@ struct CareerMaterialsPage: View {
                 }
             }
             if station.kind == .apply {
-                if applyFiles.isEmpty { empty("投递时没有记录简历和岗位资料。") }
-                else { tiles { ForEach(applyFiles, id: \.name) { file in Button(action: file.open) { tile(name: file.name, meta: file.meta, preview: CareerFilePreview(kind: .document, label: "")) }.buttonStyle(.plain) } } }
+                if !applyFiles.isEmpty { tiles { ForEach(applyFiles, id: \.name) { file in Button(action: file.open) { tile(name: file.name, meta: file.meta, preview: CareerFilePreview(kind: .document, label: "")) }.buttonStyle(.plain) } } }
             } else if let session {
-                if detail == nil { empty("正在读取这一轮的资料…") }
-                else if assets.isEmpty { empty(station.kind == .written ? "还没有资料。把题目文档拖到这里，或点「上传资料」。" : "还没有资料。把录音、笔记拖到这里，或点「上传资料」。") }
-                else { tiles { ForEach(assets, id: \.self) { asset in assetTile(asset, session: session, detail: detail ?? .null) } } }
+                if !assets.isEmpty { tiles { ForEach(assets, id: \.self) { asset in assetTile(asset, session: session, detail: detail ?? .null) } } }
                 if station.kind == .written, writtenOpen.contains(session.text("id")), let detail { written(detail) }
             }
         }
     }
 
-    private func empty(_ text: String) -> some View { Text(text).font(V3.sans(12.5)).foregroundStyle(V3.fnt) }
 
     private func tiles<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 188, maximum: 188), spacing: 24, alignment: .topLeading)], alignment: .leading, spacing: 20) { content() }
@@ -249,9 +248,8 @@ struct CareerMaterialsPage: View {
     private func hasRecord(_ sessionID: String) -> Bool { !InterviewRecord.parse(details[sessionID]?["session"]?.text("questions_markdown")).isEmpty }
     private func isWritten(_ sessionID: String) -> Bool { rounds.first { $0.session?.text("id") == sessionID }?.kind == .written }
 
-    /// 默认怎么处理（Web `suggest`）：资料库里传的多是普通资料，默认只保存；否则面试记录只在第一次生成，笔试轮的文档先提取笔试题。
+    /// 默认怎么处理（Web `suggest`）：面试记录只在第一次生成，笔试轮的文档先提取笔试题。
     private func suggest(_ media: Bool, into sessionID: String) -> CareerUploadChoice {
-        if fromLibrary { return .save }
         if media { return hasRecord(sessionID) || isWritten(sessionID) ? .save : .record }
         if isWritten(sessionID) { return (details[sessionID]?["session"]?["written_questions"]?.items ?? []).isEmpty ? .written : .save }
         return hasRecord(sessionID) ? .save : .record
@@ -422,7 +420,6 @@ struct CareerMaterialsPage: View {
     // MARK: 行为
 
     private func open(_ asset: JSONValue) {
-        if let openAsset { openAsset(asset.text("id")); return }
         Task {
             do {
                 failure = nil
@@ -442,8 +439,8 @@ struct CareerMaterialsPage: View {
         defer { busy = false }
         let id = asset.text("id")
         do {
-            _ = try await api.careerRequest(path: "/api/interview-sessions/\(from.text("id"))/assets/\(id)", method: "DELETE", query: [:], body: nil)
-        } catch { failure = CareerErrors.message(error); return }
+            try await api.detachKeepingFile(id, from: from.text("id"))
+        } catch { failure = (error as? RoundOnlyFile)?.errorDescription ?? CareerErrors.message(error); return }
         do {
             _ = try await api.careerRequest(path: "/api/interview-sessions/\(to.text("id"))/assets/attach", method: "POST", query: [:],
                                             body: .object(["dataset_id": .string(id), "transcribe": .bool(false)]))
@@ -463,10 +460,10 @@ struct CareerMaterialsPage: View {
         busy = true; failure = nil; notice = nil
         defer { busy = false }
         do {
-            _ = try await api.careerRequest(path: "/api/interview-sessions/\(session.text("id"))/assets/\(asset.text("id"))", method: "DELETE", query: [:], body: nil)
+            try await api.detachKeepingFile(asset.text("id"), from: session.text("id"))
             notice = "已从这一轮移除，文件仍在资料库里。"
             changed()
-        } catch { failure = CareerErrors.message(error) }
+        } catch { failure = (error as? RoundOnlyFile)?.errorDescription ?? CareerErrors.message(error) }
     }
 }
 

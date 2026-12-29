@@ -98,6 +98,19 @@ private func check<T>(_ endpoint: Endpoint<T>, _ expected: String, query: [Strin
     check(HomeAPI.mockHook(topic: "缓存一致性"), "GET /api/mock-interviews/home-hook",
           query: ["topic": "缓存一致性"])
     check(ProfileAPI.jobReadiness(), "GET /api/account/career-profile/job-readiness")
+    check(LibraryAPI.datasets(), "GET /api/datasets")
+    check(LibraryAPI.dataset("7"), "GET /api/datasets/7")
+    check(LibraryAPI.rename("7", name: "笔记"), "PATCH /api/datasets/7")
+    check(LibraryAPI.move(["7", "8"], to: "3"), "POST /api/datasets/move-batch")
+    check(LibraryAPI.delete("7"), "DELETE /api/datasets/7")
+    check(LibraryAPI.retry(DatasetRecord(.object(["id": .string("7")]))), "POST /api/datasets/7/retry")
+    check(LibraryAPI.retry(DatasetRecord(.object(["id": .string("7"), "asset_kind": .string("audio")]))), "POST /api/datasets/7/transcribe")
+    check(LibraryAPI.attach("7", to: "5"), "POST /api/interview-sessions/5/assets/attach")
+    check(LibraryAPI.detach("7", from: "5"), "DELETE /api/interview-sessions/5/assets/7")
+    check(LibraryAPI.folders(), "GET /api/datasets/folders")
+    check(LibraryAPI.createFolder(name: "笔记", color: .green), "POST /api/datasets/folders")
+    check(LibraryAPI.updateFolder("3", color: .red), "PATCH /api/datasets/folders/3")
+    check(LibraryAPI.deleteFolder("3"), "DELETE /api/datasets/folders/3", query: ["confirm_contents": "true"])
     check(LibraryAPI.jobArchives(), "GET /api/datasets/job-archives")
     check(LibraryAPI.updateJobArchive("12", color: .blue), "PUT /api/datasets/job-archives/12")
     check(ResumesAPI.saveThumbnail("4", lockVersion: 2, jpeg: Data([0xFF, 0xD8])), "PUT /api/resumes/4/thumbnail")
@@ -105,6 +118,7 @@ private func check<T>(_ endpoint: Endpoint<T>, _ expected: String, query: [Strin
 }
 
 @Test func endpointBodiesCarryOnlyWhatChanged() {
+    #expect(LibraryAPI.updateFolder("3", name: "笔记").body == .object(["name": .string("笔记")]))
     #expect(LibraryAPI.updateJobArchive("12", hidden: true).body == .object(["hidden": .bool(true)]))
     #expect(InterviewNotesAPI.submit(.mock, id: "3", agreed: false).body == .object(["source_type": .string("mock"), "source_id": .string("3"), "agreed": .bool(false)]))
     #expect(HomeAPI.nudge().body == nil)

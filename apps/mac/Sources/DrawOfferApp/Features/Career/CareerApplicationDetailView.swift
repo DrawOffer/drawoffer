@@ -26,10 +26,6 @@ struct CareerApplicationDetailView: View {
     var reload: UUID? = nil
     let back: () -> Void
     let perform: (String, CareerApplication) -> Void
-    /// 从资料库「求职进程」进来时直接停在资料页，返回回到资料库。
-    var libraryMaterials = false
-    /// 资料库里的求职进程页：点开资料进资料预览页。
-    var openDataset: ((String) -> Void)? = nil
     /// 一进来就打开资料页（铃铛里录音传完点「查看」，Web `careerMaterialsPath`）：场次 id，"" 为全部场次。
     var initialMaterials: String? = nil
 
@@ -125,7 +121,7 @@ struct CareerApplicationDetailView: View {
     // MARK: 下级页
 
     @ViewBuilder private var page: some View {
-        switch route ?? (libraryMaterials ? .materials(nil) : nil) {
+        switch route {
         case .report(let id):
             CareerReviewReportView(sessionID: id, api: api, back: { route = nil; refreshed = UUID() },
                                    openRecord: { openReviewRecord(id) }, pickResume: { route = nil; refreshed = UUID(); delivering = true }, notice: { notice = $0 })
@@ -133,13 +129,12 @@ struct CareerApplicationDetailView: View {
             JobDetailView(jobID: id, application: raw, back: { route = nil; refreshed = UUID() }, deleted: back)
         case .materials(let id):
             CareerMaterialsPage(application: raw, deck: deck, details: details, initialSessionID: id, api: api,
-                                back: { materialFiles = []; if libraryMaterials { back() } else { route = nil } },
+                                back: { materialFiles = []; route = nil },
                                 addFromLibrary: { adding = $0 },
                                 openResume: { if !raw.text("resume_id").isEmpty { router?.jump(.editResume(raw.text("resume_id"))) } }, openJob: openJob,
                                 changed: { refreshed = UUID() },
-                                fromLibrary: libraryMaterials, openProgress: libraryMaterials ? { router?.jump(.application(application.id)) } : nil,
-                                intentFiles: materialFiles, openAsset: libraryMaterials ? openDataset : nil,
-                                processed: materialFiles.isEmpty || libraryMaterials ? nil : { message in materialFiles = []; route = nil; if let message { notice = message } })
+                                intentFiles: materialFiles,
+                                processed: materialFiles.isEmpty ? nil : { message in materialFiles = []; route = nil; if let message { notice = message } })
         case .record(let id):
             if let station = station(id), let session = liveSession(id) {
                 CareerRecordPage(station: station, session: session, backLabel: jobLabel, reviewLabel: reviewCost.map { "生成复盘 · \($0)" } ?? "生成复盘",
@@ -216,7 +211,7 @@ struct CareerApplicationDetailView: View {
         let ready = settled && data != nil
         return Group {
             if entered || ready { content(state, data: ready ? data : nil, settled: settled) }
-            else if let error { V3LoadFailed(message: error, retry: { refreshed = UUID() }).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else if let error { V3LoadFailed(detail: error) { refreshed = UUID() } }
             else { V3Loading("正在加载求职记录…", retry: { refreshed = UUID() }).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .foregroundStyle(V3.txt).background(.white)
@@ -406,7 +401,7 @@ struct CareerApplicationDetailView: View {
     private func openEntry(_ id: String) { if details[id] != nil { route = .writtenEntry(id, focus: liveSession(id)?["written_questions"]?.items.first?.display("id"), review: false) } else { notice = "笔试题还在加载，请稍后再试。" } }
     private func askJudge(_ id: String) { if details[id] != nil && judgePrice != nil { judgeFor = SessionID(id: id) } else { notice = "笔试题还在加载，请稍后再试。" } }
     /// 判题没判完的提示只在投递详情和笔试复盘上出，不打断录题、看资料。
-    private var judgeHere: Bool { if case .writtenReview = route { true } else { route == nil && !libraryMaterials } }
+    private var judgeHere: Bool { if case .writtenReview = route { true } else { route == nil } }
     private func askReview(_ id: String) { reviewRequest = UUID().uuidString.lowercased(); reviewFor = SessionID(id: id) }
 
     /// 有岗位记录时进入完整岗位详情（10.01）；原岗位已删除时退回只读描述。
@@ -592,11 +587,12 @@ struct CareerApplicationDetailView: View {
             details = details.filter { ids.contains($0.key) }.merging(loaded) { $1 }
             detailsReady = true
         } catch is CancellationError { return }
-        catch APIError.unauthorized { failed("登录已失效，请重新登录。") }
+        catch APIError.unauthorized { failed("登录已失效，请重新登录。", detail: "登录已失效，请重新登录。") }
         catch { failed("求职记录读取失败，请重试。") }
     }
 
-    private func failed(_ text: String) { error = text; if entered { notice = text } }
+    /// 还没打开过时整页显示 `detail`，打开过的留着内容、只弹 `text`
+    private func failed(_ text: String, detail: String = V3LoadFailed.detail) { error = detail; if entered { notice = text } }
 }
 
 /// 弹窗挂得多，单独抹掉类型，免得整条修饰链算不出来。

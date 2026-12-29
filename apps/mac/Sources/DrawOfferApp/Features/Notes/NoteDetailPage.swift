@@ -32,9 +32,9 @@ struct NoteDetailPage: View {
                                           jump: { anchor in withAnimation(.easeInOut(duration: 0.35)) { reader.scrollTo(anchor, anchor: .top) } },
                                           ask: note.status == .published ? { ask(note, $0) } : nil)
                         } else if failure == .missing {
-                            NoteEmpty(title: "这份面经已不可用", message: "它可能已被平台下架。") { Button("浏览面经", action: browse).buttonStyle(PoolGhostStyle()) }
+                            SpotEmpty(spot: "gone", title: "这份面经已不可用", detail: "它可能已被平台下架。") { Button("浏览面经", action: browse).buttonStyle(.spot) }
                         } else if failure == .other {
-                            V3LoadFailed { failure = nil; tick += 1 }.padding(.top, 28)
+                            V3LoadFailed { failure = nil; tick += 1 }
                         } else {
                             V3Loading("正在加载面经…", retry: { tick += 1 }).frame(maxWidth: .infinity).padding(.top, 200)
                         }

@@ -32,10 +32,7 @@ struct CareerProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if failed && profile == nil {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("暂时无法读取求职画像").font(V3.serif(18)).foregroundStyle(V3.txt)
-                            Button("重新加载") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                        }.padding(.top, 61)
+                        V3LoadFailed { Task { await load() } }
                     } else if let profile, let intent {
                         head(profile)
                         sections(profile, intent)
@@ -47,6 +44,7 @@ struct CareerProfileView: View {
                 // 03.02 稿没有返回条（从个人菜单直接进入）；从账号设置进来的返回按钮浮在标题上方的空白里，不占版面
                 .overlay(alignment: .topLeading) { crumb }
                 .pageTop(33).padding(.bottom, 72).frame(maxWidth: .infinity)
+                .contentCanvas(height: geometry.size.height)
             }.scrollIndicators(.never)
         }
         .background(Color.white)
@@ -64,10 +62,7 @@ struct CareerProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if failed && profile == nil {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("暂时无法读取求职画像").font(V3.serif(18)).foregroundStyle(V3.txt)
-                            Button("重新加载") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                        }.padding(.top, 24)
+                        V3LoadFailed { Task { await load() } }
                     } else if let profile, let intent {
                         panelHead
                         panelSections(profile, intent)
@@ -75,6 +70,8 @@ struct CareerProfileView: View {
                         V3Loading("正在加载求职画像…").font(V3.sans(13)).frame(maxWidth: .infinity, minHeight: 240)
                     }
                 }.padding(.horizontal, 32).padding(.top, 36).padding(.bottom, 48)
+                // 面板不是整块内容区，空状态用固定内边距
+                .contentCanvas(height: 0)
             }
             .scrollIndicators(.never)
             .onChange(of: profile != nil && intent != nil) {

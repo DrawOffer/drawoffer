@@ -140,18 +140,3 @@ struct NoteMore: View {
         }
     }
 }
-
-/// 空状态（稿 01.14、01.16、01.19）：居中的衬线标题、一句说明和一个按钮。
-struct NoteEmpty<Actions: View>: View {
-    let title: String
-    let message: String
-    @ViewBuilder let actions: () -> Actions
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(title).font(V3.serif(24)).foregroundStyle(V3.txt).lineHeight(24, 34, .serif)
-            Text(message).font(V3.sans(14)).foregroundStyle(V3.sub).lineHeight(14, 22).padding(.top, 6)
-            HStack(spacing: 12) { actions() }.padding(.top, 24)
-        }
-        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 180).padding(.bottom, 60)
-    }
-}

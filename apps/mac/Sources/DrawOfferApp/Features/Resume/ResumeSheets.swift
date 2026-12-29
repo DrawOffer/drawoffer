@@ -110,10 +110,7 @@ struct ResumeShareSheet: View {
                 .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
                 .accessibilityElement(children: .ignore).accessibilityLabel("正在读取分享状态…")
             } else if loadFailed {
-                VStack(spacing: 12) {
-                    Text("分享状态读取失败，请稍后重试。").foregroundStyle(V3.red)
-                    Button("重试") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                }.frame(maxWidth: .infinity, minHeight: 150)
+                LineFailed(text: "分享状态读取失败，请稍后重试。", size: 12, color: V3.red) { Task { await load() } }.frame(minHeight: 150)
             } else {
                 VStack(alignment: .leading, spacing: 20) {
                     if let share { link(share) }
@@ -340,10 +337,7 @@ struct ResumeCreateSheet: View {
                 }
             }.frame(height: height, alignment: .top).accessibilityLabel("正在加载简历模板…")
         } else if loadFailed {
-            VStack(spacing: 12) {
-                Text("模板暂时无法加载，请检查网络后重试。").foregroundStyle(V3.sub)
-                Button("重新加载") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-            }.frame(maxWidth: .infinity).frame(height: 186)
+            LineFailed(text: "模板暂时无法加载，请检查网络后重试。", button: "重新加载") { Task { await load() } }.frame(height: 186)
         } else if templates.isEmpty {
             Text("当前没有可用模板，暂时无法新建简历。").foregroundStyle(V3.sub).frame(maxWidth: .infinity).frame(height: 186)
         } else {

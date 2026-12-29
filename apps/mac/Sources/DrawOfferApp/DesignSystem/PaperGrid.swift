@@ -23,10 +23,4 @@ extension View {
         font(V3.sans(13, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.tail).frame(height: 16).padding(.top, 14)
     }
     func paperCardMeta() -> some View { frame(height: 20).padding(.top, 4) }
-
-    /// 空状态、加载失败：在页头下面剩下的高度里居中（放在 `V3Page` 里用）。
-    func pageCentered() -> some View {
-        frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical) { height, _ in max(320, height - V3PageMetrics.top - V3PageMetrics.head - 60) }
-    }
 }

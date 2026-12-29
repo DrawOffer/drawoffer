@@ -92,7 +92,9 @@ struct WorkspaceView: View {
                 Rectangle().fill(.black.opacity(0.07)).frame(width: 1).accessibilityHidden(true)
             }
             VStack(spacing: 0) {
-                mainContent.environment(\.titleRowTaken, !bare && !inline)
+                GeometryReader { area in
+                    mainContent.frame(width: area.size.width, height: area.size.height).contentCanvas(height: area.size.height)
+                }.environment(\.titleRowTaken, !bare && !inline)
                     // 会员中心盖住当前页面但不卸掉它：关掉后写到一半的内容还在，快捷键也不会穿过去
                     .disabled(router.plansPresented).accessibilityHidden(router.plansPresented)
             }.overlay {

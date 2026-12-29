@@ -204,7 +204,7 @@ struct V3Chip: View {
     }
 }
 
-/// `.v3-stage.has-dots`: the dotted art stage used by empty states and dialogs.
+/// `.v3-stage.has-dots`: the dotted art stage used by dialogs.
 struct V3DotStage<Content: View>: View {
     /// `nil` fills the proposed height.
     var height: CGFloat? = 200
@@ -222,34 +222,6 @@ struct V3DotStage<Content: View>: View {
         }
         .frame(maxWidth: .infinity).frame(height: height)
         .background(V3.stage).clipShape(RoundedRectangle(cornerRadius: 11))
-    }
-}
-
-/// `.v3-empty`: a 520pt card with art, a serif heading, body copy and actions.
-struct V3EmptyCard<Art: View, Actions: View>: View {
-    let title: String
-    let message: String
-    var stageHeight: CGFloat = 200
-    /// 各页覆盖：卡宽、内边距（含 1px 边框）、说明与按钮行的上距。
-    var width: CGFloat = 520
-    var inset: CGFloat = 8
-    var messageTop: CGFloat = 10
-    var actionsTop: CGFloat = 26
-    @ViewBuilder var art: () -> Art
-    @ViewBuilder var actions: () -> Actions
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            V3DotStage(height: stageHeight, content: art)
-            Text(title).font(V3.serif(18)).foregroundStyle(V3.txt).frame(height: 26).padding(.horizontal, 24).padding(.top, 22)
-            Text(message).font(V3.sans(13)).foregroundStyle(V3.sub).lineHeight(13, 22).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 24).padding(.top, messageTop)
-            HStack(spacing: 20) { actions() }.padding(.horizontal, 24).padding(.top, actionsTop)
-        }
-        .padding(.horizontal, inset).padding(.top, inset).padding(.bottom, 30)
-        .frame(maxWidth: width)
-        .background(.white, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(V3.cl))
-        .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
     }
 }
 
@@ -292,6 +264,7 @@ struct V3Page<Content: View>: View {
             ScrollView {
                 content().frame(width: max(0, card - gutter * 2), alignment: .leading)
                     .padding(.horizontal, gutter).pageTop(top).padding(.bottom, bottom)
+                    .contentCanvas(height: geometry.size.height)
             }
         }
     }
@@ -432,18 +405,6 @@ struct V3SlowLoadHint: View {
             try? await Task.sleep(for: .seconds(8))
             if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { slow = true } }
         }
-    }
-}
-
-/// 加载失败（15 页 01 · D）：骨架换成一行灰字 + 蓝色「重新加载」，不弹窗、不放插图。
-struct V3LoadFailed: View {
-    var message = "没有加载出来。"
-    let retry: () -> Void
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(message).foregroundStyle(V3.sub)
-            Button("重新加载", action: retry).buttonStyle(.plain).fontWeight(.medium).foregroundStyle(V3.blue).pointingHandCursor()
-        }.font(V3.sans(13))
     }
 }
 

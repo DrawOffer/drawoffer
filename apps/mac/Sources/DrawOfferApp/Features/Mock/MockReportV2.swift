@@ -38,16 +38,14 @@ struct MockReportV2: View {
             if let detail, let view = MockRV.view(detail, context: context) {
                 content(detail, view)
             } else if let detail {
-                VStack(spacing: 12) {
-                    Text("这场还没有评估报告").font(V3.serif(22)).foregroundStyle(MockPalette.ink)
-                    Button("刷新") { self.detail = nil; Task { await load() } }.buttonStyle(MockPillStyle(kind: .ghost))
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.white).id(detail.display("id"))
+                SpotEmpty(spot: "doc", title: "这场还没有评估报告") {
+                    Button("重新加载") { self.detail = nil; Task { await load() } }.buttonStyle(.spot)
+                }.background(.white).id(detail.display("id"))
             } else if let failed {
-                VStack(spacing: 10) {
-                    Text(failed.contains("不存在") ? "找不到这场模拟面试" : "模拟面试没有加载出来").font(V3.serif(22)).foregroundStyle(MockPalette.ink)
-                    Text(verbatim: failed).font(V3.sans(13)).foregroundStyle(MockPalette.sub)
-                    Button("返回\(back.label)", action: back.action).buttonStyle(MockPillStyle()).padding(.top, 6)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
+                let gone = failed.contains("不存在")
+                SpotEmpty(spot: gone ? "gone" : "failed", title: gone ? "没有找到这场模拟面试" : "内容没有加载出来", detail: failed) {
+                    Button("返回\(back.label)", action: back.action).buttonStyle(.spot)
+                }.background(.white)
             } else { V3Loading("正在打开复盘…").frame(maxWidth: .infinity, maxHeight: .infinity).background(.white) }
         }
         .overlay { MockNoticeToast(notice: $notice) }

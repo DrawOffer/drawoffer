@@ -41,9 +41,8 @@ struct JobPoolJob: View {
                 V3Page(top: 38) {
                     VStack(alignment: .leading, spacing: 0) {
                         PoolCrumbs(back: root, current: "岗位不存在")
-                        PoolState(title: "没有找到这个岗位", message: "岗位可能已被移除，或链接不完整。", width: 314, stage: 96,
-                                  art: { PoolUnavailableArt(tag: "链接已失效") }) {
-                            Button("返回岗位广场", action: root).buttonStyle(PoolGhostStyle())
+                        SpotEmpty(spot: "gone", title: "没有找到这个岗位", detail: "岗位可能已被移除，或链接不完整。") {
+                            Button("返回岗位广场", action: root).buttonStyle(.spot)
                         }
                     }
                 }
@@ -51,7 +50,7 @@ struct JobPoolJob: View {
                 V3Page(top: 38) {
                     VStack(alignment: .leading, spacing: 0) {
                         PoolCrumbs(back: root, current: "岗位详情")
-                        PoolError(title: "岗位详情暂时无法加载", message: "网络不稳定或服务暂时不可用，稍后重试即可。") { revision += 1 }
+                        V3LoadFailed { revision += 1 }
                     }
                 }
             default:

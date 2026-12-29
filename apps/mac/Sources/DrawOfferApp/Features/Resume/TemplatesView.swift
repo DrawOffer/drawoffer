@@ -13,7 +13,7 @@ struct TemplatesView: View {
     @State private var templates: [ResumeTemplate] = []
     @State private var source = ""
     @State private var loading = false
-    @State private var loadError: String?
+    @State private var loadFailed = false
     @State private var reload = UUID()
     @State private var preview: ResumeTemplate?
     @State private var createAfterDismiss: ResumeTemplate?
@@ -39,35 +39,19 @@ struct TemplatesView: View {
     private var pageItems: [ResumeTemplate] { Array(filtered.dropFirst((min(page, pageCount) - 1) * Self.pageSize).prefix(Self.pageSize)) }
     private var filterCount: Int { selectedStyles.count + selectedUses.count }
 
-    /// 与 Web 相同的筛选空态文案。
-    private var emptyMessage: String {
-        let quote = { (values: [String]) in values.map { "「\($0)」" }.joined() }
-        return switch (selectedStyles.isEmpty, selectedUses.isEmpty) {
-        case (false, true): "\(quote(selectedStyles))风格下没有模板。试试换一个筛选条件。"
-        case (true, false): "\(quote(selectedUses))岗位下没有模板。试试换一个筛选条件。"
-        case (false, false): "\(quote(selectedStyles))风格和\(quote(selectedUses))岗位同时选中时没有模板。试试减少一个筛选条件。"
-        default: "没有符合条件的模板"
-        }
-    }
     private var ready: Bool { !account.isEmpty && source == account }
 
     var body: some View {
         V3Page {
             VStack(alignment: .leading, spacing: 0) {
                 V3PageHead(title: "简历模板") { headActions }
-                if let loadError, !ready {
-                    // 加载失败：沿用空状态排版，按钮重新加载
-                    TemplatesBlank(title: "模板暂时无法加载", message: loadError, art: { TemplatesNoneArt() }) {
-                        Button { reload = UUID() } label: { Image(systemName: "arrow.clockwise").font(.system(size: 11)); Text("重新加载") }
-                            .buttonStyle(V3ButtonStyle(kind: .ghost, height: 28)).disabled(loading)
-                    }
+                if loadFailed, !ready {
+                    V3LoadFailed { reload = UUID() }
                 } else if !ready {
                     V3SkeletonTemplateGrid().padding(.top, V3PageMetrics.grid)
                 } else if templates.isEmpty {
-                    // 79:2375 ③ 当前没有可用模板
-                    TemplatesBlank(title: "当前没有可用模板", message: "模板启用后会显示在这里，你仍可以从已有简历继续编辑。", art: { TemplatesNoneArt() }) {
-                        Button { backToResumes() } label: { Image(systemName: "doc").font(.system(size: 11)); Text("返回全部简历") }
-                            .buttonStyle(V3ButtonStyle(kind: .ghost, height: 28))
+                    SpotEmpty(spot: "template", title: "暂无可用模板", detail: "模板上线后会显示在这里。") {
+                        Button("返回我的简历", action: backToResumes).buttonStyle(.spot)
                     }
                 } else { grid }
             }
@@ -122,11 +106,8 @@ struct TemplatesView: View {
     private var grid: some View {
         VStack(alignment: .leading, spacing: 0) {
             if filtered.isEmpty {
-                // 79:2375 ② 没有符合条件的模板
-                TemplatesBlank(title: "没有符合条件的模板", message: emptyMessage, art: { TemplatesFilterArt(count: filterCount) }) {
-                    Button { selectedStyles = []; selectedUses = [] } label: {
-                        Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10)); Text("清除筛选")
-                    }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 28))
+                SpotEmpty(spot: "search", title: "没有符合条件的模板", detail: "减少筛选条件后再试。") {
+                    Button("清除筛选") { selectedStyles = []; selectedUses = [] }.buttonStyle(.spot)
                 }
             } else {
                 PaperGrid {
@@ -141,7 +122,7 @@ struct TemplatesView: View {
 
     private func load() async {
         let owner = account
-        loading = true; loadError = nil
+        loading = true; loadFailed = false
         defer { if owner == account { loading = false } }
         do {
             guard !owner.isEmpty else { return }
@@ -153,7 +134,7 @@ struct TemplatesView: View {
         } catch {
             guard owner == account else { return }
             if case APIError.unauthorized = error { return }
-            loadError = "请检查网络后重试，已有简历不会受到影响。"
+            loadFailed = true
         }
     }
 
@@ -441,72 +422,5 @@ struct TemplatesCard: View {
         }
         .buttonStyle(.plain).onHover { hover = $0 }.animation(.easeOut(duration: 0.15), value: hover)
         .accessibilityLabel("查看模板：\(template.name)")
-    }
-}
-
-/// 79:2375 空状态：无卡片，插图 + 衬线标题 + 说明 + 描边按钮，整体在内容区居中。
-struct TemplatesBlank<Art: View, Actions: View>: View {
-    let title: String
-    let message: String
-    @ViewBuilder var art: () -> Art
-    @ViewBuilder var actions: () -> Actions
-    var body: some View {
-        VStack(spacing: 0) {
-            art().frame(width: 180, height: 100)
-            Text(title).font(V3.serif(16)).foregroundStyle(V3.txt).padding(.top, 54)
-            Text(message).font(V3.sans(12)).foregroundStyle(V3.sub).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-            HStack(spacing: 10) { actions() }.padding(.top, 26)
-        }.pageCentered()
-    }
-}
-
-/// ③ 没有可用模板：三张虚线空白纸面。
-struct TemplatesNoneArt: View {
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(0..<3, id: \.self) { index in
-                let x = CGFloat(index) * 54
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 2).fill(V3.line).frame(width: 26, height: 3).offset(x: 8, y: 10)
-                    RoundedRectangle(cornerRadius: 2).fill(V3.line).frame(width: 38, height: 2).offset(x: 8, y: 18)
-                }
-                .frame(width: 60, height: 82, alignment: .topLeading)
-                .background(.white)
-                .overlay(Rectangle().stroke(V3.line, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                .offset(x: x + 12, y: 8)
-            }
-        }.frame(width: 180, height: 100, alignment: .topLeading).accessibilityHidden(true)
-    }
-}
-
-/// ② 筛选无结果：三张缩略纸面（两侧带色条、中间墨黑），右下圆形漏斗角标与橙色已选数量。
-struct TemplatesFilterArt: View {
-    let count: Int
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            paper(accent: Color(hex: 0x9CC8AE)).offset(x: 6, y: 12).opacity(0.85)
-            paper(accent: Color(hex: 0x9DB4E6)).offset(x: 116, y: 12).opacity(0.85)
-            paper(accent: V3.txt).offset(x: 58, y: 4).shadow(color: .black.opacity(0.06), radius: 3, y: 2)
-            Image(systemName: "line.3.horizontal.decrease").font(.system(size: 13, weight: .medium)).foregroundStyle(V3.txt)
-                .frame(width: 40, height: 40).background(.white, in: Circle()).overlay(Circle().stroke(V3.cl))
-                .shadow(color: .black.opacity(0.08), radius: 4, y: 2).offset(x: 102, y: 54)
-            if count > 0 {
-                Text("\(count)").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 16, height: 16).background(V3.orange, in: Circle()).offset(x: 132, y: 48)
-            }
-        }.frame(width: 180, height: 100, alignment: .topLeading).accessibilityHidden(true)
-    }
-
-    private func paper(accent: Color) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            RoundedRectangle(cornerRadius: 1).fill(accent).frame(width: 26, height: 4)
-            ForEach(0..<3, id: \.self) { row in
-                RoundedRectangle(cornerRadius: 1).fill(accent).frame(width: 14, height: 3).padding(.top, 4)
-                RoundedRectangle(cornerRadius: 1).fill(V3.line).frame(width: 40, height: 2)
-            }
-        }
-        .padding(7).frame(width: 60, height: 82, alignment: .topLeading)
-        .background(.white).overlay(Rectangle().stroke(V3.line))
     }
 }

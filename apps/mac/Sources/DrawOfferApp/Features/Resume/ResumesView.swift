@@ -162,25 +162,14 @@ struct ResumesView: View {
         }.padding(.top, V3PageMetrics.grid).accessibilityElement(children: .ignore).accessibilityLabel("正在加载我的简历…")
     }
 
-    /// 没能加载：居中 480 宽的卡片，150 高点阵舞台，112×36 的「重新加载」。
-    private var loadFailure: some View {
-        V3EmptyCard(title: "简历列表没能加载出来", message: "网络不稳定或服务暂时不可用，你的简历都还在，刷新一下试试。",
-                    stageHeight: 150, width: 480, inset: 8, messageTop: 8, actionsTop: 13) {
-            Image(systemName: "exclamationmark.arrow.triangle.2.circlepath").font(.system(size: 18)).foregroundStyle(V3.sub)
-                .frame(width: 56, height: 48).background(.white, in: RoundedRectangle(cornerRadius: 14))
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(V3.cl)).shadow(color: .black.opacity(0.08), radius: 6, y: 4)
-        } actions: {
-            Button { reload = UUID() } label: { Label("重新加载", systemImage: "arrow.clockwise") }
-                .buttonStyle(V3ButtonStyle(kind: .ghost, height: 36, width: 112)).disabled(loading)
-        }.pageCentered().accessibilityElement(children: .contain)
-    }
+    private var loadFailure: some View { V3LoadFailed { reload = UUID() }.disabled(loading) }
 
     /// 04 页 01.03 空列表：小人画着一张大简历，两个入口都在这里。
     private var emptyList: some View {
         SceneEmpty(scene: "resume", title: "从第一份简历开始", detail: "已有简历可以直接导入，也可以选一套模板新建。") {
-            Button("新建简历", action: checkCapacityThenBrowse).buttonStyle(V3ButtonStyle(kind: .dark, height: 44, width: 148))
-            Button("导入简历") { importSheet = true }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 44, width: 148))
-        }.pageCentered()
+            Button("新建简历", action: checkCapacityThenBrowse).buttonStyle(.scene(.dark))
+            Button("导入简历") { importSheet = true }.buttonStyle(.scene(.ghost))
+        }
     }
 
     private func load() async {

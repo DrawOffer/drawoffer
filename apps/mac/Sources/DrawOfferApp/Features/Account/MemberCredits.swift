@@ -42,7 +42,7 @@ struct MemberCreditsTab: View {
                                 selection: filter, height: 36, segment: 60, change: { filter = $0 })
             }.padding(.bottom, 12)
             if let rows {
-                if rows.isEmpty { Text("还没有积分记录").font(V3.sans(14)).foregroundStyle(V3.fnt).frame(maxWidth: .infinity).padding(.vertical, 64) }
+                if rows.isEmpty { LineEmpty(text: "还没有积分记录") }
                 else {
                     line(Text("项目"), Text("时间"), Text("积分")).font(V3.sans(12)).foregroundStyle(V3.fnt).frame(height: 32)
                     LazyVStack(spacing: 0) {

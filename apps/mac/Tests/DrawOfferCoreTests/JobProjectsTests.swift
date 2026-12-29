@@ -27,8 +27,6 @@ private func dataset(_ id: String, _ extra: String = "") -> DatasetRecord {
     #expect(project.nodes[1].datasets.map(\.id) == ["d1", "d2"])
     #expect(project.nodes[3].datasets.map(\.id) == ["d3"])
     #expect(project.datasetCount == 3)
-    #expect(project.focusKey == "session-s2")
-    #expect(project.materialSummary == "3 份资料")
 
     let sorted = JobProjects.build([
         json(#"{"id":"pending","phase":"pending","company_name_snapshot":"","job_title_snapshot":""}"#),
@@ -37,8 +35,6 @@ private func dataset(_ id: String, _ extra: String = "") -> DatasetRecord {
     ], [], [])
     #expect(sorted.map(\.id) == ["recent", "older"])
 
-    let labelled = JobProjects.build([application()], [session("s1")], [dataset("d1", #","interview_session_id":"s1""#)])
-    #expect(JobProjects.labels(labelled)["d1"] == "虚构甲公司 · 后端开发")
     let sizes: [Double] = [88, 1536, 524_288_000, 1_073_741_824]
     let labels: [String] = sizes.map { JobProjects.size($0) }
     #expect(labels == ["88 B", "1.5 KB", "500 MB", "1 GB"])

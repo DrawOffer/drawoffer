@@ -189,6 +189,9 @@ struct AssistantChatView: View {
               !(clarification["questions"]?.items ?? []).isEmpty else { return nil }
         return last
     }
+    /// 打开的对话没读出来
+    @State private var historyFailed = false
+    @State private var historyAttempt = 0
     private var isBlank: Bool { currentID == nil && messages.isEmpty && !sending }
     /// 还没发第一条时，画在最前面的小绘那两段。
     private var opening: HomeNudge? { nudgeGone || !messages.isEmpty ? nil : openedNudge ?? nudge }
@@ -234,7 +237,7 @@ struct AssistantChatView: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { totalWidth = $0 }
         .preference(key: TitleRowOwnedKey.self, value: true)
         .background(.white)
-        .task(id: sessionID ?? "new") { await open() }
+        .task(id: "\(sessionID ?? "new")|\(historyAttempt)") { await open() }
         .task(id: nudge?.id) { _ = await confirmNudge() }
         .onChange(of: sending) { _, now in if now { floating = nil } }
         .centeredSheet(item: Binding(get: { savingDocument.map { DocumentDraft(content: $0) } }, set: { if $0 == nil { savingDocument = nil } })) { draft in
@@ -259,7 +262,9 @@ struct AssistantChatView: View {
     }
 
     @ViewBuilder private var chat: some View {
-        if isBlank && !panel && opening == nil { newChat } else { conversation }
+        if historyFailed, !sending {
+            GeometryReader { geometry in V3LoadFailed { historyAttempt += 1 }.contentCanvas(height: geometry.size.height) }.frame(minWidth: panel ? 0 : 420)
+        } else if isBlank && !panel && opening == nil { newChat } else { conversation }
     }
 
     /// 关掉浮层的点击区：铺在消息区，点空白处收起。
@@ -1217,6 +1222,7 @@ struct AssistantChatView: View {
     // MARK: Actions
 
     private func open() async {
+        historyFailed = false
         currentID = sessionID; messages = []; proposals = []; streaming = ""; error = nil; title = "新对话"; answers = [:]
         previewTabs = []; previewActive = nil; previewOpen = false; unavailableFiles = []
         screenshots = []; notice = nil; contextUsage = nil; clarificationPage = 0; otherAnswers = [:]
@@ -1273,6 +1279,7 @@ struct AssistantChatView: View {
             if let prefetched { result = try prefetched.get() }
             else { result = try await api.careerRequest(path: "/api/agent/sessions/\(id)", method: "GET", query: [:], body: nil) }
             guard currentID == id else { return }
+            historyFailed = false
             messages = result["session"]?["messages"]?.items ?? []
             title = result["session"]?.text("title").nilIfEmpty ?? "新对话"
             contextUsage = result["session"]?["context_usage"]
@@ -1282,7 +1289,9 @@ struct AssistantChatView: View {
             }
             await refreshJobReadiness()
         } catch {
-            if currentID == id { self.error = AgentRequest.errorMessage(error) }
+            guard currentID == id, !Task.isCancelled else { return }
+            // 一条都没读到时整块换成加载失败，已经有内容的留着、只在末尾提示
+            if messages.isEmpty { historyFailed = true } else { self.error = AgentRequest.errorMessage(error) }
         }
     }
 
@@ -1800,6 +1809,7 @@ struct AssistantChatView: View {
     }
 
     private func newConversation() {
+        historyFailed = false
         currentID = nil; messages = []; proposals = []; streaming = ""; error = nil; title = "新对话"
         screenshots = []; contexts = []; contextUsage = nil; processes = [:]; live = AssistantProcessSnapshot(); editingIndex = nil
         queue = []; ratings = [:]; ratingOpen = nil; jobMissing = nil; nudgeGone = true

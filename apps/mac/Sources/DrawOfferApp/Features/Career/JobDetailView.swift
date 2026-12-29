@@ -64,15 +64,12 @@ struct JobDetailView: View {
                         content(job, width: width)
                     } else {
                         topRow(nil)
-                        VStack(spacing: 10) {
-                            Text("无法打开这个岗位").font(V3.serif(20)).foregroundStyle(V3.txt)
-                            Text(error ?? "岗位服务暂时不可用，请稍后重试。").font(V3.sans(13)).foregroundStyle(V3.sub)
-                            Button("重试") { reload = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                        }.frame(maxWidth: .infinity, minHeight: 260)
+                        V3LoadFailed(title: "无法打开这个岗位", detail: error ?? "岗位服务暂时不可用，请稍后重试。") { reload = UUID() }
                     }
                 }
                 .frame(width: width, alignment: .leading)
                 .padding(.top, 52).padding(.bottom, 60).frame(maxWidth: .infinity)
+                .contentCanvas(height: geometry.size.height)
             }
         }
         .foregroundStyle(V3.txt)

@@ -153,7 +153,7 @@ struct NoteLibraryPage: View {
     }
 
     private var noResult: some View {
-        NoteEmpty(title: "没有符合条件的面经", message: "更换方向，或减少筛选条件。") { Button("清除筛选") { model.clear() }.buttonStyle(PoolGhostStyle()) }
+        SpotEmpty(spot: "search", title: "没有符合条件的面经", detail: "更换岗位、公司或轮次后再试。") { Button("清除筛选") { model.clear() }.buttonStyle(.spot) }
     }
 }
 

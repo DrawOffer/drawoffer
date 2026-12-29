@@ -83,10 +83,10 @@ struct ResumeEditorView: View {
             if !importWarnings.isEmpty { importBanner }
             if loading && record == nil { V3Loading("正在读取简历…").frame(maxWidth: .infinity, maxHeight: .infinity).background(Self.canvas) }
             else if record == nil {
-                VStack(spacing: 10) {
-                    Text(error ?? "简历读取失败。").font(V3.sans(13)).foregroundStyle(V3.red)
-                    Button("重试") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .ghost))
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Self.canvas)
+                SpotEmpty(spot: "failed", title: "无法打开这份简历", detail: error ?? "简历读取失败。") {
+                    Button("返回主页", action: leave).buttonStyle(.spot)
+                    Button("重新尝试") { Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36, width: 132))
+                }.background(Self.canvas)
             } else {
                 canvasArea
             }

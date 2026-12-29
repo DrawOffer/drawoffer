@@ -39,7 +39,9 @@ struct CareerReviewReportView: View {
         Group {
             if let session { content(session) }
             else if failed {
-                center("复盘没有加载出来", "请检查网络后重试。") { Button("重试") { failed = false; Task { await load() } }.buttonStyle(V3ButtonStyle(kind: .dark, height: 36)) }
+                GeometryReader { geometry in
+                    V3LoadFailed { failed = false; Task { await load() } }.overlay(alignment: .topLeading) { crumb(geometry.size.width) }
+                }.background(.white)
             } else { V3Loading("正在打开复盘…").frame(maxWidth: .infinity, maxHeight: .infinity).background(.white) }
         }
         .foregroundStyle(V3.txt)
@@ -142,13 +144,15 @@ struct CareerReviewReportView: View {
         }
     }
 
+    private func crumb(_ width: CGFloat) -> some View {
+        MockBackCrumb(label: company.nonEmptyValue ?? "投递详情", current: "面试复盘", action: back).pageTop(38).padding(.leading, V3Page<EmptyView>.gutter(card: width))
+    }
+
     private func frame(@ViewBuilder _ content: () -> some View) -> some View {
         let inner = VStack(spacing: 10) { content() }
         return GeometryReader { geometry in
             inner.padding(.horizontal, 24).frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .topLeading) {
-                    MockBackCrumb(label: company.nonEmptyValue ?? "投递详情", current: "面试复盘", action: back).pageTop(38).padding(.leading, V3Page<EmptyView>.gutter(card: geometry.size.width))
-                }
+                .overlay(alignment: .topLeading) { crumb(geometry.size.width) }
         }.background(.white)
     }
 

@@ -20,11 +20,10 @@ struct MockSessionV2: View {
     var body: some View {
         Group {
             if let failed, detail == nil {
-                VStack(spacing: 10) {
-                    Text(failed.contains("不存在") ? "找不到这场模拟面试" : "模拟面试没有加载出来").font(V3.serif(22)).foregroundStyle(MockPalette.ink)
-                    Text(verbatim: failed).font(V3.sans(13)).foregroundStyle(MockPalette.sub)
-                    Button("返回模拟面试", action: home).buttonStyle(MockPillStyle()).padding(.top, 6)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
+                let gone = failed.contains("不存在")
+                SpotEmpty(spot: gone ? "gone" : "failed", title: gone ? "没有找到这场模拟面试" : "内容没有加载出来", detail: failed) {
+                    Button("返回模拟面试", action: home).buttonStyle(.spot)
+                }.background(.white)
             } else if let detail {
                 stage(detail)
             } else {

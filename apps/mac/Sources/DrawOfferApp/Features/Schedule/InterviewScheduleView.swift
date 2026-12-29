@@ -101,7 +101,7 @@ struct InterviewScheduleView: View {
             } else if let app = item.application, item.kind == "delete" {
                 CareerDeleteSheet(application: app, api: session.api, close: { recordAction = nil }, done: { recordAction = nil; record = nil; refresh = UUID() })
             } else {
-                CareerForm(action: item, applications: applications, api: session.api, completed: { recordAction = nil; refresh = UUID() }, close: { recordAction = nil })
+                CareerForm(action: item, api: session.api, completed: { recordAction = nil; refresh = UUID() }, close: { recordAction = nil })
                     .modalFrame(width: 840, height: 780)
             }
         }
@@ -130,8 +130,11 @@ struct InterviewScheduleView: View {
             if blank {
                 V3PageHead(title: "面试日程") { EmptyView() }
                 SceneEmpty(scene: "schedule", title: "还没有面试安排", detail: "约好面试时间后，新建的排期会显示在这里。") {
-                    Button("新建排期") { creating = ScheduleCreate() }.buttonStyle(V3ButtonStyle(kind: .dark, height: 44, width: 148))
-                }.frame(maxHeight: .infinity)
+                    Button("新建排期") { creating = ScheduleCreate() }.buttonStyle(.scene(.dark))
+                }
+            } else if failure != nil, loadedAccount != account {
+                V3PageHead(title: "面试日程") { EmptyView() }
+                V3LoadFailed { refresh = UUID() }
             } else {
                 head
                 if let failure {
@@ -148,7 +151,7 @@ struct InterviewScheduleView: View {
                 .overlay(alignment: .topLeading) { if (loading || moving) && !firstLoad { ProgressView().controlSize(.small).padding(.top, 22) } }
             }
         }
-        .padding(.top, V3PageMetrics.top).padding(.bottom, blank ? 32 : 0)
+        .padding(.top, V3PageMetrics.top)
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.horizontal, max(0, pageGutter))
         .onGeometryChange(for: CGFloat.self, of: { V3Page<EmptyView>.gutter(card: $0.size.width) }) { pageGutter = $0 }

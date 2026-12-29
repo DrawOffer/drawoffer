@@ -4,23 +4,17 @@ import DrawOfferCore
 import PDFKit
 import SwiftUI
 
-/// 资料路径里的一节（「我的项目」「八股整理」…），点了回到那一层。
-struct DatasetViewerCrumb: Identifiable {
-    let id = UUID()
-    let label: String
-    let go: () -> Void
-}
-
 /// 08 · 资料预览独立页（macOS 稿 5:26 分区 216:1506，Web `DatasetViewerPage`）：一行 56 高页头，
 /// 下面按文件类型原样显示——PDF / Word 分页（PDF 左侧页缩略图）、MD / TXT 白底正文可直接改并自动保存、
 /// 图片适应窗口可缩放旋转、音频播放条 + 说话人文字稿、视频页内播放。底部浮一条白色胶囊工具条。
 struct DatasetViewerPage: View {
     let datasetID: String
     let api: any APIClient
-    /// 上层改名 / 移动 / 管理关联以后换一个值，页面重读这份资料。
+    /// 上层改名 / 移动 / 关联以后换一个值，页面重读这份资料。
     let reload: UUID
-    let trail: (DatasetRecord) -> [DatasetViewerCrumb]
-    let back: () -> Void
+    /// 返回去哪里：所在的文件夹，或打开它的那一页；没读到资料时传 nil
+    let backLabel: (DatasetRecord?) -> String
+    let back: (DatasetRecord?) -> Void
     let rename: (DatasetRecord) -> Void
     let move: (DatasetRecord) -> Void
     let associate: (DatasetRecord) -> Void
@@ -38,14 +32,12 @@ struct DatasetViewerPage: View {
                 V3Loading("正在打开资料…", retry: { attempt = UUID() }).frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message, let missing):
                 VStack(spacing: 0) {
-                    HStack { DatasetViewerBack(back: back); Spacer() }.padding(.horizontal, 48).frame(height: 56)
-                    DatasetViewerState {
-                        Text(message).foregroundStyle(V3.red)
-                        if !missing { Button("重新加载") { attempt = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost)) }
-                    }
+                    HStack { DatasetViewerBack(label: backLabel(nil)) { back(nil) }; Spacer() }.padding(.horizontal, 48).frame(height: 56)
+                    if missing { SpotEmpty(spot: "gone", title: "没有找到这份资料", detail: message) { Button("返回资料库") { back(nil) }.buttonStyle(.spot) } }
+                    else { V3LoadFailed(detail: message) { attempt = UUID() } }
                 }
             case .ready(let record):
-                DatasetViewerLoaded(record: record, api: api, trail: trail(record), back: back,
+                DatasetViewerLoaded(record: record, api: api, backLabel: backLabel(record), back: { back(record) },
                                     rename: rename, move: move, associate: associate, remove: remove, practice: practice,
                                     changed: { state = .ready($0) }, reloadAll: { attempt = UUID() })
                     .id(record.id)
@@ -72,7 +64,7 @@ struct DatasetViewerPage: View {
 private struct DatasetViewerLoaded: View {
     let record: DatasetRecord
     let api: any APIClient
-    let trail: [DatasetViewerCrumb]
+    let backLabel: String
     let back: () -> Void
     let rename: (DatasetRecord) -> Void
     let move: (DatasetRecord) -> Void
@@ -123,11 +115,7 @@ private struct DatasetViewerLoaded: View {
     private var header: some View {
         HStack(spacing: 24) {
             HStack(spacing: 4) {
-                DatasetViewerBack(back: back)
-                ForEach(trail) { crumb in
-                    Text("/").foregroundStyle(DSV.faint).accessibilityHidden(true)
-                    Button(crumb.label, action: crumb.go).buttonStyle(.plain).foregroundStyle(DSV.crumb).lineLimit(1).titleRowControl()
-                }
+                DatasetViewerBack(label: backLabel, back: back)
                 Text("/").foregroundStyle(DSV.faint).padding(.horizontal, 8).accessibilityHidden(true)
                 HStack(spacing: 8) {
                     Text(record.displayName).font(V3.sans(14, weight: .medium)).foregroundStyle(V3.txt).lineLimit(1).truncationMode(.middle).help(record.name)
@@ -151,10 +139,10 @@ private struct DatasetViewerLoaded: View {
                 Menu {
                     Button("重命名") { rename(record) }
                     if source != nil { Button("下载") { Task { await download() } } }
-                    Button("移动到项目") { move(record) }
-                    if sourceReady { Button("管理关联") { associate(record) } }
+                    Button("移动到…") { move(record) }
+                    if sourceReady { Button("关联面试") { associate(record) } }
                     Divider()
-                    Button("删除资料", role: .destructive) { remove(record) }
+                    Button("删除", role: .destructive) { remove(record) }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).foregroundStyle(V3.fnt).frame(width: 24, height: 24).contentShape(Rectangle())
                 }
@@ -194,10 +182,7 @@ private struct DatasetViewerLoaded: View {
                     .foregroundStyle(record.raw.text("upload_status") == "failed" ? V3.red : DSV.state)
             }
         } else if fileError {
-            DatasetViewerState {
-                Text(textMode ? "资料内容读取失败，请稍后重试。" : "原文件读取失败，请稍后重试。").foregroundStyle(V3.red)
-                Button("重新加载") { fileError = false; fileKey = UUID() }.buttonStyle(V3ButtonStyle(kind: .ghost))
-            }
+            V3LoadFailed(detail: textMode ? "资料内容读取失败，请稍后重试。" : "原文件读取失败，请稍后重试。") { fileError = false; fileKey = UUID() }
         } else {
             switch kind {
             case .markdown, .text:
@@ -223,7 +208,7 @@ private struct DatasetViewerLoaded: View {
         }
     }
 
-    /// 保存 / 转写返回的记录不带项目名，沿用当前的。
+    /// 保存 / 转写返回的记录不带文件夹名，沿用当前的。
     private func merged(_ next: DatasetRecord) -> DatasetRecord {
         guard next.raw.text("folder_name").isEmpty, !record.raw.text("folder_name").isEmpty, case .object(var fields) = next.raw else { return next }
         fields["folder_name"] = record.raw["folder_name"]
@@ -304,11 +289,12 @@ enum DSV {
 }
 
 private struct DatasetViewerBack: View {
+    let label: String
     let back: () -> Void
     var body: some View {
         Button(action: back) {
-            HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text("资料库") }.lineLimit(1).fixedSize().contentShape(Rectangle())
-        }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(DSV.crumb).accessibilityLabel("返回资料库").titleRowControl()
+            HStack(spacing: 4) { Image(systemName: "arrow.left").font(.system(size: 11)); Text(verbatim: label.count > 20 ? label.prefix(20) + "…" : label) }.lineLimit(1).fixedSize().contentShape(Rectangle())
+        }.buttonStyle(.plain).font(V3.sans(13)).foregroundStyle(DSV.crumb).accessibilityLabel("返回\(label)").titleRowControl()
     }
 }
 

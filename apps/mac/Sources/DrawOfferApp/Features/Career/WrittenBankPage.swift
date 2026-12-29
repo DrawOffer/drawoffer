@@ -35,7 +35,7 @@ struct WrittenBankPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 WEBackRow(back: back)
                 Group {
-                    if let failure, !loading { V3LoadFailed(message: failure, retry: retry) }
+                    if let failure, !loading { V3LoadFailed(detail: failure, retry: retry) }
                     else { V3Loading("正在加载笔试题…", retry: retry) }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }

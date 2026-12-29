@@ -247,35 +247,6 @@ extension PoolNote where Trailing == EmptyView {
     init(text: String, warn: Bool = true, icon: Bool = false) { self.init(text: text, warn: warn, icon: icon, trailing: { EmptyView() }) }
 }
 
-/// `.pool-state` 里的空状态、失败与不存在卡片。
-struct PoolState<Art: View, Actions: View>: View {
-    let title: String
-    let message: String
-    var width: CGFloat = 400
-    var stage: CGFloat = 156
-    @ViewBuilder var art: () -> Art
-    @ViewBuilder var actions: () -> Actions
-    var body: some View {
-        V3EmptyCard(title: title, message: message, stageHeight: stage, width: width, actionsTop: 22, art: art, actions: actions)
-            .frame(width: width).frame(maxWidth: .infinity).padding(.top, 52).padding(.bottom, 40)
-    }
-}
-
-struct PoolError: View {
-    let title: String
-    let message: String
-    let retry: () -> Void
-    var body: some View {
-        V3EmptyCard(title: title, message: message, stageHeight: 128, width: 440, art: {
-            Image(systemName: "icloud.slash").font(.system(size: 30, weight: .light)).foregroundStyle(Color(hex: 0x96968F))
-        }, actions: {
-            Button(action: retry) { Image(systemName: "arrow.clockwise").font(.system(size: 12)); Text("重新加载") }
-                .buttonStyle(V3ButtonStyle(kind: .ghost, height: 36))
-        })
-        .frame(width: 440).frame(maxWidth: .infinity).padding(.top, 52).padding(.bottom, 40)
-    }
-}
-
 /// 列表底：滚到这里自动取下一页（`onAppear`，Web 用 IntersectionObserver 提前 240px）；失败时给重试。
 struct PoolListFoot: View {
     let hasMore: Bool
@@ -300,35 +271,7 @@ struct PoolListFoot: View {
 
 // MARK: - 插图（坐标照 Web `PoolArt.tsx`）
 
-/// `SearchBlankArt`：带当前条件的搜索框 + 清除角标，下面三行虚线空位。
-struct PoolEmptyArt: View {
-    let summary: String
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 9))
-                Text(summary).font(V3.sans(9.5)).lineLimit(1)
-            }
-            .foregroundStyle(V3.sub).padding(.horizontal, 12).frame(width: 180, height: 28, alignment: .leading)
-            .background(.white, in: Capsule()).overlay(Capsule().stroke(V3.cl)).shadow(color: .black.opacity(0.06), radius: 3, y: 2)
-            .offset(x: 30, y: 24)
-            ArtBadge(x: 196, y: 14)
-            ForEach([64, 92, 120] as [CGFloat], id: \.self) { top in
-                ZStack(alignment: .topLeading) {
-                    ArtBar(x: 8, y: 9, w: 10, h: 4, r: 2)
-                    ArtBar(x: 24, y: 9, w: top == 92 ? 64 : 84, h: 4, r: 2)
-                }
-                .frame(width: 180, height: 22, alignment: .topLeading)
-                .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(V3.sk2, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                .offset(x: 30, y: top)
-            }
-        }
-        .frame(width: 240, height: 150, alignment: .topLeading).frame(maxHeight: .infinity, alignment: .top)
-    }
-}
-
-/// `PoolUnavailableArt`：卡片 + 状态标签 + 禁止角标（岗位不存在、已下线共用）。
+/// `PoolUnavailableArt`：卡片 + 状态标签 + 禁止角标。
 struct PoolUnavailableArt: View {
     let tag: String
     var body: some View {
@@ -507,14 +450,13 @@ private struct JobPoolPlaza: View {
 
     @ViewBuilder private var empty: some View {
         if feed.plaza.filtered { PoolNoMatch(feed: feed) } else {
-            PoolState(title: "暂时还没有收录岗位", message: "企业官网的岗位同步后会出现在这里，稍后再来看看。",
-                      art: { PoolEmptyArt(summary: "企业官网直招") }) { EmptyView() }
+            SpotEmpty(spot: "search", title: "暂时还没有收录岗位", detail: "企业官网的岗位同步后会显示在这里。")
         }
     }
 
     @ViewBuilder private var companies: some View {
         if feed.failed {
-            PoolError(title: "公司暂时无法加载", message: "网络不稳定或服务暂时不可用，筛选条件已保留。", retry: feed.retry)
+            V3LoadFailed(retry: feed.retry)
         } else if let data = feed.data {
             if data.items.isEmpty { empty } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 12) {
@@ -529,14 +471,12 @@ private struct JobPoolPlaza: View {
     }
 }
 
-/// 筛不出东西：插图里写着当前条件，下面是「清除筛选」。
+/// 筛不出东西。
 struct PoolNoMatch: View {
     let feed: PoolFeed
     var body: some View {
-        PoolState(title: "没有符合条件的\(feed.plaza.mode == .job ? "岗位" : "公司")", message: "换个关键词，或减少城市、方向、发布时间的筛选试试。",
-                  art: { PoolEmptyArt(summary: feed.plaza.emptySummary) }) {
-            Button(action: feed.clear) { Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10)); Text("清除筛选") }
-                .buttonStyle(V3ButtonStyle(kind: .ghost))
+        SpotEmpty(spot: "search", title: "没有符合条件的\(feed.plaza.mode == .job ? "岗位" : "公司")", detail: "更换关键词，或减少城市、方向等筛选条件。") {
+            Button("清除筛选", action: feed.clear).buttonStyle(.spot)
         }
     }
 }
@@ -555,7 +495,7 @@ struct PoolJobList<Empty: View>: View {
     var body: some View {
         Group {
             if feed.failed {
-                PoolError(title: "岗位暂时无法加载", message: "网络不稳定或服务暂时不可用，筛选条件已保留。", retry: feed.retry)
+                V3LoadFailed(retry: feed.retry)
             } else if let data = feed.data {
                 if data.items.isEmpty { empty() } else {
                     LazyVStack(alignment: .leading, spacing: 0) {

@@ -46,21 +46,19 @@ struct MockRecordsV2: View {
                     }.frame(height: 36).padding(.top, 20)
                     if let overview {
                         if empty {
-                            emptyState.padding(.top, max(48, (geometry.size.height - 560) * 0.4))
+                            emptyState
                         } else {
                             tabs(MockRecords.counts(overview)).padding(.top, 24)
                             table(overview, width: width)
                         }
                     } else if failed {
-                        HStack(spacing: 4) {
-                            Text("记录没有加载出来。").font(V3.sans(14)).foregroundStyle(V3.quiet)
-                            Button("重新加载") { tick += 1 }.buttonStyle(MockLinkStyle(blue: true, size: 14))
-                        }.padding(.top, 24)
+                        V3LoadFailed { tick += 1 }
                     } else {
                         V3Loading("正在加载面试记录…", retry: { tick += 1 }).frame(maxWidth: .infinity).padding(.top, 120)
                     }
                 }
                 .frame(width: width, alignment: .leading).frame(maxWidth: .infinity).pageTop(38).padding(.bottom, 60)
+                .contentCanvas(height: geometry.size.height)
             }
         }
         .background(.white)
@@ -125,8 +123,8 @@ struct MockRecordsV2: View {
     /// 空态（Figma 09 · 04.03）。
     private var emptyState: some View {
         SceneEmpty(scene: "records", title: "还没有面试记录", detail: "完成模拟面试或导入真实面试后，会按时间列在这里。") {
-            Button("开始模拟面试", action: back).buttonStyle(V3ButtonStyle(kind: .dark, height: 44, width: 148))
-            Button("导入真实面试") { importing = MockImportRequest() }.buttonStyle(V3ButtonStyle(kind: .ghost, height: 44, width: 148))
+            Button("开始模拟面试", action: back).buttonStyle(.scene(.dark))
+            Button("导入真实面试") { importing = MockImportRequest() }.buttonStyle(.scene(.ghost))
         }
     }
 

@@ -238,15 +238,15 @@ extension MemberSegmented where Mark == EmptyView {
     }
 }
 
-/// 整页一句话，读取失败时带「重试」。
+/// 整页一句话，读取失败时带「重试」（Web `.member-state`，不放图）。
 struct MemberMessage: View {
     let text: String
     var retry: (() -> Void)? = nil
     var body: some View {
-        VStack(spacing: 16) {
-            Text(text).font(V3.sans(14)).foregroundStyle(V3.sub)
-            if let retry { Button("重试", action: retry).buttonStyle(V3ButtonStyle()) }
-        }.frame(maxWidth: .infinity).padding(.top, 160)
+        Group {
+            if let retry { LineFailed(text: text, size: 14, spacing: 16, retry: retry) }
+            else { Text(text).font(V3.sans(14)).foregroundStyle(V3.sub).frame(maxWidth: .infinity) }
+        }.padding(.top, 160)
     }
 }
 
